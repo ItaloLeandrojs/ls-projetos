@@ -108,3 +108,21 @@ export const TEXTOS_CAD_SOP = {
 } as const;
 // palavra da ocupação na OBS da área e no nome do arquivo: a transversal enviada saiu como PARALELISMO
 export const OCUPACAO_CAD: Record<TipoOcupacao, string> = { paralelismo: 'PARALELISMO', travessia: 'TRAVESSIA', transversal: 'PARALELISMO' };
+
+// °C: temperatura em que a flecha da travessia é lida na tabela da norma, BT e MT (suposição S4: condição mais desfavorável, última linha)
+export const TEMP_PROJETO_CABO = 50;
+// °C: temperatura da EDS (condição de todo dia, sem vento), onde se confere o limite de tração
+export const TEMP_EDS = 25;
+// fração da ruptura: a tração a 25 °C (EDS) acima disso vira amarelo (a planilha de tração usa 20%). A tração que vai à prancha e ao memorial é a do desenho (50 °C)
+export const LIMITE_EDS = 0.2;
+
+// graus: ângulo da travessia com o eixo da rodovia, de 60 a 90 (NT 01.1)
+export const ANGULO_TRAVESSIA = { min: 60, max: 90 } as const;
+// F3-4: altura da amarração do cabo no poste = altura do poste − engaste − desconto (m abaixo do topo)
+export const DESCONTO_AMARRACAO = { btSozinha: 0.35, btComMt: 1.55, mt: 0.2 } as const; // o 0,20 da MT não foi medido (suposição)
+// engaste = fração × altura do poste + fixo (1,80 m no poste de 12 m)
+export const ENGASTE_POSTE = { fracao: 0.1, fixo: 0.6 } as const;
+// m: altura do poste quando o rótulo não diz (a mais comum nas obras)
+export const ALTURA_POSTE_SUPOSTA = 12;
+// m: a ponta do vão de MT a até isso do poste conta como MT naquele poste
+export const TOL_MT_NO_POSTE = 2;

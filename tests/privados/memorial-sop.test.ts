@@ -13,6 +13,8 @@ import { caboDaOcupacao } from '../../src/nucleo/sop-kml.ts';
 import { montarMemorialSop, nomeDoMemorialSop } from '../../src/nucleo/memorial-sop.ts';
 import { gravarDocx, textoDoDocumento, textoDoDocx } from '../../src/nucleo/docx.ts';
 import { dadosVazios } from '../../src/nucleo/obra.ts';
+import { corteDaTravessia } from '../../src/nucleo/sop-travessia.ts';
+import { caboTravessia } from '../../src/regras/cabos-travessia.ts';
 import { lerComPdfjs } from '../../src/nucleo/pdf-texto.ts';
 
 const OBRA = 'obra-paralelismo';
@@ -188,5 +190,43 @@ describe.skipIf(!pronto)('memorial da SOP: obra-paralelismo como o enviado (T4)'
   it('sem o GOM da obra: unidades e materiais para colar', () => {
     expect(site).toContain('7.2 Relação de Unidades a Instalar/Retirar UNIDADE DESCRIÇÃO QTDE. [COLAR DO GOM]');
     expect(site).toContain('7.3 Relação de Materiais a Instalar/Retirar CÓDIGO DESCRIÇÃO QTDE. UND. [COLAR DO GOM]');
+  });
+});
+
+// T7 da fase 3: memorial da obra-travessia com o corte (caso (a) da T3: B1/LP/B2 da prancha enviada, amarração 9,85 / 8,65)
+const prontoTravessia = existsSync(MALHA_SOP) && existsSync(join(PRIVADOS, 'sop', 'obra-travessia', 'prova.json'));
+describe.skipIf(!prontoTravessia)('memorial da SOP: obra-travessia com o corte (T7 da fase 3)', () => {
+  let site = '';
+  beforeAll(() => {
+    const malha = lerMalha(new Uint8Array(readFileSync(MALHA_SOP)), 'SOP.kmz');
+    const ob = carregarObra('obra-travessia');
+    const o = ocupacoesSop(ob.rede, malha, ob.correcao, ob.pista)[0];
+    const postes = postesNaFaixa(ob.rede, o, ob.prova.plataforma, { rotulos: rotulosDosPostes(ob.textos, ob.rede.postes) }).postes;
+    const comDist = postes.map((p) => ({ ...p, distBordo: p.lado === 'esquerdo' ? 6.11 : 1.87 }));
+    const corte = corteDaTravessia({ o, postes: comDist, plataforma: 6.02, pavimentada: true, cabo: caboTravessia('AM035T'), amarracao: { P1: 9.85, P2: 8.65 } })!;
+    const d = dadosVazios();
+    d.interessado.nome = 'Solicitante Exemplo';
+    d.obra = { endereco: 'Endereço Exemplo', municipio: 'Município Exemplo', sed: 'SED', alimentador: 'AL01', csi: 'X0001', dataSob: '', zona: 'RURAL' };
+    d.rede = { caboMT: '', caboBT: 'multiplexado 3x35+1x54,6 mm²', postes: [] };
+    site = plano(textoDoDocumento(montarMemorialSop({
+      os: '0000000001', o, postes: comDist, dados: d, empresa: { nome: 'Empresa Exemplo', cnpj: '', endereco: '', municipio: '', telefone: '', email: '', logo: null },
+      rt: { nome: 'RT Exemplo', registro: '', rnp: '', email: '', assinatura: null }, uc: null, cabo: 'AM035T',
+      plataforma: 6.02, pavimentada: true, data: new Date(2026, 10, 1), assinar: false, figuras: {}, fotos: [], corte,
+    })));
+  }, 300_000);
+
+  it('8,69 nas duas frases e sem [PREENCHER] de flecha nem de altura', () => {
+    expect(site).toContain('(flecha) ficará de 8,69 metros');
+    expect(site).toContain('a menor distância é de 8,69 metros');
+    expect(site).not.toContain('[PREENCHER: flecha');
+    expect(site).not.toContain('[PREENCHER: menor altura');
+  });
+  it('tabela do condutor: AM035T, 0,70 kg/m, 1.693 kgf, 14,00 metros e 69 kgf', () => {
+    expect(site).toContain('Código AM035T');
+    expect(site).toContain('Peso 0,70 kg/m');
+    expect(site).toContain('Tração de ruptura 1.693 kgf');
+    expect(site).toContain('Vão da travessia 14,00 metros');
+    expect(site).toContain('Tração mecânica no vão da travessia 69 kgf');
+    expect(site).toContain('O vão entre postes na travessia é de 14,00 metros');
   });
 });

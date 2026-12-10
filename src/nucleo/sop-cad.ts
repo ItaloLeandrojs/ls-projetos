@@ -5,6 +5,8 @@
 import type { Aviso, Pt } from './tipos.ts';
 import { acrescentarAoDxf, type CamadaNova, type EntidadeNova } from './dxf-acrescentar.ts';
 import { bordoDoPoste, deslocada, distanciaAoEixo, kmTexto, meioDaPista, numBr, type OcupacaoSop, type PosteSop } from './sop.ts';
+import { desenhosDaTravessia, limitesDaEntidade } from './sop-travessia-desenho.ts';
+import type { CorteTravessia } from './sop-travessia.ts';
 import { FAIXA } from '../regras/faixas.ts';
 import { ALTURA_TEXTO_CAD as H, CAMADAS_CAD_SOP as CAM, DIST_MIN_PLATAFORMA, OCUPACAO_CAD, TEXTOS_CAD_SOP as T } from '../regras/sop.ts';
 
@@ -17,6 +19,9 @@ const MARGEM = 1; // m: do texto até a borda da caixa
 const LONGE_POSTE = 15; // m ao longo do eixo: as cotas do eixo ao limite ficam pelo menos isso longe dos postes
 const LINHA_TABELA = 2 * H; // m: altura de cada linha da relação
 const FOLGA_CELULA = 0.5; // m: do texto até a linha da célula
+const FOLGA_MOLDURA = 5; // m: da figura do corte AA até a moldura, de cada lado
+const MARGEM_FIGURA = 3; // m: a margem que o desenho da travessia deixa por dentro da caixa que recebe (sop-travessia-desenho)
+const CAIXA_MEDIDA = 1000; // m: lado da caixa grande em que o corte é desenhado só para medir a figura
 
 type Caixa = [number, number, number, number]; // x0, y0, x1, y1
 
@@ -147,8 +152,10 @@ const altura = (linhas: number): number => (linhas - 1) * H * ENTRELINHA + H;
  * ela e sem a pista do CAD não sai cota de poste (o amarelo SOP_SEM_PLATAFORMA já avisa) e a relação sai [PREENCHER].
  * Textos com 1,5 m de altura (CAD em metros, escala 1/1000); caixas, OBS e relação do lado de fora da faixa, do lado
  * oposto ao da rede (o projetista arrasta se cair em cima de algo).
+ * corte (F3-3): só na travessia; acrescenta o corte AA (desenho da Tarefa 4, em metro a 1:1000) numa moldura do lado de
+ * fora da faixa, depois da OBS e da relação, com uma linha da moldura até o cruzamento. Sem ele a saída é a de sempre.
  */
-export function entidadesCadGeral(o: OcupacaoSop, postes: PosteSop[], plataforma: number | null): { camadas: CamadaNova[]; entidades: EntidadeNova[] } {
+export function entidadesCadGeral(o: OcupacaoSop, postes: PosteSop[], plataforma: number | null, corte: CorteTravessia | null = null): { camadas: CamadaNova[]; entidades: EntidadeNova[] } {
   const camadas: CamadaNova[] = [{ ...CAM.faixa }, { ...CAM.cota }, { ...CAM.textos }];
   const es: EntidadeNova[] = [];
   const { eixo, limites } = faixaDesenhada(o);
@@ -258,6 +265,25 @@ export function entidadesCadGeral(o: OcupacaoSop, postes: PosteSop[], plataforma
   });
   es.push({ t: 'texto', camada: CAM.textos.nome, ponto: [x0, yBase - H - H], altura: H, texto: minima });
 
+  if (corte && o.tipo === 'travessia') {
+    // mede a figura numa caixa grande (a caixa natural é a união dos limites das entidades), a moldura é ela mais a folga
+    const grande: Caixa = [-CAIXA_MEDIDA / 2, -CAIXA_MEDIDA / 2, CAIXA_MEDIDA / 2, CAIXA_MEDIDA / 2];
+    const medida = desenhosDaTravessia(corte, o, { corte: grande }, 'metro-1:1000').entidades.map(limitesDaEntidade);
+    const w = Math.max(...medida.map((b) => b[2])) - Math.min(...medida.map((b) => b[0]));
+    const h = Math.max(...medida.map((b) => b[3])) - Math.min(...medida.map((b) => b[1]));
+    const alvo = o.cruza ?? meioDe(pontas);
+    const { ancora: a, fora: f } = ancoraFora(alvo);
+    const c = colocar(a, f, w + 2 * FOLGA_MOLDURA, h + 2 * FOLGA_MOLDURA, postas);
+    es.push(retangulo(c, CAM.textos.nome));
+    const perto: Pt = [Math.max(c[0], Math.min(c[2], alvo[0])), Math.max(c[1], Math.min(c[3], alvo[1]))];
+    es.push({ t: 'linha', camada: CAM.textos.nome, pts: [perto, alvo] });
+    // a caixa que o desenho recebe tira MARGEM_FIGURA de cada lado: um pouco maior que a figura, para ela manter a escala cheia
+    const r = FOLGA_MOLDURA - MARGEM_FIGURA - 0.5;
+    const d = desenhosDaTravessia(corte, o, { corte: [c[0] + r, c[1] + r, c[2] - r, c[3] - r] }, 'metro-1:1000');
+    es.push(...d.entidades);
+    camadas.push(...d.camadas);
+  }
+
   return { camadas, entidades: es };
 }
 
@@ -276,8 +302,8 @@ function pontasDaRede(o: OcupacaoSop, eixo: Pt[]): [Pt, Pt] {
  * os: a OS da obra (vai no nome, como os outros arquivos da SOP). nome: <OS>_CAD_GERAL_<PARALELISMO|TRAVESSIA>.dxf.
  * Aviso vermelho (DXF antigo ou sem estrutura) quer dizer não gravar: bytes = o original.
  */
-export function cadGeralSop(os: string, dxf: Uint8Array, o: OcupacaoSop, postes: PosteSop[], plataforma: number | null): { nome: string; bytes: Uint8Array; avisos: Aviso[] } {
-  const { camadas, entidades } = entidadesCadGeral(o, postes, plataforma);
+export function cadGeralSop(os: string, dxf: Uint8Array, o: OcupacaoSop, postes: PosteSop[], plataforma: number | null, corte: CorteTravessia | null = null): { nome: string; bytes: Uint8Array; avisos: Aviso[] } {
+  const { camadas, entidades } = entidadesCadGeral(o, postes, plataforma, corte);
   const { bytes, avisos } = acrescentarAoDxf(dxf, camadas, entidades);
   return { nome: `${os}_CAD_GERAL_${OCUPACAO_CAD[o.tipo]}.dxf`, bytes, avisos };
 }

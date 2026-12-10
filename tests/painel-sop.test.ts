@@ -10,6 +10,7 @@ import { criarPainelSop, type DepsPainelSop } from '../src/tela/painel-sop.ts';
 import { abrirXlsx, lerCelulas } from '../src/nucleo/xlsx.ts';
 import { planilhaInventada } from './ajuda/planilha-inventada.ts';
 import { nomeDaFotoDoCroqui, nomeDoCroqui } from '../src/nucleo/sop-croqui.ts';
+import { textoDoDocx } from '../src/nucleo/docx.ts';
 
 // tudo inventado: rodovia reta no eixo X, de x=0 a x=3000, km 10 a 13; rede BT paralela a 8 m do eixo
 const OS = '0000000999';
@@ -678,13 +679,345 @@ describe('desenhos e memorial da SOP', () => {
     expect(GRUPO().textContent).toContain('Falta a OS do projeto');
   });
 
+  // ---------- travessia (fase 3, T8) ----------
+  const POSTE_TRAV = (id: string, ponto: Pt) => poste(id, ponto);
+  const redeTrav = (etiqueta = 'AM035T30'): Rede => ({
+    origem: 'dxf',
+    vaos: [{ id: 'v1', pts: [[500, 15], [500, -15]], camada: 'BT', tipo: 'BT', situacao: 'novo', motivo: `etiqueta (1)${etiqueta}` }],
+    postes: [POSTE_TRAV('P1', [500, 15]), POSTE_TRAV('P2', [500, -15])],
+  });
+  const montarTrav = (o: { etiqueta?: string; guardados?: GuardadosSop; deps?: Partial<DepsPainelSop>; plataforma?: string | null } = {}) => {
+    const painel = montar({ r: retrato({ rede: redeTrav(o.etiqueta) }), guardados: o.guardados, deps: o.deps });
+    if (o.plataforma !== null) digitar(campo('Largura da plataforma da CE-999, em metros'), o.plataforma ?? '6');
+    return painel;
+  };
+  const BLOCO = () => el().querySelector<HTMLElement>('[data-travessia]');
+  const RESULTADO = () => el().querySelector<HTMLElement>('[data-travessia-resultado]')?.textContent ?? '';
+  const hMostrado = (): number => Number(/H sobre a pista ([\d,]+) m/.exec(RESULTADO())![1].replace(',', '.'));
+  const ROT_MODELO_DET = 'Escolher o modelo do detalhamento (DXF)';
+  // modelo mínimo do detalhamento: marca {{OS}} e os três quadros
+  const modeloDetalhamento = (): Uint8Array => {
+    const quadros: Record<string, [number, number, number, number]> = { QUADRO_PERFIL: [10, 100, 90, 180], QUADRO_PROJECAO: [100, 100, 190, 180], QUADRO_CORTE: [200, 100, 300, 180] };
+    const txt = (camada: string, x: number, y: number, t: string) =>
+      g(0, 'TEXT') + g(5, 'AAA') + g(330, '1F') + g(100, 'AcDbEntity') + g(8, camada) + g(100, 'AcDbText') + g(10, x) + g(20, y) + g(30, 0) + g(40, 2.5) + g(1, t) + g(100, 'AcDbText');
+    const quadro = (c: [number, number, number, number]) =>
+      g(0, 'LWPOLYLINE') + g(5, 'BBB') + g(330, '1F') + g(100, 'AcDbEntity') + g(8, 'SOP_QUADRO') + g(100, 'AcDbPolyline') + g(90, 4) + g(70, 1)
+      + g(10, c[0]) + g(20, c[1]) + g(10, c[2]) + g(20, c[1]) + g(10, c[2]) + g(20, c[3]) + g(10, c[0]) + g(20, c[3]);
+    let s = g(0, 'SECTION') + g(2, 'HEADER') + g(9, '$ACADVER') + g(1, 'AC1024') + g(9, '$DWGCODEPAGE') + g(3, 'ANSI_1252') + g(9, '$HANDSEED') + g(5, 'FFF') + g(0, 'ENDSEC');
+    s += g(0, 'SECTION') + g(2, 'TABLES')
+      + g(0, 'TABLE') + g(2, 'LTYPE') + g(5, '2') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+      + g(0, 'LTYPE') + g(5, '26') + g(330, '2') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbLinetypeTableRecord') + g(2, 'Continuous') + g(70, 0) + g(0, 'ENDTAB')
+      + g(0, 'TABLE') + g(2, 'LAYER') + g(5, '1') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 2);
+    for (const [i, n] of ['0', 'SOP_QUADRO'].entries()) {
+      s += g(0, 'LAYER') + g(5, (0x30 + i).toString(16)) + g(330, '1') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbLayerTableRecord') + g(2, n) + g(70, 0) + g(62, 7) + g(6, 'Continuous');
+    }
+    s += g(0, 'ENDTAB')
+      + g(0, 'TABLE') + g(2, 'BLOCK_RECORD') + g(5, '9') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+      + g(0, 'BLOCK_RECORD') + g(5, '17') + g(330, '9') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbBlockTableRecord') + g(2, '*Model_Space') + g(0, 'ENDTAB') + g(0, 'ENDSEC');
+    s += g(0, 'SECTION') + g(2, 'ENTITIES') + txt('0', 400, 30, '{{OS}}');
+    for (const [n, c] of Object.entries(quadros)) s += quadro(c) + txt('SOP_QUADRO', c[0] + 2, c[3] - 4, `{{${n}}}`);
+    s += g(0, 'ENDSEC') + g(0, 'EOF');
+    return bin(s);
+  };
+  const comModeloDet = (): GuardadosSop => ({ ...guardadosVazios(), detalhamento: { nome: 'modelo-det.dxf', bytes: modeloDetalhamento() } });
+
+  it('travessia: o bloco Travessia fica entre o croqui e o memorial; no paralelismo não há bloco nem botão do detalhamento', () => {
+    montar({ deps: comDxf });
+    expect(BLOCO()).toBeNull();
+    expect(botao('sop:detalhamento-baixar')).toBeNull();
+    expect(GRUPO().textContent).not.toContain('Travessia');
+    montarTrav();
+    expect(BLOCO()).not.toBeNull();
+    const t = GRUPO().textContent!;
+    expect(t.indexOf('Croqui')).toBeLessThan(t.indexOf('Travessia'));
+    expect(t.indexOf('Travessia')).toBeLessThan(t.indexOf('Memorial'));
+  });
+
+  it('travessia sem modelo guardado: o botão do detalhamento fica desligado com "Falta o modelo do detalhamento"', () => {
+    montarTrav();
+    expect(botao('sop:detalhamento-baixar').disabled).toBe(true);
+    expect(GRUPO().textContent).toContain('Falta o modelo do detalhamento');
+  });
+
+  it('travessia sem a largura da pista: avisa que faltam os postes ou a pista, e os campos do cabo continuam', () => {
+    montarTrav({ plataforma: null });
+    expect(BLOCO()!.textContent).toContain('Para o corte da travessia faltam os postes dos dois lados da rodovia ou a largura da pista.');
+    expect(BLOCO()!.textContent).toContain('AM035T');
+    expect(el().querySelector('[data-travessia-resultado]')).toBeNull();
+  });
+
+  it('o resultado mostra flecha, tração, H, menor altura no terreno e ângulo; a ajuda da amarração diz que é proposta', () => {
+    montarTrav();
+    const r = RESULTADO();
+    expect(r).toMatch(/Flecha 0,67 m \(.+\), tração \d+ kgf, H sobre a pista [\d,]+ m \(mínimo 9,00 m\), menor altura no terreno [\d,]+ m, ângulo 90 graus\./);
+    expect(BLOCO()!.textContent).toContain('proposta do site, confira');
+    expect(entrada('Altura do poste P1 (m)').value).toBe('12,00');
+    expect(entrada('Amarração do cabo no poste P1 (m)').value).toBe('9,85');
+  });
+
+  it('mudar a amarração de um poste muda o H mostrado, e apagar o campo volta à proposta', () => {
+    montarTrav();
+    const antes = hMostrado();
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '10,85');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '10,85');
+    const depois = hMostrado();
+    expect(depois).toBeGreaterThan(antes);
+    expect(depois).toBeCloseTo(antes + 1, 1);
+    expect(entrada('Amarração do cabo no poste P1 (m)').value).toBe('10,85');
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '');
+    expect(hMostrado()).toBe(antes);
+  });
+
+  it('as cotas do terreno entram no corte só quando digitadas', () => {
+    montarTrav();
+    expect(BLOCO()!.textContent).toContain('Sem cotas, tudo plano em 0,00.');
+    const antes = hMostrado();
+    digitar(entrada('Cota da pista (m)'), '2');
+    expect(hMostrado()).toBeCloseTo(antes - 2, 1);
+  });
+
+  it('cabo desconhecido: mostra o amarelo e os campos Peso, Ruptura e Flecha; a flecha digitada é a do resultado', () => {
+    montarTrav({ etiqueta: 'XYZ123' });
+    expect(BLOCO()!.textContent).toContain('O site não conhece o cabo XYZ123: digite peso, ruptura e flecha');
+    digitar(entrada('Peso (kg/m)'), '0,7');
+    digitar(entrada('Ruptura (kgf)'), '1500');
+    digitar(entrada('Flecha (m)'), '0,5');
+    expect(RESULTADO()).toContain('Flecha 0,50 m (flecha informada)');
+  });
+
+  it('cabo conhecido: mostra material, formação e peso e não pede peso nem ruptura', () => {
+    montarTrav();
+    expect(BLOCO()!.textContent).toContain('AM035T');
+    expect(BLOCO()!.textContent).toContain('3x35');
+    expect(el().querySelector('input[aria-label="Peso (kg/m)"]')).toBeNull();
+    expect(el().querySelector('input[aria-label="Flecha (m)"]')).toBeNull();
+  });
+
+  it('ajuda da flecha: vão fora da tabela fala que a tabela não vale; vão dentro (flecha digitada antes) diz que veio da tabela a 50 °C e pode ser trocada', () => {
+    // vão de 80 m na BT (a tabela vai até 60 m) e depois de 30 m, na mesma rodovia
+    const redeVao = (y: number, etiqueta: string): Rede => ({
+      origem: 'dxf',
+      vaos: [{ id: 'v1', pts: [[500, y], [500, -y]], camada: 'BT', tipo: 'BT', situacao: 'novo', motivo: `etiqueta (1)${etiqueta}` }],
+      postes: [POSTE_TRAV('P1', [500, y]), POSTE_TRAV('P2', [500, -y])],
+    });
+    const estado = { r: retrato({ rede: redeVao(40, 'AM035T') }) };
+    const painel = montar(estado);
+    digitar(campo('Largura da plataforma da CE-999, em metros'), '6');
+    expect(BLOCO()!.textContent).toContain('A flecha da tabela não vale para este vão');
+    digitar(entrada('Flecha (m)'), '2');
+    expect(BLOCO()!.textContent).toContain('A flecha da tabela não vale para este vão');
+    estado.r = retrato({ rede: redeVao(15, 'AM035T') });
+    painel.atualizar();
+    expect(entrada('Flecha (m)').value).toBe('2');
+    expect(BLOCO()!.textContent).not.toContain('A flecha da tabela não vale');
+    expect(BLOCO()!.textContent).toContain('Em branco vale a flecha da tabela da norma a 50 °C; digite outra para trocá-la.');
+  });
+
+  it('soltar um .dxf no campo do modelo do detalhamento guarda com a chave detalhamento', async () => {
+    montarTrav();
+    escolherArquivos(entrada(ROT_MODELO_DET), [{ nome: 'modelo-det.dxf', bytes: modeloDetalhamento() }]);
+    await esperar();
+    expect(guardados.map(([k]) => k)).toEqual(['detalhamento']);
+    expect((guardados[0][1] as { nome: string }).nome).toBe('modelo-det.dxf');
+    expect(BLOCO()!.textContent).toContain('modelo-det.dxf');
+  });
+
+  it('com modelo e data válida o botão baixa <OS>_CAD_DETALHAMENTO_TRAVESSIA.dxf', async () => {
+    montarTrav({ guardados: comModeloDet() });
+    expect(botao('sop:detalhamento-baixar').disabled).toBe(false);
+    expect(BLOCO()!.textContent).toContain(`plote o modelo em ${OS}_CAD_DETALHAMENTO_TRAVESSIA.pdf e a aba SINALIZAÇÃO 01 em ${OS}_CAD_DETALHAMENTO_SINALIZAÇÃO.pdf.`);
+    botao('sop:detalhamento-baixar').click();
+    await esperar();
+    expect(baixados.map((b) => b.nome)).toEqual([`${OS}_CAD_DETALHAMENTO_TRAVESSIA.dxf`]);
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).toContain(OS);
+  });
+
+  it('corte com vermelho: o botão do detalhamento fica desligado e manda corrigir o vermelho', () => {
+    montarTrav({ guardados: comModeloDet() });
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '5');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '5');
+    expect(botao('sop:detalhamento-baixar').disabled).toBe(true);
+    expect(GRUPO().textContent).toContain('Corrija o vermelho da travessia acima');
+    expect(BLOCO()!.textContent).toContain('SOP_ALTURA_PISTA');
+  });
+
+  // clique perdido: a pessoa digita num campo e clica direto num botão (o change vem entre o mousedown e o mouseup)
+  const cliqueRapido = async (campoEl: HTMLInputElement, valor: string, botaoEl: HTMLElement, pressionado = true) => {
+    const ev = (tipo: string, alvo: EventTarget) => alvo.dispatchEvent(new Event(tipo, { bubbles: true, cancelable: true }));
+    if (pressionado) { ev('pointerdown', botaoEl); ev('mousedown', botaoEl); }
+    campoEl.value = valor;
+    ev('change', campoEl);
+    const noDocumentoNoUp = botaoEl.isConnected;
+    if (pressionado) { ev('pointerup', botaoEl); ev('mouseup', botaoEl); }
+    const noDocumentoNoClick = botaoEl.isConnected;
+    botaoEl.click();
+    return { noDocumentoNoUp, noDocumentoNoClick };
+  };
+
+  it('clique logo depois de digitar: o botão antigo ainda existe no click, baixa com o valor novo e o painel é redesenhado uma vez depois', async () => {
+    montarTrav({ deps: comDxf });
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '5');
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '');
+    expect(GRUPO().textContent).toContain('e o corte AA da travessia');
+    const antigo = botao('sop:cad-geral');
+    // amarração do P2 de 9,85 para 5: sai vermelho, e o botão antigo foi desenhado com o corte sem vermelho
+    const r = await cliqueRapido(entrada('Amarração do cabo no poste P2 (m)'), '5', antigo);
+    expect(r.noDocumentoNoClick).toBe(true);
+    await esperar();
+    // o corte com vermelho (cabo a 5 m nos dois postes) tira o corte AA: só o valor novo explica isso
+    expect(baixados).toHaveLength(1);
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).not.toContain('CORTE AA');
+    // depois do click o painel foi redesenhado com o valor novo
+    await new Promise((res) => setTimeout(res, 5));
+    expect(botao('sop:cad-geral')).not.toBe(antigo);
+    expect(entrada('Amarração do cabo no poste P2 (m)').value).toBe('5');
+    expect(GRUPO().textContent).not.toContain('e o corte AA da travessia');
+  });
+
+  it('clique logo depois de digitar um valor que dá vermelho: o botão antigo do detalhamento não baixa a prancha', async () => {
+    montarTrav({ guardados: comModeloDet() });
+    const antigo = botao('sop:detalhamento-baixar');
+    expect(antigo.disabled).toBe(false);
+    // P2 a 5 m: cabo abaixo do mínimo; o botão antigo foi desenhado quando o corte ainda não tinha vermelho
+    const r = await cliqueRapido(entrada('Amarração do cabo no poste P2 (m)'), '5', antigo);
+    expect(r.noDocumentoNoClick).toBe(true);
+    await esperar();
+    expect(baixados).toHaveLength(0);
+    await new Promise((res) => setTimeout(res, 5));
+    expect(botao('sop:detalhamento-baixar').disabled).toBe(true);
+  });
+
+  it('o painel é redesenhado uma só vez depois do clique, mesmo com vários campos mudados com o botão pressionado', async () => {
+    let leituras = 0;
+    const base = retrato({ rede: redeTrav() });
+    const painel = montarTrav({ deps: { ...comDxf, estado: { ler: () => { leituras++; return base; } } } });
+    leituras = 0;
+    painel.atualizar();
+    const porDesenho = leituras; // quantas leituras do estado um redesenho faz
+    leituras = 0;
+    const antigo = botao('sop:cad-geral');
+    const p1 = entrada('Amarração do cabo no poste P1 (m)');
+    const p2 = entrada('Amarração do cabo no poste P2 (m)');
+    antigo.dispatchEvent(new Event('mousedown', { bubbles: true }));
+    p1.value = '7'; p1.dispatchEvent(new Event('change', { bubbles: true }));
+    p2.value = '7'; p2.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(leituras).toBe(0);
+    expect(botao('sop:cad-geral')).toBe(antigo);
+    document.dispatchEvent(new Event('mouseup'));
+    expect(leituras).toBe(0);
+    await new Promise((res) => setTimeout(res, 5));
+    expect(leituras).toBe(porDesenho);
+    expect(botao('sop:cad-geral')).not.toBe(antigo);
+    expect(entrada('Amarração do cabo no poste P1 (m)').value).toBe('7');
+    expect(entrada('Amarração do cabo no poste P2 (m)').value).toBe('7');
+  });
+
+  it('change sem botão pressionado continua redesenhando na hora', () => {
+    montarTrav({ deps: comDxf });
+    const antigo = botao('sop:cad-geral');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '8,65');
+    expect(antigo.isConnected).toBe(false);
+    expect(entrada('Amarração do cabo no poste P2 (m)').value).toBe('8,65');
+  });
+
+  it('o CAD geral da travessia traz o corte AA; o do paralelismo não', async () => {
+    montarTrav({ deps: comDxf });
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(baixados[0].nome).toBe(`${OS}_CAD_GERAL_TRAVESSIA.dxf`);
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).toContain('CORTE AA - TRAVESSIA 01 - PERPENDICULAR');
+    baixados = [];
+    montar({ deps: comDxf });
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).not.toContain('CORTE AA');
+  });
+
+  it('corte com vermelho (cabo a 5 m): o CAD geral sai sem o corte AA e o texto da ajuda não promete o corte', async () => {
+    montarTrav({ deps: comDxf });
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '5');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '5');
+    expect(GRUPO().textContent).not.toContain('e o corte AA da travessia');
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(baixados[0].nome).toBe(`${OS}_CAD_GERAL_TRAVESSIA.dxf`);
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).not.toContain('CORTE AA');
+  });
+
+  it('cabo desconhecido sem digitar a flecha (vermelho SOP_CABO_SEM_DADOS): o CAD geral sai sem o corte AA; digitando, o corte entra', async () => {
+    montarTrav({ etiqueta: 'XYZ123', deps: comDxf });
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).not.toContain('CORTE AA');
+    baixados = [];
+    digitar(entrada('Peso (kg/m)'), '0,7');
+    digitar(entrada('Ruptura (kgf)'), '1500');
+    digitar(entrada('Flecha (m)'), '0,5');
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(new TextDecoder('latin1').decode(baixados[0].bytes)).toContain('CORTE AA - TRAVESSIA 01 - PERPENDICULAR');
+  });
+
+  it('memorial da travessia com corte vermelho: "não foi respeitado" e sem a assinatura do RT', async () => {
+    montarTrav();
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '5');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '5');
+    expect(GRUPO().textContent).toContain('o memorial sai sem a assinatura');
+    botao('sop:memorial-baixar').click();
+    await esperar();
+    const docx = baixados[0].bytes;
+    expect(textoDoDocx(docx)).toContain('o que não foi respeitado: a menor distância é de');
+    expect(textoDoDocx(docx)).not.toContain('o que foi respeitado em todo o projeto: a menor distância');
+    const xml = new TextDecoder().decode(abrirZip(docx).find((a) => a.caminho === 'word/document.xml')!.bytes);
+    expect(xml).toContain('Documento não assinado');
+    expect(xml).not.toContain('Guarde a imagem da assinatura');
+  });
+
+  it('memorial da travessia com corte limpo: "foi respeitado", com os números do corte, e assinado', async () => {
+    montarTrav();
+    const h = RESULTADO().match(/H sobre a pista ([\d,]+) m/)![1];
+    botao('sop:memorial-baixar').click();
+    await esperar();
+    const t = textoDoDocx(baixados[0].bytes);
+    expect(t).toContain(`o que foi respeitado em todo o projeto: a menor distância é de ${h} metros.`);
+    expect(t).not.toContain('não foi respeitado');
+    const xml = new TextDecoder().decode(abrirZip(baixados[0].bytes).find((a) => a.caminho === 'word/document.xml')!.bytes);
+    expect(xml).not.toContain('Documento não assinado');
+  });
+
+  it('PDF do detalhamento solto sem H = mostra o amarelo SOP_DETALHAMENTO_DIFERENTE', async () => {
+    montarTrav({ deps: { lerConteudoPdf: async () => ({ texto: 'detalhamento de outra obra sem a altura', temFoto: false }) } });
+    escolherArquivos(campo('Escolher os arquivos do processo da SOP'), [{ nome: `${OS} CAD DETALHAMENTO TRAVESSIA.pdf`, bytes: new Uint8Array(25 * 1024) }]);
+    await esperar();
+    // a conferência mostra o título e o porquê do amarelo SOP_DETALHAMENTO_DIFERENTE (o código não vai na tela)
+    expect(el().textContent).toContain(`O detalhamento ${OS} CAD DETALHAMENTO TRAVESSIA.pdf não bate com o caso`);
+    expect(el().textContent).toContain('O texto do PDF não traz o H =');
+  });
+
+  it('PDF do detalhamento com o vão da prancha (L do corte) não dá amarelo, mesmo com a rede passando da faixa', async () => {
+    // postes a 25 m do eixo de cada lado: vão de 50 m; dentro da faixa de 20 m a rede mede 40 m
+    const rede: Rede = {
+      origem: 'dxf',
+      vaos: [{ id: 'v1', pts: [[500, 25], [500, -25]], camada: 'BT', tipo: 'BT', situacao: 'novo', motivo: 'etiqueta (1)AM035T50' }],
+      postes: [POSTE_TRAV('P1', [500, 25]), POSTE_TRAV('P2', [500, -25])],
+    };
+    const lerConteudoPdf = async () => ({ texto: 'H = 9,00 m  L = 50,00 m', temFoto: false });
+    montar({ r: retrato({ rede }), deps: { lerConteudoPdf } });
+    digitar(campo('Largura da plataforma da CE-999, em metros'), '6');
+    escolherArquivos(campo('Escolher os arquivos do processo da SOP'), [{ nome: `${OS} CAD DETALHAMENTO TRAVESSIA.pdf`, bytes: new Uint8Array(25 * 1024) }]);
+    await esperar();
+    expect(el().textContent).not.toContain('não bate com o caso');
+  });
+
   it('340 px: o CSS do grupo limita a largura e quebra botões e nomes; nenhum elemento novo tem largura fixa acima de 340 px', () => {
     const css = readFileSync('src/tela/estilo.css', 'utf8');
     const regra = (seletor: string): string => new RegExp(`${seletor.replace(/[.[\]]/g, '\\$&')}[^{]*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
     expect(regra('.sop .desenhos')).toMatch(/max-width:\s*100%/);
     expect(regra('.sop .desenhos .botao')).toMatch(/white-space:\s*normal/);
     expect(regra('.sop .desenhos code')).toMatch(/overflow-wrap:\s*anywhere/);
-    montar({ guardados: { ...guardadosVazios(), croqui: { nome: 'modelo-com-nome-muito-comprido-para-testar.dxf', bytes: modeloCroqui() } }, deps: comDxf });
+    montarTrav({ guardados: { ...comModeloDet(), croqui: { nome: 'modelo-com-nome-muito-comprido-para-testar.dxf', bytes: modeloCroqui() } }, deps: comDxf });
+    expect(BLOCO()).not.toBeNull();
     for (const x of GRUPO().querySelectorAll<HTMLElement>('[style]')) {
       const m = /(?:^|[;\s])(?:min-|max-)?width:\s*(\d+)px/.exec(x.getAttribute('style') ?? '');
       if (m) expect(Number(m[1])).toBeLessThanOrEqual(340);

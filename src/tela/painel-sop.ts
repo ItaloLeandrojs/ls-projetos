@@ -148,7 +148,10 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     kit: d.kit,
     uc: () => d.obra?.().uc ?? null,
     atualizar: () => atualizar(),
+    plataformaAtual: (rod) => plataformaDe(rod),
+    dataAtual: () => (dataValida(data) ? data : null),
     guardarCroqui: (a) => guardar('croqui', a),
+    guardarDetalhamento: (a) => guardar('detalhamento', a),
     soltarFotoCroqui: (f) => soltarFotoCroqui(f),
     tirarFotoCroqui: () => { const f = fotoDoCroqui(); soltos = soltos.filter((s) => s !== f); atualizar(); },
   });
@@ -352,7 +355,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     const ler = d.lerConteudoPdf;
     if (!ler) return;
     for (const s of novos) {
-      if (s.papel !== 'croqui-pdf' && s.papel !== 'memorial-pdf' && s.papel !== 'cad-geral-pdf') continue;
+      if (s.papel !== 'croqui-pdf' && s.papel !== 'memorial-pdf' && s.papel !== 'cad-geral-pdf' && s.papel !== 'detalhamento-pdf') continue;
       const k = chaveConteudo(s);
       if (conteudos.has(k)) continue;
       void ler(s.bytes).then((c) => c, () => null).then((c) => { conteudos.set(k, c); atualizar(); });
@@ -468,7 +471,10 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       + (g.requerimento?.bytes.length ?? 0) + (g.planilhaRev08?.bytes.length ?? 0) + FOLGA_GERADOS;
     const porNome: Record<string, ConteudoPdf | null> = {};
     for (const s of soltos) if (conteudos.has(chaveConteudo(s))) porNome[s.nome] = conteudos.get(chaveConteudo(s))!;
-    const conferencia = o ? conferirSop(papeis, o, soltosT, editaveis, porNome) : [];
+    // o PDF do detalhamento deve trazer o vão da prancha (o L do corte), não os metros da rede dentro da faixa
+    const rotulosDaRede = r.rede ? rotulos(r.rede) : new Map<string, RotuloPoste>();
+    const vaoCorte = o ? desenhos.vaoDaTravessia({ o, rede: r.rede ?? null, postes: daOcupacao?.postes ?? [], plataforma: plataformaDe(o.rodovia), rotulos: rotulosDaRede }) : null;
+    const conferencia = o ? conferirSop(papeis, o, soltosT, editaveis, porNome, vaoCorte ?? undefined) : [];
     // os vermelhos da obra (ocupação e postes): só eles tiram a assinatura do memorial; os arquivos que ainda faltam no processo não
     const vermelhosDaObra = (o ? [...o.avisos, ...(daOcupacao?.avisos ?? [])] : []).filter((a) => a.nivel === 'vermelho' && !VERMELHO_NAO_TRAVA.has(a.codigo)).map((a) => a.texto);
     const travam = [
@@ -488,7 +494,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       ...(r.rede ? ocs.map((x) => cartao(x, r.rede!)) : []),
       desenhos.elemento({
         os, o, rede: r.rede ?? null, postes: daOcupacao?.postes ?? [], plataforma: o ? plataformaDe(o.rodovia) : null,
-        data: dataValida(data) ? data : null, vermelhosDaObra, croqui: g.croqui, foto: fotoDoCroqui(),
+        data: dataValida(data) ? data : null, vermelhosDaObra, croqui: g.croqui, detalhamento: g.detalhamento, rotulos: rotulosDaRede, foto: fotoDoCroqui(),
       }),
       ...guardadosEl(),
       h('h3', { class: 'sub' }, 'Arquivos do processo'),
@@ -523,7 +529,29 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     ];
   }
 
+  // clique logo depois de digitar: o campo perde o foco e dispara o change entre o mousedown e o mouseup do botão. Se o painel
+  // fosse refeito ali, o mouseup cairia num botão novo e o navegador não geraria o click. Com o botão pressionado o redesenho
+  // espera: o click roda no botão antigo (que lê o estado na hora, ver painel-sop-desenhos.ts) e só depois vem um redesenho.
+  let pressionando = false;
+  let pendente = false;
+  const doc = el.ownerDocument;
+  const apertou = (): void => { pressionando = true; };
+  const soltou = (): void => {
+    if (!pressionando) return;
+    pressionando = false;
+    if (pendente) setTimeout(() => { if (!pressionando && pendente) { pendente = false; desenhar(); } }, 0);
+  };
+  for (const t of ['pointerdown', 'mousedown']) el.addEventListener(t, apertou, true);
+  for (const t of ['pointerup', 'mouseup', 'pointercancel']) doc.addEventListener(t, soltou, true);
+  doc.defaultView?.addEventListener('blur', soltou);
+
   function atualizar(): void {
+    if (pressionando) { pendente = true; return; }
+    pendente = false;
+    desenhar();
+  }
+
+  function desenhar(): void {
     const r = d.estado.ler();
     // outra OS: o que a tela juntou para a OS de antes não vale para a nova
     const osAgora = r.projeto?.os ?? null;

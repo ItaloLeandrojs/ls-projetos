@@ -104,10 +104,11 @@ const OBRIGATORIOS: { papel: PapelSop; cod: string; nome: string; so?: OcupacaoS
 /**
  * Confere os arquivos do processo da SOP. soltos: nome e tamanho dos arquivos que o projetista soltou (o tamanho do croqui
  * vem daí). editaveisBytes: soma dos arquivos que iriam no zip de editáveis (vermelho se passar de LIMITE_ZIP sozinha).
+ * vaoTravessia: o vão (c.L) do corte da travessia, que o PDF do detalhamento deve trazer; sem ele vale metrosDosDocumentos.
  */
 export function conferirSop(
   papeis: PapelSop[], o: OcupacaoSop, soltos: { nome: string; tamanho: number }[], editaveisBytes?: number,
-  conteudos?: Record<string, ConteudoPdf | null>,
+  conteudos?: Record<string, ConteudoPdf | null>, vaoTravessia?: number,
 ): ItemConferencia[] {
   const tem = new Set(papeis);
   const itens: ItemConferencia[] = [];
@@ -134,7 +135,7 @@ export function conferirSop(
     itens.push(item('vermelho', 'SOP_EDITAVEIS_GRANDE', 'Os arquivos editáveis passam de 15 MB sozinhos', 'Mesmo separando os PDFs, o zip de editáveis passa do limite de 15 MB.',
       'Reduza o DWG (limpe o desenho com PURGE e salve de novo) ou divida o envio com a SOP.'));
   }
-  if (conteudos) itens.push(...conferirConteudos(o, soltos, conteudos));
+  if (conteudos) itens.push(...conferirConteudos(o, soltos, conteudos, vaoTravessia));
   return itens;
 }
 
@@ -158,7 +159,7 @@ function faltaNoMemorial(texto: string, o: OcupacaoSop): { km: string[]; metros:
 }
 
 /** Conferência pelo conteúdo dos PDFs soltos (lido na tela). null = não deu para ler; sem a chave = ainda lendo (nada a dizer). */
-function conferirConteudos(o: OcupacaoSop, soltos: { nome: string }[], conteudos: Record<string, ConteudoPdf | null>): ItemConferencia[] {
+function conferirConteudos(o: OcupacaoSop, soltos: { nome: string }[], conteudos: Record<string, ConteudoPdf | null>, vaoTravessia?: number): ItemConferencia[] {
   const itens: ItemConferencia[] = [];
   const doPapel = (papel: PapelSop) => soltos.filter((s) => reconhecerSop(s.nome) === papel && s.nome in conteudos);
   for (const papel of ['croqui-pdf', 'memorial-pdf', 'cad-geral-pdf'] as const) {
@@ -184,6 +185,19 @@ function conferirConteudos(o: OcupacaoSop, soltos: { nome: string }[], conteudos
     const falta = f.km.length > 0 && f.metros ? 'o km e os metros' : f.km.length > 0 ? 'o km' : 'os metros';
     itens.push(item('amarelo', 'SOP_MEMORIAL_DIFERENTE', `O memorial ${s.nome} não bate com o caso`, `O texto do PDF não traz ${[kmTxt, mTxt].filter(Boolean).join(' nem ')} (faltou ${falta}).`,
       'Confira se este memorial é desta ocupação, ou gere o memorial do site.'));
+  }
+  for (const s of doPapel('detalhamento-pdf')) {
+    const c = conteudos[s.nome];
+    if (!c) continue;
+    const t = normalizar(c.texto);
+    // com o corte da travessia vale o vão desenhado na prancha (c.L); sem ele, os metros do caso como antes
+    const m = vaoTravessia ?? metrosDosDocumentos(o);
+    const temH = /\bH\s*=/.test(t);
+    const temVao = numerosComVirgula(t).some((x) => Math.abs(x - m) <= TOLERANCIA_METROS + 1e-9);
+    if (temH && temVao) continue;
+    const faltou = [!temH ? 'o H =' : '', !temVao ? `o vão de ${numBr(m)} metros` : ''].filter(Boolean).join(' nem ');
+    itens.push(item('amarelo', 'SOP_DETALHAMENTO_DIFERENTE', `O detalhamento ${s.nome} não bate com o caso`, `O texto do PDF não traz ${faltou}.`,
+      'Confira se este detalhamento é desta travessia, ou gere o detalhamento do site.'));
   }
   for (const s of doPapel('cad-geral-pdf')) {
     const c = conteudos[s.nome];

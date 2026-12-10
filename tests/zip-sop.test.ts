@@ -189,4 +189,32 @@ describe('conferirSop com o conteúdo dos PDFs', () => {
     expect(nc(r)).toEqual([['amarelo', 'SOP_PDF_NAO_LIDO'], ['amarelo', 'SOP_PDF_NAO_LIDO']]);
     expect(rodar(par, {})).toEqual([]);
   });
+  it('detalhamento em PDF (travessia): sem H = amarelo, sem o vão amarelo, com os dois nada', () => {
+    const ND = 'DETALHAMENTO TRAVESSIA.pdf';
+    const sd = [...soltos, { nome: ND, tamanho: 90000 }];
+    const r = (texto: string) => conferirSop(todos, tra, sd, undefined, { ...bom, [ND]: pdf(texto) });
+    expect(r('H = 8,69 m  vão 45,51 m')).toEqual([]);
+    const semH = r('vão 45,51 m');
+    expect(nc(semH)).toEqual([['amarelo', 'SOP_DETALHAMENTO_DIFERENTE']]);
+    expect(semH[0].porque).toMatch(/H =/);
+    const semVao = r('H = 8,69 m e vão 30,00 m');
+    expect(nc(semVao)).toEqual([['amarelo', 'SOP_DETALHAMENTO_DIFERENTE']]);
+    expect(semVao[0].porque).toMatch(/vão/);
+    expect(nc(r('nada útil'))).toEqual([['amarelo', 'SOP_DETALHAMENTO_DIFERENTE']]);
+    expect(conferirSop(todos, tra, sd, undefined, { ...bom })).toEqual([]);
+  });
+  it('com o vão do corte (revisão final, item 3): vale o L da prancha, não os metros da rede dentro da faixa', () => {
+    const ND = 'DETALHAMENTO TRAVESSIA.pdf';
+    const sd = [...soltos, { nome: ND, tamanho: 90000 }];
+    const r = (texto: string, vao?: number) => conferirSop(todos, tra, sd, undefined, { ...bom, [ND]: pdf(texto) }, vao);
+    // a rede dentro da faixa dá 45,51 m, mas o vão desenhado na prancha é 14,00 m
+    expect(r('H = 8,69 m  L = 14,00 m', 14)).toEqual([]);
+    const errado = r('H = 8,69 m  L = 13,00 m', 14);
+    expect(nc(errado)).toEqual([['amarelo', 'SOP_DETALHAMENTO_DIFERENTE']]);
+    expect(errado[0].porque).toMatch(/14,00/);
+    // com o vão do corte, os metros da rede não bastam
+    expect(nc(r('H = 8,69 m  vão 45,51 m', 14))).toEqual([['amarelo', 'SOP_DETALHAMENTO_DIFERENTE']]);
+    // sem o vão do corte, fica como antes
+    expect(r('H = 8,69 m  vão 45,51 m')).toEqual([]);
+  });
 });

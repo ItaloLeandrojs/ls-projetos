@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Malha } from '../src/nucleo/faixa.ts';
-import { ocupacoesSop, postesNaFaixa } from '../src/nucleo/sop.ts';
+import { numBr, ocupacoesSop, postesNaFaixa } from '../src/nucleo/sop.ts';
+import { corteDaTravessia } from '../src/nucleo/sop-travessia.ts';
+import { caboTravessia } from '../src/regras/cabos-travessia.ts';
 import { montarMemorialSop, nomeDoMemorialSop, type EntradaMemorialSop } from '../src/nucleo/memorial-sop.ts';
 import { gravarDocx, textoDoDocumento, textoDoDocx, type Bloco } from '../src/nucleo/docx.ts';
 import { abrirZip } from '../src/nucleo/zip.ts';
@@ -279,5 +281,111 @@ describe('montarMemorialSop: transversal de média tensão', () => {
     expect(t).toContain(`Para esse projeto temos: ${e.o.metros.toFixed(2).replace('.', ',')} metros de extensão de rede x 6 metros (largura da faixa de servidão para rede de média tensão)`);
     expect(t).toContain('TRANSVERSAL (SEM TRAVESSIA)');
     expect(t).not.toContain('PARALELISMO 01');
+  });
+});
+
+describe('montarMemorialSop: travessia com o corte (T7 da fase 3)', () => {
+  const base = entrada(TRAVESSIA);
+  const corteCom = (cabo = caboTravessia('AM035T')) =>
+    corteDaTravessia({ o: base.o, postes: base.postes, plataforma: 6, pavimentada: true, cabo, amarracao: { P1: 9.85, P2: 8.65 } })!;
+  const c = corteCom();
+  const t = texto({ ...base, corte: c });
+
+  it('o corte sintético existe e tem cabo', () => {
+    expect(c).not.toBeNull();
+    expect(c.cabo?.codigo).toBe('AM035T');
+  });
+  it('sem [PREENCHER: flecha nem menor altura; os números do corte entram nas duas frases', () => {
+    expect(t).not.toContain('[PREENCHER: flecha');
+    expect(t).not.toContain('[PREENCHER: menor altura');
+    expect(t).toContain(`(flecha) ficará de ${numBr(c.hPista)} metros`);
+    expect(t).toContain(`a menor distância é de ${numBr(c.hPista)} metros`);
+    expect(t).toContain(`a menor altura da rede projetada é de ${numBr(c.hTerreno)} metros`);
+  });
+  it('o vão do memorial é o do corte (numBr(L))', () => {
+    expect(t).toContain(`O vão entre postes na travessia é de ${numBr(c.L)} metros`);
+    expect(t).toContain(`Vão da travessia\n${numBr(c.L)} metros`);
+  });
+  it('tabela do condutor preenchida pelo cabo e pela tração do corte', () => {
+    expect(t).toContain('Material\nAlumínio multiplexado isolado');
+    expect(t).toContain('Código\nAM035T');
+    expect(t).toContain('Formação\n3x35+1x54,6');
+    expect(t).toContain('Seção nominal\n3x35+54,6 mm²');
+    expect(t).toContain('Diâmetro nominal\n37 mm');
+    expect(t).toContain('Tração de ruptura\n1.693 kgf');
+    expect(t).toContain('Peso\n0,70 kg/m');
+    expect(t).toContain(`Tração mecânica no vão da travessia\n${c.cat.tracaoKgf} kgf`);
+    expect(t).not.toContain('[PREENCHER: tração de ruptura');
+    expect(t).not.toContain('[PREENCHER: material');
+  });
+  it('cabo sem ruptura no catálogo: só o [PREENCHER: tração de ruptura] fica', () => {
+    const semRuptura = corteCom({ ...caboTravessia('AM035T')!, rupturaKgf: undefined });
+    const u = texto({ ...base, corte: semRuptura });
+    expect(u).toContain('[PREENCHER: tração de ruptura');
+    expect(u).not.toContain('[PREENCHER: flecha');
+    expect(u).not.toContain('[PREENCHER: peso');
+  });
+  it('sem corte, ou corte sem cabo, a saída é a de hoje', () => {
+    const hoje = texto(base);
+    expect(texto({ ...base, corte: null })).toBe(hoje);
+    expect(texto({ ...base, corte: { ...c, cabo: null } })).toBe(hoje);
+    expect(hoje).toContain('[PREENCHER: flecha');
+    expect(hoje).toContain('[PREENCHER: menor altura');
+  });
+  it('paralelismo e transversal não mudam com o corte', () => {
+    for (const r of [paralela(), TRANSVERSAL]) {
+      const e = entrada(r);
+      expect(texto({ ...e, corte: c })).toBe(texto(e));
+    }
+  });
+});
+
+describe('montarMemorialSop: corte com vermelho e tração zero (revisão final, item 1)', () => {
+  const base = entrada(TRAVESSIA);
+  const corteCom = (amarracao = { P1: 9.85, P2: 8.65 }, cabo = caboTravessia('AM035T')) =>
+    corteDaTravessia({ o: base.o, postes: base.postes, plataforma: 6, pavimentada: true, cabo, amarracao })!;
+
+  it('corte limpo: "o que foi respeitado" com os números do corte', () => {
+    const c = corteCom();
+    const t = texto({ ...base, corte: c });
+    expect(t).toContain(`é de 7 metros, o que foi respeitado em todo o projeto: a menor distância é de ${numBr(c.hPista)} metros.`);
+    expect(t).toContain(`a altura mínima exigida é de 5 metros e a menor altura da rede projetada é de ${numBr(c.hTerreno)} metros.`);
+    expect(t).not.toContain('não foi respeitado');
+  });
+
+  it('cabo a 5 m da pista (vermelho): a frase diz "não foi respeitado" com o número e pede para subir a amarração', () => {
+    const c = corteCom({ P1: 5, P2: 5 });
+    expect(c.avisos.some((a) => a.nivel === 'vermelho')).toBe(true);
+    const t = texto({ ...base, corte: c });
+    expect(t).toContain(`é de 7 metros, o que não foi respeitado: a menor distância é de ${numBr(c.hPista)} metros. [PREENCHER: suba a amarração ou troque o poste até a menor distância chegar a 7 metros]`);
+    expect(t).not.toContain('o que foi respeitado em todo o projeto: a menor distância');
+    // o terreno também falha com amarração de 5 m? o texto do terreno acompanha o número
+    expect(t).toContain(`${numBr(c.hTerreno)} metros`);
+  });
+
+  it('terreno abaixo de 5 m com a pista boa: pista "respeitado" e terreno "não foi respeitado" com [PREENCHER]', () => {
+    const c = { ...corteCom(), hTerreno: 4.2 };
+    const t = texto({ ...base, corte: c });
+    expect(t).toContain('o que foi respeitado em todo o projeto: a menor distância');
+    expect(t).toContain('a altura mínima exigida é de 5 metros, o que não foi respeitado: a menor altura da rede projetada é de 4,20 metros. [PREENCHER: suba a amarração ou troque o poste até a menor altura chegar a 5 metros]');
+  });
+
+  it('o limite vale com 2 casas: 6,999999 sobre 7 ainda é "respeitado"', () => {
+    const c = { ...corteCom(), hPista: 6.999999 };
+    expect(texto({ ...base, corte: c })).toContain('o que foi respeitado em todo o projeto: a menor distância é de 7,00 metros.');
+  });
+
+  it('tração 0 (vão fora da tabela): [PREENCHER: tração mecânica em kgf], nunca "0 kgf"', () => {
+    const c = corteCom();
+    const t = texto({ ...base, corte: { ...c, cat: { ...c.cat, tracaoKgf: 0 } } });
+    expect(t).toContain('Tração mecânica no vão da travessia\n[PREENCHER: tração mecânica em kgf]');
+    expect(t).not.toContain('0 kgf');
+  });
+
+  it('flecha 0 (sem dados do cabo): as frases de altura saem com [PREENCHER] em vez do número da corda', () => {
+    const c = corteCom();
+    const t = texto({ ...base, corte: { ...c, cat: { ...c.cat, flecha: 0, tracaoKgf: 0 } } });
+    expect(t).toContain('[PREENCHER: flecha');
+    expect(t).not.toContain('0 kgf');
   });
 });

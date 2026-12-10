@@ -10,8 +10,8 @@ import { Escritor } from './planta-dxf.ts';
  */
 export type EntidadeNova =
   | { t: 'linha'; camada: string; pts: Pt[]; fechada?: boolean; largura?: number }
-  | { t: 'texto'; camada: string; ponto: Pt; altura: number; texto: string; rotacao?: number; alinhamento?: 'esquerda' | 'centro' | 'direita' }
-  | { t: 'mtexto'; camada: string; ponto: Pt; altura: number; linhas: string[]; rotacao?: number; largura?: number };
+  | { t: 'texto'; camada: string; ponto: Pt; altura: number; texto: string; rotacao?: number; alinhamento?: 'esquerda' | 'centro' | 'direita'; fatorLargura?: number }
+  | { t: 'mtexto'; camada: string; ponto: Pt; altura: number; linhas: string[]; rotacao?: number; largura?: number; fatorLargura?: number };
 
 export interface CamadaNova { nome: string; cor: number; tracejada?: boolean }
 
@@ -193,6 +193,7 @@ export function acrescentarAoDxf(original: Uint8Array, camadas: CamadaNova[], en
           base('TEXT', e.camada, 'AcDbText');
           w.ponto(10, e.ponto[0], e.ponto[1], 0).g(40, e.altura).g(1, e.texto);
           if (e.rotacao) w.g(50, e.rotacao);
+          if (e.fatorLargura !== undefined) w.g(41, e.fatorLargura); // TEXT: fator de largura relativo
           const al = e.alinhamento === 'centro' ? 1 : e.alinhamento === 'direita' ? 2 : 0;
           if (al) w.g(72, al).ponto(11, e.ponto[0], e.ponto[1], 0);
           w.g(100, 'AcDbText');
@@ -202,7 +203,8 @@ export function acrescentarAoDxf(original: Uint8Array, camadas: CamadaNova[], en
           w.ponto(10, e.ponto[0], e.ponto[1], 0).g(40, e.altura);
           if (e.largura !== undefined) w.g(41, e.largura);
           w.g(71, 1).g(72, 5);
-          const ps = pedacos(e.linhas.join('\\P'));
+          // MTEXT: o código 41 é a largura do retângulo, não o fator; o fator de largura vai no texto, como \W0.75;
+          const ps = pedacos((e.fatorLargura !== undefined ? `\\W${e.fatorLargura};` : '') + e.linhas.join('\\P'));
           for (let k = 0; k < ps.length - 1; k++) w.g(3, ps[k]);
           w.g(1, ps[ps.length - 1]);
           if (e.rotacao) w.g(50, e.rotacao);

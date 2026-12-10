@@ -155,3 +155,25 @@ describe('acrescentarAoDxf', () => {
     expect(Array.from(r.bytes)).toEqual(Array.from(bin(orig)));
   });
 });
+
+describe('acrescentarAoDxf: fator de largura do texto', () => {
+  const orig = bin(minimo('AC1015', '\r\n', '100'));
+  const sem = txt(acrescentarAoDxf(orig, CAMADAS, [texto(), mtexto()]).bytes);
+  const com = txt(acrescentarAoDxf(orig, CAMADAS, [{ ...(texto() as Extract<EntidadeNova, { t: 'texto' }>), fatorLargura: 0.75 }, { ...(mtexto() as Extract<EntidadeNova, { t: 'mtexto' }>), fatorLargura: 0.75 }]).bytes);
+  it('sem o campo, nada de código 41 no TEXT e saída igual à de sempre', () => {
+    const t = sem.split('\r\n');
+    const i = t.indexOf('TEXT');
+    expect(t.slice(i, i + 20)).not.toContain('41');
+    expect(txt(acrescentarAoDxf(orig, CAMADAS, [texto(), mtexto()]).bytes)).toBe(sem);
+  });
+  it('com o campo, o TEXT leva 41 = 0.75 e o MTEXT leva \\W0.75; no começo (41 do MTEXT é a largura do retângulo)', () => {
+    const t = com.split('\r\n');
+    const i = t.indexOf('TEXT');
+    const j = t.indexOf('MTEXT');
+    const trecho = t.slice(i, j).map((x) => x.trim());
+    expect(trecho[trecho.indexOf('41') + 1]).toBe('0.75');
+    const m = t.slice(j).map((x) => x.trim());
+    expect(m).toContain('\\W0.75;a\\Pb');
+    expect(m[m.indexOf('41') + 1]).toBe('30.0');
+  });
+});

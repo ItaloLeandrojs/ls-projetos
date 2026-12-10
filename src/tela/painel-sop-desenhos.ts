@@ -8,15 +8,18 @@ import { numeroDoNome } from '../nucleo/figuras.ts';
 import { montarMemorialSop, nomeDoMemorialSop } from '../nucleo/memorial-sop.ts';
 import { dadosVazios, type DadosObra, type Empresa, type Imagem, type Responsavel } from '../nucleo/obra.ts';
 import { cadGeralSop } from '../nucleo/sop-cad.ts';
-import { carimboDoDxf, nomeDaFotoDoCroqui, preencherCroqui, valoresDoCroqui } from '../nucleo/sop-croqui.ts';
+import { preencherDetalhamento, valoresDoDetalhamento } from '../nucleo/sop-detalhamento.ts';
+import { corteComVermelho, corteSemVermelho, type CorteTravessia } from '../nucleo/sop-travessia.ts';
+import { carimboDoDxf, nomeDaFotoDoCroqui, preencherCroqui, valoresDoCroqui, type ExtraCroqui } from '../nucleo/sop-croqui.ts';
 import { caboDaOcupacao, kmlFotoCroqui, kmzFigurasSop } from '../nucleo/sop-kml.ts';
-import type { OcupacaoSop, PosteSop } from '../nucleo/sop.ts';
+import type { OcupacaoSop, PosteSop, RotuloPoste } from '../nucleo/sop.ts';
 import type { Aviso, Pt, Rede } from '../nucleo/tipos.ts';
 import type { SoltoSop } from '../nucleo/zip-sop.ts';
 import { montarZip } from '../nucleo/zip.ts';
 import { pavimentadaDaMalha } from '../regras/sop.ts';
 import type { ArquivoGuardado } from './guardados-sop.ts';
 import { blocoAviso, botaoTrocar, h, lerBytes, zona, zonaVarios } from './painel.ts';
+import { criarTravessia } from './painel-sop-travessia.ts';
 
 /** O que vem dos dados da obra (Parte 2) e o memorial precisa além da ocupação. */
 export interface KitParaSop { dados: DadosObra; empresa: Empresa | null; rt: Responsavel | null }
@@ -32,8 +35,14 @@ export interface DepsDesenhos {
   uc: () => Pt | null;
   /** Redesenha o painel. */
   atualizar: () => void;
+  /** A largura da plataforma digitada agora para a rodovia (m). O botão clicado logo depois de digitar ainda é o do desenho antigo. */
+  plataformaAtual?: (rodovia: string) => number | null;
+  /** A data do processo agora (AAAA-MM-DD, só se válida), pelo mesmo motivo. */
+  dataAtual?: () => string | null;
   /** Guarda o modelo do croqui no navegador (null apaga). */
   guardarCroqui: (a: ArquivoGuardado | null) => void;
+  /** Guarda o modelo do detalhamento da travessia no navegador (null apaga). */
+  guardarDetalhamento: (a: ArquivoGuardado | null) => void;
   /** O JPG do croqui entra em `soltos` com papel ocupacao-jpg (tira os anteriores). */
   soltarFotoCroqui: (f: File) => void;
   tirarFotoCroqui: () => void;
@@ -49,11 +58,20 @@ export interface EntradaDesenhos {
   /** itens vermelhos da obra (ocupação e postes): com eles o memorial sai sem assinatura */
   vermelhosDaObra: string[];
   croqui: ArquivoGuardado | null;
+  /** o modelo do detalhamento da travessia guardado */
+  detalhamento: ArquivoGuardado | null;
+  /** rótulos dos postes no DXF por id do poste (altura do poste e proposta da amarração) */
+  rotulos: Map<string, RotuloPoste>;
   /** a foto do croqui (o primeiro solto com papel ocupacao-jpg) */
   foto: SoltoSop | null;
 }
 
-export interface Desenhos { elemento(e: EntradaDesenhos): HTMLElement; limpar(): void }
+export interface Desenhos {
+  elemento(e: EntradaDesenhos): HTMLElement;
+  /** O vão (c.L) do corte da travessia, o mesmo da prancha; null fora da travessia ou sem corte. */
+  vaoDaTravessia(e: Pick<EntradaDesenhos, 'o' | 'rede' | 'postes' | 'plataforma' | 'rotulos'>): number | null;
+  limpar(): void;
+}
 
 const EMPRESA_VAZIA: Empresa = { nome: '', cnpj: '', endereco: '', municipio: '', telefone: '', email: '', logo: null };
 const RT_VAZIO: Responsavel = { nome: '', registro: '', rnp: '', email: '', assinatura: null };
@@ -67,7 +85,7 @@ const TEXTO_ZWCAD = 'Depois: abra no ZWCAD, salve como DWG e plote em PDF.';
 const TEXTO_WORD = 'Depois: abra no Word, confira os [PREENCHER] e salve em PDF.';
 
 interface ImagemSolta { nome: string; bytes: Uint8Array; img: Imagem | null }
-type Botao = 'cad' | 'kml' | 'croqui' | 'kmz' | 'memorial';
+type Botao = 'cad' | 'kml' | 'croqui' | 'kmz' | 'memorial' | 'detalhamento';
 const PAV_DE_VALOR: Record<string, boolean | null> = { sim: true, nao: false, 'nao-sei': null };
 
 export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
@@ -77,6 +95,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
   const avisos: Partial<Record<Botao, Aviso[]>> = {};
   const erros: Partial<Record<Botao, string>> = {};
   const feitos: Partial<Record<Botao, string>> = {};
+  const travessia = criarTravessia(() => d.atualizar());
   const comeco = (b: Botao): void => { avisos[b] = []; delete erros[b]; delete feitos[b]; };
   const entregar = (b: Botao, nome: string, bytes: Uint8Array): void => { d.baixar(nome, bytes); feitos[b] = `Baixei ${nome}.`; };
   const rodar = (b: Botao, f: () => void): void => {
@@ -111,16 +130,43 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
     return { figuras, fotos, linhas };
   }
 
+  /** A entrada do botão na hora do click: o clique logo depois de digitar chega ao botão do desenho antigo, e o que ele
+   *  capturou no desenho (plataforma, data) pode já ter mudado; o corte digitado é lido do estado vivo por corteDe. */
+  function fresco(e: EntradaDesenhos): EntradaDesenhos {
+    return { ...e, plataforma: e.o && d.plataformaAtual ? d.plataformaAtual(e.o.rodovia) : e.plataforma, data: d.dataAtual ? d.dataAtual() : e.data };
+  }
+
   const kitDados = (): KitParaSop => d.kit?.() ?? { dados: dadosVazios(), empresa: null, rt: null };
 
-  function baixarCad(e: EntradaDesenhos): void {
+  function baixarCad(e: EntradaDesenhos, corte: CorteTravessia | null): void {
     const bytes = d.dxfBytes?.();
     if (!e.os || !e.o || !bytes) return;
     rodar('cad', () => {
-      const r = cadGeralSop(e.os!, bytes, e.o!, e.postes, e.plataforma);
+      const r = cadGeralSop(e.os!, bytes, e.o!, e.postes, e.plataforma, corte);
       avisos.cad = r.avisos;
       if (r.avisos.some((a) => a.nivel === 'vermelho')) return;
       entregar('cad', r.nome, r.bytes);
+    });
+  }
+
+  /** O que o croqui e o detalhamento levam além da ocupação (data, UC, cabo, plataforma, carimbo do DXF). */
+  function extraCroqui(e: EntradaDesenhos): ExtraCroqui {
+    const dxf = d.dxf?.() ?? null;
+    return {
+      data: dataBr(e.data!), uc: d.uc(), cabo: caboDaOcupacao(e.rede!, e.o!), plataforma: e.plataforma, distOrla: '', rede: e.rede!,
+      carimbo: dxf ? carimboDoDxf(dxf.textos) : null,
+    };
+  }
+
+  function baixarDetalhamento(e: EntradaDesenhos, c: CorteTravessia | null): void {
+    // o clique logo depois de digitar chega ao botão desenhado antes do vermelho: a prancha com vermelho não sai (o redesenho desliga o botão)
+    if (!e.os || !e.o || !e.rede || !e.detalhamento || !e.data || !c || corteComVermelho(c)) return;
+    rodar('detalhamento', () => {
+      const valores = valoresDoDetalhamento(e.os!, e.o!, e.postes, kitDados().dados, c, extraCroqui(e));
+      const r = preencherDetalhamento(e.detalhamento!.bytes, valores, c, e.o!);
+      avisos.detalhamento = r.avisos;
+      if (r.avisos.some((a) => a.nivel === 'vermelho')) return;
+      entregar('detalhamento', r.nome, r.bytes);
     });
   }
 
@@ -136,11 +182,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
     if (!e.os || !e.o || !e.rede || !e.croqui || !e.data) return;
     rodar('croqui', () => {
       const os = e.os!;
-      const dxf = d.dxf?.() ?? null;
-      const valores = valoresDoCroqui(os, e.o!, e.postes, kitDados().dados, {
-        data: dataBr(e.data!), uc: d.uc(), cabo: caboDaOcupacao(e.rede!, e.o!), plataforma: e.plataforma, distOrla: '', rede: e.rede!,
-        carimbo: dxf ? carimboDoDxf(dxf.textos) : null,
-      });
+      const valores = valoresDoCroqui(os, e.o!, e.postes, kitDados().dados, extraCroqui(e));
       const lida = e.foto ? lerImagem(e.foto.bytes) : null;
       const foto = lida ? { nome: nomeDaFotoDoCroqui(os), largura: lida.largura, altura: lida.altura } : null;
       const r = preencherCroqui(e.croqui!.bytes, valores, foto);
@@ -162,7 +204,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
     });
   }
 
-  function baixarMemorial(e: EntradaDesenhos): void {
+  function baixarMemorial(e: EntradaDesenhos, corte: CorteTravessia | null): void {
     if (!e.os || !e.o || !e.rede || !e.data) return;
     rodar('memorial', () => {
       const k = kitDados();
@@ -170,7 +212,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       const doc = montarMemorialSop({
         os: e.os!, o: e.o!, postes: e.postes, dados: k.dados, empresa: k.empresa ?? EMPRESA_VAZIA, rt: k.rt ?? RT_VAZIO,
         uc: d.uc(), cabo: caboDaOcupacao(e.rede!, e.o!), plataforma: e.plataforma, pavimentada: pavimentadaDe(e.o!),
-        data: dataDe(e.data!), assinar: e.vermelhosDaObra.length === 0, figuras, fotos,
+        data: dataDe(e.data!), assinar: e.vermelhosDaObra.length === 0 && !corteComVermelho(corte), figuras, fotos, corte,
       });
       entregar('memorial', nomeDoMemorialSop(e.os!, e.o!.tipo), gravarDocx(doc));
     });
@@ -212,6 +254,11 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       : zona('Solte aqui o modelo do croqui (DXF com as marcas {{...}}): fica guardado neste navegador', '.dxf', (f) => guardarModelo(f), 'Escolher o modelo do croqui (DXF)');
 
     const pav = e.o ? pavimentadaDe(e.o) : null;
+    // um corte só por desenho: o mesmo objeto vale para o resultado, o CAD geral, o memorial e o detalhamento
+    const corte = corteDe(e);
+    // o CAD geral só leva o corte quando ele não tem vermelho (a mesma regra do botão do detalhamento); com vermelho sai como sem corte
+    const corteCad = corteSemVermelho(corte);
+    const blocoTravessia = e.o && e.o.tipo === 'travessia' ? montarBloco(e, e.o, corte, pav) : null;
     const selectPav = h('select', { 'aria-label': 'Rodovia pavimentada?', 'data-foco': 'sop:pavimentada',
       onchange: (ev) => { if (e.o) pavimentada[e.o.rodovia] = PAV_DE_VALOR[(ev.target as HTMLSelectElement).value] ?? null; d.atualizar(); } },
     h('option', { value: 'sim' }, 'sim'), h('option', { value: 'nao' }, 'não'), h('option', { value: 'nao-sei' }, 'não sei'));
@@ -224,19 +271,21 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
 
       h('h4', { class: 'sub-desenho' }, 'CAD geral'),
       acao('cad', 'sop:cad-geral', 'Baixar CAD geral (DXF)', motivo(temDxf ? [] : ['Falta o DXF do projeto (passo 2)']),
-        `O DXF aberto no passo 2 com a faixa de domínio e as cotas acrescentadas; o resto do arquivo não muda. ${TEXTO_ZWCAD}`, () => baixarCad(e)),
+        `O DXF aberto no passo 2 com a faixa de domínio e as cotas acrescentadas${corteCad ? ' e o corte AA da travessia' : ''}${corte && !corteCad ? ' (sem o corte AA enquanto a travessia tiver item vermelho)' : ''}; o resto do arquivo não muda. ${TEXTO_ZWCAD}`, () => { const f = fresco(e); baixarCad(f, corteSemVermelho(corteDe(f))); }),
 
       h('h4', { class: 'sub-desenho' }, 'Croqui'),
       campoModelo,
       acao('kml', 'sop:croqui-kml', 'Baixar KML da foto do croqui', motivo(),
-        'Abra no Google Earth, salve a imagem (Arquivo > Salvar > Salvar imagem) e solte o JPG aqui embaixo.', () => baixarKml(e)),
+        'Abra no Google Earth, salve a imagem (Arquivo > Salvar > Salvar imagem) e solte o JPG aqui embaixo.', () => baixarKml(fresco(e))),
       zona('Solte aqui o JPG do croqui (a imagem salva no Google Earth)', '.jpg,.jpeg', (f) => d.soltarFotoCroqui(f), 'Escolher o JPG do croqui'),
       e.foto
         ? h('p', { class: 'ajuda' }, h('code', {}, e.foto.nome), ' ',
           h('button', { type: 'button', class: 'link', 'aria-label': `tirar a foto do croqui ${e.foto.nome}`, onclick: () => d.tirarFotoCroqui() }, 'tirar'))
         : null,
       acao('croqui', 'sop:croqui-baixar', 'Baixar croqui (DXF)', motivo([...(modelo ? [] : ['Falta o modelo do croqui']), ...semData]),
-        `Baixa ${e.os ?? '<OS>'}_CROQUI.zip com o DXF e a foto lado a lado (não separe os dois). ${TEXTO_ZWCAD}`, () => baixarCroqui(e)),
+        `Baixa ${e.os ?? '<OS>'}_CROQUI.zip com o DXF e a foto lado a lado (não separe os dois). ${TEXTO_ZWCAD}`, () => baixarCroqui(fresco(e))),
+
+      blocoTravessia,
 
       h('h4', { class: 'sub-desenho' }, 'Memorial'),
       acao('kmz', 'sop:memorial-kmz', 'Baixar KMZ das figuras 1 a 3', motivo(),
@@ -249,7 +298,43 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
         : null,
       seletorPav,
       acao('memorial', 'sop:memorial-baixar', 'Baixar memorial (Word)', motivo(semData),
-        `${TEXTO_WORD}${e.vermelhosDaObra.length ? ' Há item vermelho na ocupação: o memorial sai sem a assinatura.' : ''}`, () => baixarMemorial(e)));
+        `${TEXTO_WORD}${e.vermelhosDaObra.length ? ' Há item vermelho na ocupação: o memorial sai sem a assinatura.' : corteComVermelho(corte) ? ' Há item vermelho na travessia: o memorial sai sem a assinatura.' : ''}`, () => { const f = fresco(e); baixarMemorial(f, corteDe(f)); }));
+  }
+
+  function corteDe(e: Pick<EntradaDesenhos, 'o' | 'rede' | 'postes' | 'plataforma' | 'rotulos'>): CorteTravessia | null {
+    return e.o && e.o.tipo === 'travessia'
+      ? travessia.corte({ o: e.o, rede: e.rede, postes: e.postes, plataforma: e.plataforma, pavimentada: pavimentadaDe(e.o), rotulos: e.rotulos })
+      : null;
+  }
+
+  /** O bloco Travessia: campos e resultado (painel-sop-travessia.ts), o modelo do detalhamento e o botão que baixa a prancha. */
+  function montarBloco(e: EntradaDesenhos, o: OcupacaoSop, c: CorteTravessia | null, pav: boolean | null): HTMLElement {
+    const modelo = e.detalhamento;
+    const rotuloModelo = 'Escolher o modelo do detalhamento (DXF)';
+    const campoModelo = modelo
+      ? h('div', { class: 'arquivo' },
+        h('div', {}, h('div', { class: 'nome' }, 'Modelo do detalhamento'), h('div', { class: 'det' }, h('code', {}, modelo.nome))),
+        h('div', { class: 'acoes' },
+          botaoTrocar('.dxf', (f) => guardarDetalhamento(f), rotuloModelo, 'trocar'),
+          h('button', { type: 'button', class: 'link', 'aria-label': 'apagar o modelo do detalhamento guardado', onclick: () => d.guardarDetalhamento(null) }, 'apagar')))
+      : zona('Solte aqui o modelo do detalhamento (DXF com as marcas {{...}} e os quadros): fica guardado neste navegador', '.dxf', (f) => guardarDetalhamento(f), rotuloModelo);
+    const faltas = [
+      ...(e.os ? [] : ['Falta a OS do projeto']), ...(e.o ? [] : ['Falta a ocupação da rodovia']),
+      ...(modelo ? [] : ['Falta o modelo do detalhamento']),
+      ...(e.data ? [] : ['Data inválida: escolha a data do processo']),
+      ...(c ? (c.avisos.some((a) => a.nivel === 'vermelho') ? ['Corrija o vermelho da travessia acima'] : []) : ['Falta o corte da travessia']),
+    ];
+    return h('div', { class: 'travessia-sop', 'data-travessia': '' },
+      h('h4', { class: 'sub-desenho' }, 'Travessia'),
+      ...travessia.campos({ o, rede: e.rede, postes: e.postes, plataforma: e.plataforma, pavimentada: pav, rotulos: e.rotulos }, c),
+      campoModelo,
+      acao('detalhamento', 'sop:detalhamento-baixar', 'Baixar detalhamento (DXF)', faltas.length ? `${faltas.join('. ')}.` : null,
+        `Abra no ZWCAD, salve como DWG, plote o modelo em ${e.os ?? '<OS>'}_CAD_DETALHAMENTO_TRAVESSIA.pdf e a aba SINALIZAÇÃO 01 em ${e.os ?? '<OS>'}_CAD_DETALHAMENTO_SINALIZAÇÃO.pdf.`,
+        () => { const f = fresco(e); baixarDetalhamento(f, corteDe(f)); }));
+  }
+
+  function guardarDetalhamento(f: File): void {
+    void lerBytes(f).then((bytes) => d.guardarDetalhamento({ nome: f.name, bytes }), () => { erros.detalhamento = `Não consegui ler o arquivo ${f.name}. Tente de novo.`; d.atualizar(); });
   }
 
   function guardarModelo(f: File): void {
@@ -258,9 +343,10 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
 
   function limpar(): void {
     imagens = [];
+    travessia.limpar();
     for (const k of Object.keys(pavimentada)) delete pavimentada[k];
     for (const m of [avisos, erros, feitos] as Record<string, unknown>[]) for (const k of Object.keys(m)) delete m[k];
   }
 
-  return { elemento, limpar };
+  return { elemento, vaoDaTravessia: (e) => corteDe(e)?.L ?? null, limpar };
 }

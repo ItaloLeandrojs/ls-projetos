@@ -250,7 +250,7 @@ const ehReal = (s: string): boolean => /^\s*-?\d+(\.\d+)?([eE][-+]?\d+)?\s*$/.te
 const fmt = (v: number): string => (Number.isInteger(v) && Math.abs(v) < 1e15 ? `${v}.0` : String(v));
 
 /** Pares de uma entidade: do código 0 dela (índice k em p) até o próximo código 0. */
-function entidade(p: ParDxf[], k: number): ParDxf[] {
+export function entidade(p: ParDxf[], k: number): ParDxf[] {
   const r: ParDxf[] = [];
   for (let j = k + 1; j < p.length && p[j].codigo !== 0; j++) r.push(p[j]);
   return r;
@@ -264,17 +264,21 @@ function variavel(p: ParDxf[], nome: string): { x: ParDxf; y: ParDxf } | null {
   return x?.codigo === 10 && y?.codigo === 20 ? { x, y } : null;
 }
 
+/** Resultado da troca de marcas: as linhas do original, o que entra no lugar de cada uma e as marcas achadas. */
+export interface TrocaDeMarcas {
+  linhas: string[]; eol: string; p: ParDxf[]; utf8: boolean;
+  /** novas[i] = linhas que entram no lugar da linha i ([] apaga) */
+  novas: Map<number, string[]>;
+  achadas: Set<string>; desconhecidas: Set<string>;
+  /** marca do site: quantas vezes o modelo tem */
+  vezes: Map<string, number>;
+}
+
 /**
- * Preenche o modelo do croqui: troca cada {{MARCA}} dos TEXT e MTEXT (códigos 1 e 3) pelo valor dela, aponta o IMAGEDEF
- * da foto (o do 340 da IMAGE; as sobras de obras antigas ficam) para foto.nome (sem foto: <OS>_CROQUI_FOTO.jpg) e grava
- * $LIMMIN/$LIMMAX = a moldura ($EXTMIN/$EXTMAX do modelo), se o modelo ainda não tem o LIMITS marcado. Foto com outro
- * tamanho em pixels: o tamanho vai no IMAGEDEF e a IMAGE é refeita na caixa da foto antiga, na proporção, centralizada.
- * A OS do nome do arquivo é valores.OS. Nenhuma outra linha muda.
+ * Troca cada {{MARCA}} dos TEXT e MTEXT (códigos 1 e 3, em ENTITIES e em BLOCKS) pelo valor dela. Não grava nada: devolve
+ * as linhas e o que entra no lugar (gravarTroca monta os bytes). null = o arquivo não é um DXF que o site leia.
  */
-export function preencherCroqui(modelo: Uint8Array, valores: Record<string, string>, foto: FotoCroqui | null): { nome: string; bytes: Uint8Array; avisos: Aviso[] } {
-  const os = valores.OS?.trim() || 'CROQUI';
-  const nome = nomeDoCroqui(os);
-  const intacto = (a: Aviso): { nome: string; bytes: Uint8Array; avisos: Aviso[] } => ({ nome, bytes: modelo, avisos: [a] });
+export function trocarMarcas(modelo: Uint8Array, valores: Record<string, string>): TrocaDeMarcas | null {
   const bruto = deLatin1(modelo);
   const eol = bruto.includes('\r\n') ? '\r\n' : '\n';
   const linhas = bruto.split(eol);
@@ -282,14 +286,13 @@ export function preencherCroqui(modelo: Uint8Array, valores: Record<string, stri
 
   const iv = p.findIndex((x) => x.codigo === 9 && x.valor.trim() === '$ACADVER');
   const versao = iv >= 0 && p[iv + 1] ? p[iv + 1].valor.trim() : '';
-  if (!/^AC\d{4}$/.test(versao)) return intacto({ nivel: 'vermelho', codigo: 'CROQUI_MODELO', texto: A.naoDxf.texto, comoCorrigir: A.naoDxf.como });
+  if (!/^AC\d{4}$/.test(versao)) return null;
   const utf8 = versao >= 'AC1021';
 
-  // novas[i] = linhas que entram no lugar da linha i ([] apaga)
   const novas = new Map<number, string[]>();
   const achadas = new Set<string>();
   const desconhecidas = new Set<string>();
-  const vezes = new Map<string, number>(); // marca do site: quantas vezes o modelo tem
+  const vezes = new Map<string, number>();
 
   for (let k = 0; k < p.length; k++) {
     if (p[k].codigo !== 0) continue;
@@ -315,6 +318,34 @@ export function preencherCroqui(modelo: Uint8Array, valores: Record<string, stri
     novas.set(um.i + 1, [ps[ps.length - 1]]);
     if (ps.length > 1) novas.set(um.i, [...ps.slice(0, -1).flatMap((x) => [cod3, x]), linhas[um.i]]);
   }
+  return { linhas, eol, p, utf8, novas, achadas, desconhecidas, vezes };
+}
+
+/** Bytes do arquivo com o que entra no lugar de cada linha (novas); o resto passa como está. */
+export function gravarTroca(linhas: string[], novas: Map<number, string[]>, eol: string): Uint8Array {
+  const saida: string[] = [];
+  for (let i = 0; i < linhas.length; i++) {
+    const t = novas.get(i);
+    if (t) saida.push(...t);
+    else saida.push(linhas[i]);
+  }
+  return paraLatin1(saida.join(eol));
+}
+
+/**
+ * Preenche o modelo do croqui: troca cada {{MARCA}} dos TEXT e MTEXT (códigos 1 e 3) pelo valor dela, aponta o IMAGEDEF
+ * da foto (o do 340 da IMAGE; as sobras de obras antigas ficam) para foto.nome (sem foto: <OS>_CROQUI_FOTO.jpg) e grava
+ * $LIMMIN/$LIMMAX = a moldura ($EXTMIN/$EXTMAX do modelo), se o modelo ainda não tem o LIMITS marcado. Foto com outro
+ * tamanho em pixels: o tamanho vai no IMAGEDEF e a IMAGE é refeita na caixa da foto antiga, na proporção, centralizada.
+ * A OS do nome do arquivo é valores.OS. Nenhuma outra linha muda.
+ */
+export function preencherCroqui(modelo: Uint8Array, valores: Record<string, string>, foto: FotoCroqui | null): { nome: string; bytes: Uint8Array; avisos: Aviso[] } {
+  const os = valores.OS?.trim() || 'CROQUI';
+  const nome = nomeDoCroqui(os);
+  const intacto = (a: Aviso): { nome: string; bytes: Uint8Array; avisos: Aviso[] } => ({ nome, bytes: modelo, avisos: [a] });
+  const trocado = trocarMarcas(modelo, valores);
+  if (!trocado) return intacto({ nivel: 'vermelho', codigo: 'CROQUI_MODELO', texto: A.naoDxf.texto, comoCorrigir: A.naoDxf.como });
+  const { linhas, eol, p, utf8, novas, achadas, desconhecidas, vezes } = trocado;
 
   if (achadas.size === 0 && desconhecidas.size === 0) {
     return intacto({ nivel: 'vermelho', codigo: 'CROQUI_MODELO', texto: A.modelo.texto, comoCorrigir: A.modelo.como });
@@ -380,13 +411,7 @@ export function preencherCroqui(modelo: Uint8Array, valores: Record<string, stri
     avisos.push({ nivel: 'amarelo', codigo: 'CROQUI_LIMITES', texto: A.limites.texto, comoCorrigir: A.limites.como });
   }
 
-  const saida: string[] = [];
-  for (let i = 0; i < linhas.length; i++) {
-    const t = novas.get(i);
-    if (t) saida.push(...t);
-    else saida.push(linhas[i]);
-  }
-  return { nome, bytes: paraLatin1(saida.join(eol)), avisos };
+  return { nome, bytes: gravarTroca(linhas, novas, eol), avisos };
 }
 
 /**

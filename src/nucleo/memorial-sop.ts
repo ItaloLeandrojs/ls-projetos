@@ -10,6 +10,7 @@ import type { DadosObra, Empresa, Imagem, Responsavel } from './obra.ts';
 import type { ItemGom } from './gom.ts';
 import { kmTexto, metrosDosDocumentos, numBr, type OcupacaoSop, type PosteSop, type TipoOcupacao } from './sop.ts';
 import { frasePoste } from './sop-kml.ts';
+import type { CorteTravessia } from './sop-travessia.ts';
 import { cabecalhoDoMemorial, campo, fechoEAssinatura, lista, marcar, mesAno, ou, par, preencher, secao, troca } from './memorial.ts';
 import { FAIXA } from '../regras/faixas.ts';
 import { ALTURA_MIN_TERRENO, ALTURA_TRAVESSIA, DIST_MAX_CERCA, DIST_MIN_PLATAFORMA, OCUPACAO_CAD, QUADRO_TIPO } from '../regras/sop.ts';
@@ -28,6 +29,7 @@ export interface EntradaMemorialSop {
   assinar: boolean;                 // false = há vermelho: sem imagem e com a nota de não assinado (como o memorial ambiental)
   figuras: Record<number, Imagem>;  // por número da figura (1 a 3; 4 = catenária da travessia, fase 3)
   fotos: Imagem[];                  // fotos da região, na ordem em que foram soltas
+  corte?: CorteTravessia | null;    // corte AA da travessia (fase 3); sem ele, ou sem cabo, flecha e dados do condutor ficam [PREENCHER]
 }
 
 /** <OS>_MEMORIAL_DESCRITIVO_<PARALELISMO|TRAVESSIA>.docx (a transversal enviada saiu como PARALELISMO). */
@@ -42,6 +44,15 @@ const negrito = (s: string): Bloco => ({ t: 'paragrafo', textos: [{ texto: s, ne
 // justificativa técnica (F2-4): o parágrafo inteiro em amarelo, as marcas inclusive
 const amarelo = (s: string): Bloco => ({ t: 'paragrafo', textos: [{ texto: s, amarelo: true }] });
 const celula = (s: string): Texto[] => marcar(s);
+const milhar = (n: number): string => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+// o corte só preenche o memorial quando traz o cabo (sem ele a tração e os dados do condutor não existem)
+const corteComCabo = (e: EntradaMemorialSop): CorteTravessia | null => (e.corte && e.corte.cabo ? e.corte : null);
+// sem flecha (vão fora da tabela, cabo sem dados) a altura do corte vem da corda reta e não vale como número do projeto
+const corteComFlecha = (e: EntradaMemorialSop): CorteTravessia | null => {
+  const c = corteComCabo(e);
+  return c && c.cat.flecha > 0 ? c : null;
+};
+const arred2 = (n: number): number => Math.round(n * 100) / 100;
 const maiusculo = (s: string): string => s.trim().toLocaleUpperCase('pt-BR');
 // município sem a UF do fim ("Cidade Exemplo - CE", "Cidade Exemplo/CE" = "Cidade Exemplo"): as frases já põem " - CE"
 const semUf = (s: string): string => s.trim().replace(/\s*[-/]\s*CE$/i, '').trim();
@@ -97,7 +108,10 @@ function descricao(e: EntradaMemorialSop): string {
   const tensao = NOME_TENSAO[o.tensao];
   const menor = menorAoBordo(e.postes);
   const min = menor ? numBr(menor.distBordo!) : T.distanciaVazia;
-  if (o.tipo === 'travessia') return troca(T.descTravessia, { tensao, metros: numBr(metrosDosDocumentos(o)) });
+  if (o.tipo === 'travessia') {
+    const c = corteComFlecha(e);
+    return troca(T.descTravessia, { tensao, metros: numBr(c ? c.L : metrosDosDocumentos(o)), flecha: c ? numBr(c.hPista) : T.flecha });
+  }
   if (o.tipo === 'transversal') {
     return troca(T.descTransversal, {
       derivacao: numBr(metrosDosDocumentos(o)), metros: numBr(o.metros), tensao, lado: o.lado, kmIni: kmTexto(o.kmIni), kmFim: kmTexto(o.kmFim), min,
@@ -165,7 +179,16 @@ function interferencia(e: EntradaMemorialSop, municipio: string): Bloco[] {
     // catenária e dados do condutor: a fase 3 preenche
     b.push({ t: 'figura', numero: 4, legenda: T.figuraCatenaria, imagem: e.figuras[4] ?? null });
     b.push(negrito(T.condutorTitulo));
-    const v = { cabo: e.cabo.trim() || T.caboVazio, metros: numBr(metrosDosDocumentos(o)) };
+    const c = corteComCabo(e);
+    const k = c?.cabo;
+    const v = {
+      cabo: e.cabo.trim() || T.caboVazio, metros: numBr(c ? c.L : metrosDosDocumentos(o)), ...T.condutorVazio,
+      ...(c && k ? {
+        material: k.material, formacao: k.formacao, secao: k.secao, diametro: `${numCurto(k.diametroMm)} mm`,
+        ...(k.rupturaKgf !== undefined ? { ruptura: `${milhar(k.rupturaKgf)} kgf` } : {}),
+        peso: `${numBr(k.pesoKgM)} kg/m`, tracao: c.cat.tracaoKgf > 0 && c.cat.flecha > 0 ? `${c.cat.tracaoKgf} kgf` : T.tracaoVazia,
+      } : {}),
+    };
     b.push({ t: 'tabela', cabecalho: [...T.condutorCabecalho], linhas: T.condutor.map(([r, x]) => linha(r, troca(x, v))) });
   }
   b.push(...justificativa(e));
@@ -180,10 +203,17 @@ function seguranca(e: EntradaMemorialSop): Bloco[] {
   let frase: string;
   if (o.tipo === 'travessia') {
     const pav = e.pavimentada;
-    frase = troca(T.segTravessia, {
+    const c = corteComFlecha(e);
+    const exigido = pav === null ? (c ? c.exigido : ALTURA_TRAVESSIA.naoPavimentada) : pav ? ALTURA_TRAVESSIA.pavimentada : ALTURA_TRAVESSIA.naoPavimentada;
+    const v = {
+      flecha: c ? numBr(c.hPista) : T.flecha, alturaTerreno: c ? numBr(c.hTerreno) : T.alturaTerreno,
       pavimento: pav === null ? T.pavimentoVazio : pav ? T.pavimentada : T.naoPavimentada,
-      altura: pav === null ? T.alturaTravessiaVazia : String(pav ? ALTURA_TRAVESSIA.pavimentada : ALTURA_TRAVESSIA.naoPavimentada), terreno,
-    });
+      altura: pav === null ? T.alturaTravessiaVazia : String(exigido), exigido: String(exigido), terreno,
+    };
+    // "foi respeitado" só quando o menor número (2 casas, como na tela) cumpre o mínimo; sem corte vale a frase de hoje, com [PREENCHER]
+    const pistaCumpre = !c || arred2(c.hPista) >= exigido;
+    const terrenoCumpre = !c || arred2(c.hTerreno) >= ALTURA_MIN_TERRENO;
+    frase = `${troca(pistaCumpre ? T.segTravessiaPista : T.segTravessiaNaoCumpre, v)} ${troca(terrenoCumpre ? T.segTravessiaTerreno : T.segTravessiaTerrenoNaoCumpre, v)}`;
   } else {
     const menor = menorAoBordo(e.postes);
     const cumpre = !menor ? T.cumpreVazio

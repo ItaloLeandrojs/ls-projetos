@@ -1,10 +1,14 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import type { Malha } from '../src/nucleo/faixa.ts';
 import type { LinhaDxf } from '../src/nucleo/dxf.ts';
 import { lerDxfGeometria } from '../src/nucleo/dxf.ts';
 import { acrescentarAoDxf, lerPares, type EntidadeNova } from '../src/nucleo/dxf-acrescentar.ts';
-import { linhasDaPista, ocupacoesSop, postesNaFaixa, type OcupacaoSop, type PosteSop } from '../src/nucleo/sop.ts';
+import { distanciaAoEixo, linhasDaPista, ocupacoesSop, postesNaFaixa, type OcupacaoSop, type PosteSop } from '../src/nucleo/sop.ts';
 import { cadGeralSop, entidadesCadGeral } from '../src/nucleo/sop-cad.ts';
+import { limitesDaEntidade } from '../src/nucleo/sop-travessia-desenho.ts';
+import { corteDaTravessia } from '../src/nucleo/sop-travessia.ts';
+import { caboTravessia } from '../src/regras/cabos-travessia.ts';
 import type { Pt, Rede, Vao } from '../src/nucleo/tipos.ts';
 
 // tudo inventado: rodovia reta no eixo X, de x=0 a x=2000, km 10 a 12 (o trecho seguinte confirma o sentido do km)
@@ -242,6 +246,115 @@ describe('entidadesCadGeral', () => {
       if (e.t === 'linha' && !e.fechada && pts.length === 2) continue;
       for (const [, y] of pts) expect(y).toBeLessThan(-20);
     }
+  });
+});
+
+// F3-3: o corte AA da travessia dentro do CAD geral, numa moldura do lado de fora da faixa
+// hashes (sha256, 16 primeiros) da saída de antes da Tarefa 6, para provar que nada mudou sem o corte
+const HASH_PARALELISMO = 'effb7808b72b389e', HASH_TRANSVERSAL = '66c23c80e2dae8e3', HASH_TRAVESSIA = 'be956b506e2b36d9';
+describe('entidadesCadGeral: corte AA da travessia', () => {
+  const sha = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
+  const corteDe = (t: { o: OcupacaoSop; postes: PosteSop[] }) =>
+    corteDaTravessia({ o: t.o, postes: t.postes, plataforma: 6, pavimentada: true, cabo: caboTravessia('AM035T'), amarracao: { P1: 9.85, P2: 8.65 } })!;
+  const TITULO = 'CORTE AA - TRAVESSIA 01 - PERPENDICULAR';
+  type Caixa = [number, number, number, number];
+  const retangulos = (es: EntidadeNova[]): Caixa[] => linhas(es, 'SOP_TEXTOS').filter((l) => l.fechada && l.pts.length === 4)
+    .map((l) => [Math.min(...l.pts.map((p) => p[0])), Math.min(...l.pts.map((p) => p[1])), Math.max(...l.pts.map((p) => p[0])), Math.max(...l.pts.map((p) => p[1]))]);
+  const dentro = (c: Caixa, [x, y]: Pt): boolean => x >= c[0] && x <= c[2] && y >= c[1] && y <= c[3];
+  const cruzam = (a: Caixa, b: Caixa): boolean => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+  const pontoDo = (es: EntidadeNova[], texto: string): Pt => (es.find((e): e is Texto => e.t === 'texto' && e.texto === texto))!.ponto;
+  const tr = caso(TRAVESSIA, 6);
+  const corte = corteDe(tr);
+  const com = entidadesCadGeral(tr.o, tr.postes, 6, corte);
+
+  it('(a) o título do corte sai numa moldura e todas as entidades SOP_TRAV_ ficam dentro dela', () => {
+    expect(textos(com.entidades)).toContain(TITULO);
+    expect(com.camadas.map((c) => c.nome)).toEqual([
+      'FAIXA_DOMINIO', 'COTA_FAIXA', 'SOP_TEXTOS', 'SOP_TRAV_DESENHO', 'SOP_TRAV_COTA', 'SOP_TRAV_CABO', 'SOP_TRAV_LIMITE',
+      'SOP_TRAV_EIXO', 'SOP_TRAV_CORDA', 'SOP_TRAV_SEGURANCA', 'SOP_TRAV_TERRENO',
+    ]);
+    const moldura = retangulos(com.entidades).find((c) => dentro(c, pontoDo(com.entidades, TITULO)))!;
+    expect(moldura).toBeDefined();
+    const trav = com.entidades.filter((e) => e.camada.startsWith('SOP_TRAV_'));
+    expect(trav.length).toBeGreaterThan(100);
+    for (const e of trav) {
+      const b = limitesDaEntidade(e);
+      expect(b[0]).toBeGreaterThanOrEqual(moldura[0] - 1e-6); expect(b[1]).toBeGreaterThanOrEqual(moldura[1] - 1e-6);
+      expect(b[2]).toBeLessThanOrEqual(moldura[2] + 1e-6); expect(b[3]).toBeLessThanOrEqual(moldura[3] + 1e-6);
+    }
+  });
+
+  it('(b) a moldura fica toda do lado de fora da faixa e não cruza a relação dos postes nem as caixas de km; uma linha liga ao cruzamento', () => {
+    const es = com.entidades;
+    const rs = retangulos(es);
+    const moldura = rs.find((c) => dentro(c, pontoDo(es, TITULO)))!;
+    const cantos: Pt[] = [[moldura[0], moldura[1]], [moldura[2], moldura[1]], [moldura[2], moldura[3]], [moldura[0], moldura[3]]];
+    for (const v of cantos) {
+      const { d, cruz } = distanciaAoEixo(tr.o.eixo, v);
+      expect(d).toBeGreaterThanOrEqual(tr.o.larguras[cruz > 0 ? 0 : 1] - 1e-6);
+    }
+    const tabela = rs.find((c) => dentro(c, pontoDo(es, 'DIST. AO BORDO DA PISTA')))!;
+    const caixaKm = rs.find((c) => dentro(c, pontoDo(es, 'TRAVESSIA 01')))!;
+    expect(tabela).toBeDefined(); expect(caixaKm).toBeDefined();
+    expect(cruzam(moldura, tabela)).toBe(false);
+    expect(cruzam(moldura, caixaKm)).toBe(false);
+    // linha de chamada da moldura até o cruzamento
+    const cx = tr.o.cruza!;
+    const chamada = linhas(es, 'SOP_TEXTOS').find((l) => !l.fechada && l.pts.length === 2 && perto(l.pts[1], cx) && dentro(moldura, l.pts[0]) && !dentro(caixaKm, l.pts[0]));
+    expect(chamada).toBeDefined();
+  });
+
+  it('(c) paralelismo e transversal: a saída com o parâmetro é a de sempre, igual à de antes da mudança', () => {
+    const par = caso(PARALELA, 6), trv = caso(redeDe([[800, 5], [800, 40]]), 6);
+    expect(trv.o.tipo).toBe('transversal');
+    for (const [c, hash] of [[par, HASH_PARALELISMO], [trv, HASH_TRANSVERSAL]] as const) {
+      const sem = entidadesCadGeral(c.o, c.postes, 6);
+      expect(entidadesCadGeral(c.o, c.postes, 6, corte)).toEqual(sem);
+      expect(sha(sem)).toBe(hash);
+    }
+  });
+
+  it('(d) travessia sem corte (omitido ou null): a saída é a de sempre, só as 3 camadas', () => {
+    const sem = entidadesCadGeral(tr.o, tr.postes, 6);
+    expect(entidadesCadGeral(tr.o, tr.postes, 6, null)).toEqual(sem);
+    expect(sem.camadas).toHaveLength(3);
+    expect(sha(sem)).toBe(HASH_TRAVESSIA);
+    // o resto da saída com corte é o mesmo de sem corte, com a moldura depois
+    expect(com.entidades.slice(0, sem.entidades.length)).toEqual(sem.entidades);
+    expect(com.entidades.length).toBeGreaterThan(sem.entidades.length);
+  });
+
+  it('(e) cadGeralSop com corte: bytes do original preservados, só entidades e camadas acrescentadas', () => {
+    const g = (c: number, v: string | number) => `${String(c).padStart(3, ' ')}\r\n${v}\r\n`;
+    const dxf = g(0, 'SECTION') + g(2, 'HEADER') + g(9, '$ACADVER') + g(1, 'AC1015') + g(9, '$HANDSEED') + g(5, '100') + g(0, 'ENDSEC')
+      + g(0, 'SECTION') + g(2, 'TABLES')
+      + g(0, 'TABLE') + g(2, 'LTYPE') + g(5, '2') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+      + g(0, 'LTYPE') + g(5, '26') + g(330, '2') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbLinetypeTableRecord') + g(2, 'Continuous') + g(70, 0) + g(0, 'ENDTAB')
+      + g(0, 'TABLE') + g(2, 'LAYER') + g(5, '1') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+      + g(0, 'LAYER') + g(5, '30') + g(330, '1') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbLayerTableRecord') + g(2, '0') + g(70, 0) + g(62, 7) + g(6, 'Continuous') + g(0, 'ENDTAB')
+      + g(0, 'TABLE') + g(2, 'BLOCK_RECORD') + g(5, '9') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+      + g(0, 'BLOCK_RECORD') + g(5, '17') + g(330, '9') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbBlockTableRecord') + g(2, '*Model_Space') + g(0, 'ENDTAB') + g(0, 'ENDSEC')
+      + g(0, 'SECTION') + g(2, 'ENTITIES') + g(0, 'LINE') + g(5, '50') + g(330, '17') + g(8, '0') + g(10, 1) + g(20, 2) + g(0, 'ENDSEC') + g(0, 'EOF');
+    const original = Uint8Array.from(dxf, (c) => c.charCodeAt(0));
+    const r = cadGeralSop('1234567890', original, tr.o, tr.postes, 6, corte);
+    expect(r.avisos).toEqual([]);
+    const orig = dxf.split('\r\n'), saida = Array.from(r.bytes, (x) => String.fromCharCode(x)).join('').split('\r\n');
+    const po = lerPares(orig);
+    const mudam = new Set<number>();
+    mudam.add(po[po.findIndex((x) => x.codigo === 9 && x.valor.trim() === '$HANDSEED') + 1].i + 1);
+    for (let k = 0; k + 1 < po.length; k++) {
+      if (!(po[k].codigo === 0 && po[k].valor.trim() === 'TABLE' && ['LAYER', 'LTYPE'].includes(po[k + 1].valor.trim()))) continue;
+      const c70 = po.slice(k + 2).find((x) => x.codigo === 70 || x.codigo === 0)!;
+      if (c70.codigo === 70) mudam.add(c70.i + 1);
+    }
+    let i = 0;
+    for (const l of saida) if (i < orig.length && (l === orig[i] || mudam.has(i))) i++;
+    expect(i).toBe(orig.length);
+    const geo = lerDxfGeometria(r.bytes);
+    expect(Object.keys(geo.camadas ?? {})).toEqual(expect.arrayContaining(['SOP_TRAV_DESENHO', 'SOP_TRAV_CABO', 'SOP_TRAV_TERRENO']));
+    expect(geo.textos.some((t) => t.linhas.join(' ') === TITULO)).toBe(true);
+    // sem corte, o arquivo é o de antes (nenhuma camada SOP_TRAV_)
+    expect(Object.keys(lerDxfGeometria(cadGeralSop('1234567890', original, tr.o, tr.postes, 6).bytes).camadas ?? {}).some((n) => n.startsWith('SOP_TRAV_'))).toBe(false);
   });
 });
 

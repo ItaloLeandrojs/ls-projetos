@@ -10,6 +10,9 @@ import { lerMalha, type Malha } from '../../src/nucleo/faixa.ts';
 import { lerPares, type EntidadeNova } from '../../src/nucleo/dxf-acrescentar.ts';
 import { kmTexto, ocupacoesSop, postesNaFaixa, type OcupacaoSop, type PosteSop } from '../../src/nucleo/sop.ts';
 import { cadGeralSop, entidadesCadGeral } from '../../src/nucleo/sop-cad.ts';
+import { corteDaTravessia } from '../../src/nucleo/sop-travessia.ts';
+import { caboTravessia } from '../../src/regras/cabos-travessia.ts';
+import { foraDaCaixa, textosCruzados, textosSobreLinhas } from '../travessia-conflitos.ts';
 
 const SOP = join(PRIVADOS, 'sop');
 const OBRAS_CAD: Obra[] = ['obra-paralelismo', 'obra-travessia'];
@@ -108,6 +111,36 @@ describe.skipIf(!pronto)('SOP: CAD geral nas obras enviadas', () => {
       expect(ts).toContain(`${numBr(p.distBordo!)}m`);
     }
   });
+
+  // F3-3 (Tarefa 6): o corte AA acrescentado ao CAD geral da obra-travessia, com B1/LP/B2 da prancha enviada como na T3
+  it('obra-travessia com o corte AA: título numa moldura que não cruza a relação dos postes; DXF gravado para o ZWCAD', () => {
+    const { o, postes, plataforma } = casos.get('obra-travessia')!;
+    const comDist = postes.map((p) => ({ ...p, distBordo: p.lado === 'esquerdo' ? 6.11 : 1.87 }));
+    const corte = corteDaTravessia({ o, postes: comDist, plataforma: 6.02, pavimentada: true, cabo: caboTravessia('AM035T'), amarracao: { P1: 9.85, P2: 8.65 } })!;
+    expect(corte).not.toBeNull();
+    const { entidades } = entidadesCadGeral(o, postes, plataforma, corte);
+    const titulo = entidades.find((e) => e.t === 'texto' && e.texto === 'CORTE AA - TRAVESSIA 01 - PERPENDICULAR');
+    expect(titulo).toBeDefined();
+    const caixa = (l: Linha): [number, number, number, number] => [Math.min(...l.pts.map((p) => p[0])), Math.min(...l.pts.map((p) => p[1])), Math.max(...l.pts.map((p) => p[0])), Math.max(...l.pts.map((p) => p[1]))];
+    const rs = entidades.filter((e): e is Linha => e.t === 'linha' && e.camada === 'SOP_TEXTOS' && !!e.fechada && e.pts.length === 4).map(caixa);
+    const dentro = (c: number[], p: number[]) => p[0] >= c[0] && p[0] <= c[2] && p[1] >= c[1] && p[1] <= c[3];
+    const pt = (t: string) => (entidades.find((e) => e.t === 'texto' && e.texto === t) as Extract<EntidadeNova, { t: 'texto' }>).ponto;
+    const moldura = rs.find((c) => dentro(c, (titulo as Extract<EntidadeNova, { t: 'texto' }>).ponto))!;
+    const tabela = rs.find((c) => dentro(c, pt('DIST. AO BORDO DA PISTA')))!;
+    expect(moldura).toBeDefined(); expect(tabela).toBeDefined();
+    expect(moldura[0] < tabela[2] && tabela[0] < moldura[2] && moldura[1] < tabela[3] && tabela[1] < moldura[3]).toBe(false);
+    // T5b: nas entidades do corte (camadas SOP_TRAV_*) nenhum texto cruza texto nem linha
+    const figura = entidades.filter((e) => e.camada.startsWith('SOP_TRAV_'));
+    expect(figura.length).toBeGreaterThan(10);
+    expect(foraDaCaixa(figura, moldura as [number, number, number, number])).toEqual([]); // 4(a): tudo dentro da moldura
+    expect(textosCruzados(figura, true)).toEqual([]);
+    expect(textosSobreLinhas(figura, true)).toEqual([]);
+    console.log(`moldura do corte (obra-travessia): ${(moldura[2] - moldura[0]).toFixed(1)} x ${(moldura[3] - moldura[1]).toFixed(1)} m`);
+    const d = dxfDaObra('obra-travessia');
+    const r = cadGeralSop(d.os, new Uint8Array(readFileSync(join(SOP, 'obra-travessia', d.nome))), o, postes, plataforma, corte);
+    expect(r.avisos.filter((a) => a.nivel === 'vermelho')).toEqual([]);
+    writeFileSync(join(SOP, 'cad-geral-corte-teste.dxf'), r.bytes);
+  }, 300_000);
 
   // o DXF da prova de cada obra e, na paralelismo, também o _CAD.dxf original (o da prova é o CAD geral de 28/11, que
   // já tem um rascunho nas camadas FAIXA_DOMINIO/COTA_FAIXA): a saída do original é a que vai para o ZWCAD
