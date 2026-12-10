@@ -3,7 +3,9 @@ import { montarZip, type ArquivoZip } from './zip.ts';
 import { semAcento } from './areas.ts';
 import type { ItemConferencia } from './conferir.ts';
 import type { Nivel } from './tipos.ts';
-import type { OcupacaoSop } from './sop.ts';
+import { kmTexto, metrosDosDocumentos, numBr, type OcupacaoSop } from './sop.ts';
+import { nomeDaFotoDoCroqui } from './sop-croqui.ts';
+import { normalizar, type ConteudoPdf } from './pdf-texto.ts';
 
 export type PapelSop =
   | 'art' | 'memorial-pdf' | 'memorial-docx' | 'cad-geral-dwg' | 'cad-geral-pdf' | 'croqui-pdf' | 'ocupacao-dwg'
@@ -25,6 +27,8 @@ export function reconhecerSop(nome: string): PapelSop | null {
   if (tem('MEMORIAL')) return pdf ? 'memorial-pdf' : ext === 'docx' ? 'memorial-docx' : null;
   if (tem('CAD') && tem('GERAL')) return dwg ? 'cad-geral-dwg' : pdf ? 'cad-geral-pdf' : null;
   if (tem('CROQUI') && pdf) return 'croqui-pdf';
+  // o croqui do site sai <OS>_CAD_OCUPAÇÃO.dxf; o PDF que o ZWCAD plota dele tem o mesmo nome
+  if (tem('OCUPA') && pdf) return 'croqui-pdf';
   if (tem('OCUPA')) return dwg ? 'ocupacao-dwg' : jpg ? 'ocupacao-jpg' : null;
   if (tem('DETALHAMENTO') && tem('SINALIZ')) return pdf ? 'sinalizacao-pdf' : null;
   if (tem('DETALHAMENTO')) return dwg ? 'detalhamento-dwg' : pdf ? 'detalhamento-pdf' : null;
@@ -63,7 +67,11 @@ export function montarZipSop(e: { os: string; data: string; gerados: ArquivoZip[
   };
   for (const g of e.gerados) poe(g.caminho, g.bytes, false);
   const soltosVistos = new Set<string>();
-  for (const s of e.soltos) {
+  // a foto do croqui: só o primeiro jpg solto (na ordem em que foram soltos) leva o nome padrão, porque o DXF do croqui
+  // aponta uma foto só; os outros jpg mantêm o nome que têm
+  const iFoto = e.soltos.findIndex((s) => s.papel === 'ocupacao-jpg');
+  const soltos = e.soltos.map((s, i) => (i === iFoto ? { ...s, nome: nomeDaFotoDoCroqui(e.os) } : s));
+  for (const s of soltos) {
     const k = s.nome.toLowerCase();
     if (soltosVistos.has(k)) continue; // dois soltos com o mesmo nome: fica o primeiro
     soltosVistos.add(k);
@@ -97,7 +105,10 @@ const OBRIGATORIOS: { papel: PapelSop; cod: string; nome: string; so?: OcupacaoS
  * Confere os arquivos do processo da SOP. soltos: nome e tamanho dos arquivos que o projetista soltou (o tamanho do croqui
  * vem daí). editaveisBytes: soma dos arquivos que iriam no zip de editáveis (vermelho se passar de LIMITE_ZIP sozinha).
  */
-export function conferirSop(papeis: PapelSop[], o: OcupacaoSop, soltos: { nome: string; tamanho: number }[], editaveisBytes?: number): ItemConferencia[] {
+export function conferirSop(
+  papeis: PapelSop[], o: OcupacaoSop, soltos: { nome: string; tamanho: number }[], editaveisBytes?: number,
+  conteudos?: Record<string, ConteudoPdf | null>,
+): ItemConferencia[] {
   const tem = new Set(papeis);
   const itens: ItemConferencia[] = [];
   for (const ob of OBRIGATORIOS) {
@@ -122,6 +133,64 @@ export function conferirSop(papeis: PapelSop[], o: OcupacaoSop, soltos: { nome: 
   if (editaveisBytes !== undefined && editaveisBytes > LIMITE_ZIP) {
     itens.push(item('vermelho', 'SOP_EDITAVEIS_GRANDE', 'Os arquivos editáveis passam de 15 MB sozinhos', 'Mesmo separando os PDFs, o zip de editáveis passa do limite de 15 MB.',
       'Reduza o DWG (limpe o desenho com PURGE e salve de novo) ou divida o envio com a SOP.'));
+  }
+  if (conteudos) itens.push(...conferirConteudos(o, soltos, conteudos));
+  return itens;
+}
+
+/** Números `123,45` do texto (ponto de milhar aceito), em metros. */
+const numerosComVirgula = (t: string): number[] =>
+  [...t.matchAll(/(?<![\d.,])\d{1,3}(?:\.\d{3})*,\d{2}(?!\d)|(?<![\d.,])\d+,\d{2}(?!\d)/g)].map((m) => Number(m[0].replace(/\./g, '').replace(',', '.')));
+/** Números `10.462` (km com 3 casas), em milésimos. */
+const kmsDoTexto = (t: string): number[] => [...t.matchAll(/(?<![\d.])\d{1,4}\.\d{3}(?![\d.]\d)/g)].map((m) => Math.round(Number(m[0]) * 1000));
+
+const TOLERANCIA_KM = 1; // milésimo (1 m): o memorial à mão usa o km da tabela, o site o da malha
+const TOLERANCIA_METROS = 0.05;
+
+/** O que falta no texto do memorial: o km (um ou dois) e/ou os metros do caso. */
+function faltaNoMemorial(texto: string, o: OcupacaoSop): { km: string[]; metros: boolean } {
+  const t = normalizar(texto);
+  const kms = kmsDoTexto(t);
+  const kmsCaso = o.tipo === 'travessia' ? [o.kmIni] : [o.kmIni, o.kmFim];
+  const km = kmsCaso.filter((k) => !kms.some((x) => Math.abs(x - Math.round(Number(kmTexto(k)) * 1000)) <= TOLERANCIA_KM)).map(kmTexto);
+  const m = metrosDosDocumentos(o);
+  return { km, metros: !numerosComVirgula(t).some((x) => Math.abs(x - m) <= TOLERANCIA_METROS + 1e-9) };
+}
+
+/** Conferência pelo conteúdo dos PDFs soltos (lido na tela). null = não deu para ler; sem a chave = ainda lendo (nada a dizer). */
+function conferirConteudos(o: OcupacaoSop, soltos: { nome: string }[], conteudos: Record<string, ConteudoPdf | null>): ItemConferencia[] {
+  const itens: ItemConferencia[] = [];
+  const doPapel = (papel: PapelSop) => soltos.filter((s) => reconhecerSop(s.nome) === papel && s.nome in conteudos);
+  for (const papel of ['croqui-pdf', 'memorial-pdf', 'cad-geral-pdf'] as const) {
+    for (const s of doPapel(papel)) {
+      if (conteudos[s.nome] === null) {
+        itens.push(item('amarelo', 'SOP_PDF_NAO_LIDO', `Não deu para ler o PDF ${s.nome}`, 'O site não conseguiu abrir este PDF para conferir o conteúdo.',
+          'Confira o conteúdo do PDF por conta própria, ou gere o PDF de novo.'));
+      }
+    }
+  }
+  const croquis = doPapel('croqui-pdf').flatMap((s) => (conteudos[s.nome] ? [conteudos[s.nome]!] : []));
+  if (croquis.length > 0 && croquis.every((c) => !c.temFoto)) {
+    itens.push(item('vermelho', 'SOP_CROQUI_SEM_FOTO', 'O croqui em PDF está sem a foto', 'O PDF do croqui não tem nenhuma imagem grande (a foto ocupa boa parte da página): só aparecem logos ou nada, então a foto não entrou no desenho.',
+      'Confira se o .jpg está na mesma pasta do DXF do croqui, abra o desenho no CAD e gere o PDF de novo.'));
+  }
+  for (const s of doPapel('memorial-pdf')) {
+    const c = conteudos[s.nome];
+    if (!c) continue;
+    const f = faltaNoMemorial(c.texto, o);
+    if (f.km.length === 0 && !f.metros) continue;
+    const kmTxt = f.km.length > 0 ? `o km ${f.km.join(' e ')}` : '';
+    const mTxt = f.metros ? `os ${numBr(metrosDosDocumentos(o))} metros` : '';
+    const falta = f.km.length > 0 && f.metros ? 'o km e os metros' : f.km.length > 0 ? 'o km' : 'os metros';
+    itens.push(item('amarelo', 'SOP_MEMORIAL_DIFERENTE', `O memorial ${s.nome} não bate com o caso`, `O texto do PDF não traz ${[kmTxt, mTxt].filter(Boolean).join(' nem ')} (faltou ${falta}).`,
+      'Confira se este memorial é desta ocupação, ou gere o memorial do site.'));
+  }
+  for (const s of doPapel('cad-geral-pdf')) {
+    const c = conteudos[s.nome];
+    if (c && !semAcento(c.texto).includes('LIMITE DA FAIXA')) {
+      itens.push(item('amarelo', 'SOP_CAD_GERAL_SEM_LIMITE', 'O CAD geral em PDF não mostra o limite da faixa', 'O texto LIMITE DA FAIXA não aparece no PDF do CAD geral.',
+        'Confira se o limite da faixa de domínio está desenhado e identificado no CAD geral.'));
+    }
   }
   return itens;
 }

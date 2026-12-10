@@ -10,12 +10,12 @@ const modeloQuadro = new Uint8Array(readFileSync('public/modelos/sop-quadro.xlsx
 
 const ocupacao = (extra: Partial<OcupacaoSop> = {}): OcupacaoSop => ({
   rodovia: 'CE-999', lado: 'esquerdo', kmIni: 10.263, kmFim: 10.324, tipo: 'paralelismo', tensao: 'BT',
-  metros: 61.2312, area: 183.69, largura: 20, fonteLargura: 'malha', angulo: null, eixo: [], limites: [[], []],
+  metros: 61.2312, area: 183.69, largura: 20, fonteLargura: 'malha', angulo: null, eixo: [], limites: [[], []], larguras: [20, 20],
   vaos: [], avisos: [], trecho: { kmIni: 10, kmFim: 12, situacao: 'SIMPLES', pavimento: 'PAV' }, medida: 'malha SOP', pista: null, ...extra,
 });
 const poste = (nome: string, x: number, y: number, novo: boolean, distBordo: number | null, lado: 'direito' | 'esquerdo' = 'direito'): PosteSop => ({
   poste: { id: nome, ponto: [x, y], numero: nome, novo, coordEscrita: null, etiqueta: null }, nome,
-  situacao: novo ? 'A IMPLANTAR' : 'EXISTENTE', lado, distBordo, estado: novo ? 'A IMPLANTAR' : 'EXISTENTE', fora: false,
+  situacao: novo ? 'A IMPLANTAR' : 'EXISTENTE', lado, distBordo, estado: novo ? 'A IMPLANTAR' : 'EXISTENTE', fora: false, distLimite: 10,
 });
 const postes = [
   poste('P0', 500107.4, 9100090.2, false, 11.75),

@@ -4,6 +4,9 @@ import type { Projetista } from './requerimento.ts';
 import { cruzamento, kmTexto, metrosDosDocumentos, type OcupacaoSop, type PosteSop } from './sop.ts';
 import type { Pt, Rede, Vao } from './tipos.ts';
 import { redeNova } from './rede.ts';
+import { enquadrar } from './figuras.ts';
+import { montarZip } from './zip.ts';
+import { TEXTOS_MEMORIAL_SOP as TMS } from '../regras/textos-memorial-sop.ts';
 import { deUtm } from './utm.ts';
 import { CAMPOS_SHP_SOP, EMAIL_CONSULTA_ASSUNTO, EMAIL_CONSULTA_CORPO, EMAIL_SOP, OCUPACAO_SHP, PRJ_SIRGAS_GRAUS, TIPO_SHP } from '../regras/sop.ts';
 
@@ -51,7 +54,7 @@ export function caboDaOcupacao(rede: Rede, o: OcupacaoSop): string {
 }
 
 // "EXISTENTE 600/12 N1 (FORA DA FAIXA)" vira "Existente 600/12 N1 (fora da faixa)", como nos pinos enviados
-const frasePoste = (situacao: string): string => situacao
+export const frasePoste = (situacao: string): string => situacao
   .replace(/^A IMPLANTAR/, 'A implantar').replace(/^EXISTENTE/, 'Existente')
   .replace('(TRANSFORMADOR)', '(transformador)').replace('(FORA DA FAIXA)', '(fora da faixa)');
 
@@ -125,6 +128,36 @@ export function kmlOcupacao(os: string, o: OcupacaoSop, postes: PosteSop[], extr
     '</Document>',
     '</kml>',
   ].join('\n') + '\n';
+}
+
+const lookAtDe = (pts: Pt[], minimo: number): string => {
+  const v = enquadrar(pts, minimo);
+  return `<LookAt><longitude>${v.lon.toFixed(8)}</longitude><latitude>${v.lat.toFixed(8)}</latitude><altitude>0</altitude><heading>0</heading><tilt>0</tilt><range>${Math.round(v.alcance)}</range><altitudeMode>relativeToGround</altitudeMode></LookAt>`;
+};
+const pontosDosPostes = (o: OcupacaoSop, postes: PosteSop[]): Pt[] => (postes.length ? postes.map((p) => p.poste.ponto) : o.eixo);
+// o LookAt do Document (o primeiro, logo depois do <open>) é o que o Google Earth usa ao abrir o arquivo
+const trocarVistaDoDocument = (kml: string, vista: string): string => kml.replace(/(<open>1<\/open>\n)<LookAt>.*?<\/LookAt>/s, (_m, a: string) => `${a}${vista}`);
+
+/** `<OS>_CROQUI_FOTO.kml`: o KML da ocupação aberto já enquadrando os postes (mínimo 200 m, de cima, norte para cima), para salvar a imagem do croqui. */
+export function kmlFotoCroqui(os: string, o: OcupacaoSop, postes: PosteSop[], extra: { cabo?: string; uc?: Pt | null } = {}): string {
+  return trocarVistaDoDocument(kmlOcupacao(os, o, postes, extra), lookAtDe(pontosDosPostes(o, postes), 200));
+}
+
+/**
+ * `<OS> FIGURAS SOP.kmz`: o KML da ocupação mais uma pasta por figura do memorial (1 localização da UC, 2 rede, 3 vias),
+ * cada uma com a vista pronta (LookAt). Figura 1 na UC (sem UC, nos postes) e figura 3 com no mínimo 1500 m; figura 2 nos postes, no mínimo 200 m.
+ */
+export function kmzFigurasSop(os: string, o: OcupacaoSop, postes: PosteSop[], extra: { cabo?: string; uc?: Pt | null } = {}): { nome: string; bytes: Uint8Array } {
+  const noPostes = pontosDosPostes(o, postes);
+  const pasta = (n: number, legenda: string, pts: Pt[], minimo: number): string =>
+    `<Folder><name>${esc(`Figura ${n} - ${legenda}`)}</name><open>0</open>${lookAtDe(pts, minimo)}</Folder>`;
+  const figuras = [
+    pasta(1, TMS.figuraUc, extra.uc ? [extra.uc] : noPostes, 1500),
+    pasta(2, TMS.figuraRede.replace('{tensao}', TENSAO_TEXTO[o.tensao]), noPostes, 200),
+    pasta(3, TMS.figuraVias, noPostes, 1500),
+  ].join('\n');
+  const kml = kmlOcupacao(os, o, postes, extra).replace('</Document>', `${figuras}\n</Document>`);
+  return { nome: `${os} FIGURAS SOP.kmz`, bytes: montarZip([{ caminho: 'doc.kml', bytes: new TextEncoder().encode(kml) }]) };
 }
 
 /**

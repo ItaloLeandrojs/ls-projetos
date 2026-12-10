@@ -32,23 +32,23 @@ const NOME_TIPO: Record<TipoRede, string> = { MT: 'média tensão', BT: 'baixa t
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const TOL_INTEIRA = 0.5; // metros: igual ao assunto, a rede dentro da área vale "inteira" a partir do total menos isto
 
-const mesAno = (d: Date): string => `${MESES[d.getMonth()]} de ${d.getFullYear()}`;
-const preencher = (rotulo: string): string => `[PREENCHER: ${rotulo}]`;
-const ou = (valor: string, rotulo: string): string => valor.trim() || preencher(rotulo);
-const lista = (itens: string[]): string => (itens.length <= 1 ? itens.join('') : `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`);
-const troca = (modelo: string, v: Record<string, string>): string => modelo.replace(/\{(\w+)\}/g, (m, k: string) => v[k] ?? m);
+export const mesAno = (d: Date): string => `${MESES[d.getMonth()]} de ${d.getFullYear()}`;
+export const preencher = (rotulo: string): string => `[PREENCHER: ${rotulo}]`;
+export const ou = (valor: string, rotulo: string): string => valor.trim() || preencher(rotulo);
+export const lista = (itens: string[]): string => (itens.length <= 1 ? itens.join('') : `${itens.slice(0, -1).join(', ')} e ${itens[itens.length - 1]}`);
+export const troca = (modelo: string, v: Record<string, string>): string => modelo.replace(/\{(\w+)\}/g, (m, k: string) => v[k] ?? m);
 export const m2Texto = (m2: number): string => m2.toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 const quantos = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
 
 // separa as marcas [PREENCHER: ...] e [COLAR DO GOM] num pedaço próprio, com fundo amarelo
 const MARCA = /(\[(?:PREENCHER:[^\]]*|COLAR DO GOM)\])/;
-function marcar(s: string, negrito = false): Texto[] {
+export function marcar(s: string, negrito = false): Texto[] {
   return s.split(MARCA).filter((x) => x !== '').map((x) => (MARCA.test(x) ? { texto: x, amarelo: true, ...(negrito ? { negrito } : {}) } : { texto: x, ...(negrito ? { negrito } : {}) }));
 }
-const par = (s: string): Bloco => ({ t: 'paragrafo', textos: marcar(s) });
-const campo = (rotulo: string, valor: string, vazio: string): Bloco =>
+export const par = (s: string): Bloco => ({ t: 'paragrafo', textos: marcar(s) });
+export const campo = (rotulo: string, valor: string, vazio: string): Bloco =>
   ({ t: 'paragrafo', textos: [{ texto: `${rotulo}: `, negrito: true }, ...marcar(ou(valor, vazio))] });
-const secao = (texto: string): Bloco => ({ t: 'secao', texto });
+export const secao = (texto: string): Bloco => ({ t: 'secao', texto });
 
 const dataBr = (iso: string): string => {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
@@ -287,13 +287,25 @@ export function montarMemorial(e: EntradaMemorial): Documento {
     b.push({ t: 'tabela', cabecalho: ['Etapa', 'Prazo', 'Valor (R$)'], linhas: [[[{ texto: T.cronogramaVazio, amarelo: true }], [], []]] });
   }
 
-  // fecho e assinatura
-  b.push({ t: 'paragrafo', textos: marcar(troca(T.localData, { municipio: ou(e.empresa.municipio, 'município da empresa'), mesAno: mesAno(e.data) })), centro: true });
-  const imagem = e.assinar ? e.rt.assinatura : null;
-  b.push({
-    t: 'assinatura', nome: ou(e.rt.nome, 'responsável técnico'), registro: `Registro profissional: ${ou(e.rt.registro, 'registro profissional')}`,
-    rnp: `RNP: ${ou(e.rt.rnp, 'RNP')}`, imagem, nota: imagem ? null : e.assinar ? T.semAssinatura : T.naoAssinado,
-  });
-
-  return { cabecalho: { linhas: [e.empresa.nome.trim(), T.cabecalhoEnel].filter((x) => x !== ''), logo: e.empresa.logo }, blocos: b };
+  b.push(...fechoEAssinatura(e.empresa, e.rt, e.data, e.assinar));
+  return { cabecalho: cabecalhoDoMemorial(e.empresa), blocos: b };
 }
+
+/**
+ * Fecho (município da empresa, mês e ano) e assinatura do RT, comum ao memorial ambiental e ao da SOP. assinar = false
+ * (há vermelho): sem a imagem e com a nota de não assinado; true sem a imagem guardada: a nota que pede a imagem.
+ */
+export function fechoEAssinatura(empresa: Empresa, rt: Responsavel, data: Date, assinar: boolean): Bloco[] {
+  const imagem = assinar ? rt.assinatura : null;
+  return [
+    { t: 'paragrafo', textos: marcar(troca(T.localData, { municipio: ou(empresa.municipio, 'município da empresa'), mesAno: mesAno(data) })), centro: true },
+    {
+      t: 'assinatura', nome: ou(rt.nome, 'responsável técnico'), registro: `Registro profissional: ${ou(rt.registro, 'registro profissional')}`,
+      rnp: `RNP: ${ou(rt.rnp, 'RNP')}`, imagem, nota: imagem ? null : assinar ? T.semAssinatura : T.naoAssinado,
+    },
+  ];
+}
+
+/** Cabeçalho dos memoriais: nome da empresa e a linha da Enel à direita, o logo da empresa à esquerda. */
+export const cabecalhoDoMemorial = (empresa: Empresa): Documento['cabecalho'] =>
+  ({ linhas: [empresa.nome.trim(), T.cabecalhoEnel].filter((x) => x !== ''), logo: empresa.logo });

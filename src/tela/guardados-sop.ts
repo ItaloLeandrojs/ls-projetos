@@ -1,5 +1,6 @@
 // O que o projetista guarda UMA vez neste navegador para o processo da SOP: ART, Word modelo do requerimento,
-// Planilha Rev.08 modelo, os dados dele e o validador de cada regional. Só no IndexedDB, nunca no repositório.
+// Planilha Rev.08 modelo, os dados dele, o validador de cada regional e o modelo do croqui (DXF com marcas {{NOME}}, F2-1).
+// Só no IndexedDB, nunca no repositório.
 import { apagar, gravar, ler } from './armazem.ts';
 import type { Projetista } from '../nucleo/requerimento.ts';
 import type { Regional } from '../nucleo/obra.ts';
@@ -12,6 +13,7 @@ export interface GuardadosSop {
   planilhaRev08: ArquivoGuardado | null; // XLSM modelo
   projetista: Projetista | null;
   validadores: Partial<Record<Regional, string>>;
+  croqui: ArquivoGuardado | null; // DXF modelo do croqui de ocupação, com as marcas
 }
 
 export const CHAVES_SOP: Record<keyof GuardadosSop, string> = {
@@ -20,9 +22,10 @@ export const CHAVES_SOP: Record<keyof GuardadosSop, string> = {
   planilhaRev08: 'sop-planilha-rev08',
   projetista: 'sop-projetista',
   validadores: 'sop-validadores',
+  croqui: 'sop-croqui',
 };
 
-export const guardadosVazios = (): GuardadosSop => ({ art: null, requerimento: null, planilhaRev08: null, projetista: null, validadores: {} });
+export const guardadosVazios = (): GuardadosSop => ({ art: null, requerimento: null, planilhaRev08: null, projetista: null, validadores: {}, croqui: null });
 
 export interface ArmazemSop {
   ler(chave: string): Promise<unknown>;
@@ -46,10 +49,10 @@ const validadores = (x: unknown): Partial<Record<Regional, string>> => {
 
 /** Lê tudo o que está guardado; o que falta ou veio com outra forma vira vazio. */
 export async function lerGuardadosSop(a: ArmazemSop = ARMAZEM): Promise<GuardadosSop> {
-  const [art, req, pla, pro, val] = await Promise.all([
-    a.ler(CHAVES_SOP.art), a.ler(CHAVES_SOP.requerimento), a.ler(CHAVES_SOP.planilhaRev08), a.ler(CHAVES_SOP.projetista), a.ler(CHAVES_SOP.validadores),
+  const [art, req, pla, pro, val, cro] = await Promise.all([
+    a.ler(CHAVES_SOP.art), a.ler(CHAVES_SOP.requerimento), a.ler(CHAVES_SOP.planilhaRev08), a.ler(CHAVES_SOP.projetista), a.ler(CHAVES_SOP.validadores), a.ler(CHAVES_SOP.croqui),
   ]);
-  return { art: arquivo(art), requerimento: arquivo(req), planilhaRev08: arquivo(pla), projetista: projetista(pro), validadores: validadores(val) };
+  return { art: arquivo(art), requerimento: arquivo(req), planilhaRev08: arquivo(pla), projetista: projetista(pro), validadores: validadores(val), croqui: arquivo(cro) };
 }
 
 /** Guarda um item (null apaga). Rejeita se o navegador não gravou, para a tela avisar. */

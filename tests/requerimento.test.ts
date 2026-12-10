@@ -45,7 +45,7 @@ interface Extra { data?: string; tensao?: 'BT' | 'MT'; rodovia?: string; municip
 function dados(x: Extra): DadosRequerimento {
   const o = {
     rodovia: x.rodovia ?? 'CE-123', lado: 'direito', kmIni: x.kmIni ?? 5.5, kmFim: x.kmFim ?? 5.6, tipo: x.tipo ?? 'paralelismo',
-    tensao: x.tensao ?? 'BT', metros: 100, area: 300, largura: 20, fonteLargura: 'malha', angulo: null, eixo: [], limites: [[], []],
+    tensao: x.tensao ?? 'BT', metros: 100, area: 300, largura: 20, fonteLargura: 'malha', angulo: null, eixo: [], limites: [[], []], larguras: [20, 20],
     vaos: [], avisos: [], trecho: { kmIni: 0, kmFim: 10, situacao: 'PAV', pavimento: 'SIMPLES' }, medida: 'malha SOP', pista: null,
   } as OcupacaoSop;
   return {

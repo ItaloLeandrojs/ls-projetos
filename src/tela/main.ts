@@ -13,7 +13,7 @@ import { criarPainelKit } from './painel-kit.ts';
 import { criarPainelSop } from './painel-sop.ts';
 import { guardarSop, lerGuardadosSop } from './guardados-sop.ts';
 import { escalaTexto } from './painel-planta.ts';
-import { lerItensNoNavegador, lerPdfNoNavegador } from './pdf.ts';
+import { lerConteudoNoNavegador, lerItensNoNavegador, lerPdfNoNavegador } from './pdf.ts';
 import type { Malha, TipoMalha } from '../nucleo/faixa.ts';
 import type { PedidoTrabalho, RespostaTrabalho } from './trabalhador.ts';
 
@@ -98,16 +98,26 @@ kit.aoMudar(() => {
 // estradas: busca de novo só quando a obra muda de lugar; resposta de janela velha é ignorada
 ligarEstradas({ ler: entradaDoMapa, aoMudar: (f) => kit.aoMudar(f) }, mapa, (t) => barra.aviso(t), async (janela) => (await carregarBase(janela, buscar, 10000)).arestas);
 
+// tipo do arquivo pelo fim do nome (o zip da SOP e os desenhos baixam pelo mesmo caminho)
+const TIPOS: Record<string, string> = {
+  zip: 'application/zip', dxf: 'application/dxf', kml: 'application/vnd.google-earth.kml+xml', kmz: 'application/vnd.google-earth.kmz',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+};
+const tipoDoArquivo = (nome: string): string => TIPOS[nome.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream';
+
 // processo da SOP (faixa de domínio estadual): aparece só com o aviso FAIXA_DOMINIO de malha SOP; é outro zip (P4)
 const montarSop = async (): Promise<void> => {
   const sop = criarPainelSop({
     estado,
     guardados: await lerGuardadosSop(),
     aoGuardar: guardarSop,
-    baixar: (nome, bytes) => salvarNoNavegador(nome, bytes, 'application/zip'),
+    baixar: (nome, bytes) => salvarNoNavegador(nome, bytes, tipoDoArquivo(nome)),
     obra: () => { const k = kit.ler(); return { municipio: k.dados.obra.municipio, regional: k.dados.regional, empresa: k.empresa?.nome ?? '', uc: k.uc?.ponto ?? null }; },
     planilhaRev08: (modelo, validador, metros) => kit.baixarPlanilhaSop(modelo, validador, metros),
     dxf: () => estado.projetoAberto()?.dxf ?? null,
+    dxfBytes: () => estado.projetoAberto()?.bytes ?? null,
+    kit: () => { const k = kit.ler(); return { dados: k.dados, empresa: k.empresa, rt: k.rt }; },
+    lerConteudoPdf: lerConteudoNoNavegador,
   });
   document.getElementById('sop')!.replaceChildren(sop.el);
   kit.aoMudar(() => sop.atualizar());

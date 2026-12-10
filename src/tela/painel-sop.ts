@@ -6,6 +6,7 @@ import {
   avisoCoordenadasDosRotulos, avisoMalhaSemKm, ESTADOS_POSTE, kmTexto, linhasDaPista, metrosDaOcupacao, ocupacoesSop, postesNaFaixa, rotulosDosPostes,
   type Correcao, type EdicaoPoste, type EstadoPoste, type OcupacaoSop, type RotuloPoste,
 } from '../nucleo/sop.ts';
+import type { ConteudoPdf, LerConteudoPdf } from '../nucleo/pdf-texto.ts';
 import { lerPlanilha, planilhaJaAssinada } from '../nucleo/planilha.ts';
 import { TEXTOS_PLANILHA } from '../regras/planilha.ts';
 import { nomeDoRequerimento, preencherRequerimento, type Projetista } from '../nucleo/requerimento.ts';
@@ -23,6 +24,7 @@ import { LARGURA_FAIXA } from '../regras/faixas.ts';
 import type { Estado } from './estado.ts';
 import type { ArquivoGuardado, GuardadosSop } from './guardados-sop.ts';
 import { blocoAviso, botaoTrocar, h, itemConferencia, lerBytes, zonaVarios, type Filho } from './painel.ts';
+import { criarDesenhosSop, type KitParaSop } from './painel-sop-desenhos.ts';
 
 export interface DepsPainelSop {
   estado: Pick<Estado, 'ler'>;
@@ -38,8 +40,14 @@ export interface DepsPainelSop {
   planilhaRev08?: (modelo: ArquivoGuardado, validador: string | null, metros: Record<TipoRede, number>) => { nome: string; bytes: Uint8Array; avisos: Aviso[] };
   /** O DXF do projeto aberto (null: rede de KML ou nada aberto): a pista desenhada nele mede a ocupação (R12). */
   dxf?: () => DxfGeo | null;
+  /** Os bytes do DXF aberto no passo 2 (null: rede de KML ou nada aberto): o CAD geral acrescenta ao arquivo dele. */
+  dxfBytes?: () => Uint8Array | null;
+  /** Dados da obra, empresa e responsável técnico (Parte 2) para o memorial; sem isso ele sai com tudo [PREENCHER]. */
+  kit?: () => KitParaSop;
   /** Data de hoje em AAAA-MM-DD (o teste passa uma fixa). */
   hoje?: () => string;
+  /** Lê o texto e a presença de imagem de um PDF (pdf.js, só no navegador); sem ele a conferência pelo conteúdo não roda. */
+  lerConteudoPdf?: LerConteudoPdf;
 }
 
 export interface PainelSop { el: HTMLElement; atualizar(): void }
@@ -66,6 +74,7 @@ const AVISO_SEM_REV08: Aviso = { nivel: 'amarelo', codigo: 'SOP_SEM_PLANILHA', t
 const PROJETISTA_VAZIO: Projetista = { nome: '', telefone: '', email: '' };
 // D3: item vermelho (da conferência ou da ocupação) desliga o botão do zip. Os códigos daqui ficam vermelhos na tela
 // mas não travam o zip (o poste a menos de 3 m: o projetista decide). Para passar a travar, tire o código da lista.
+// SOP_CROQUI_SEM_FOTO trava o zip como SOP_CROQUI_VAZIO: o croqui sem foto não é aceito
 const VERMELHO_NAO_TRAVA: ReadonlySet<string> = new Set(['SOP_POSTE_PERTO']);
 // antes de montar, os gerados pequenos (relação, quadro, KML e shapefile) entram na soma dos editáveis por esta folga;
 // o requerimento e a Rev.08 entram pelo tamanho do modelo guardado (saem do mesmo tamanho, mais ou menos)
@@ -115,6 +124,8 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
   const plataformas: Record<string, string> = {}; // texto digitado, por rodovia
   const erroLargura: Record<string, string> = {};
   let soltos: SoltoSop[] = [];
+  // conteúdo dos PDFs soltos (croqui, memorial, CAD geral), por nome e tamanho: null = não deu para ler; sem a chave = lendo
+  const conteudos = new Map<string, ConteudoPdf | null>();
   let data = (d.hoje ?? hojeIso)();
   let escolhida = 0; // ocupação do zip, quando a rede ocupa mais de uma rodovia
   let ocupado = false;
@@ -129,6 +140,28 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
   let memo: { rede: Rede; malha: Malha; cor: string; dxf: DxfGeo | null; ocs: OcupacaoSop[] } | null = null;
 
   const el = h('section', { class: 'sop', 'data-sop': '', 'aria-label': 'Processo da SOP' });
+  // o grupo CAD geral, croqui e memorial (arquivo próprio); o JPG do croqui é um solto com papel ocupacao-jpg
+  const desenhos = criarDesenhosSop({
+    baixar: (nome, bytes) => d.baixar(nome, bytes),
+    dxfBytes: () => d.dxfBytes?.() ?? null,
+    dxf: () => d.dxf?.() ?? null,
+    kit: d.kit,
+    uc: () => d.obra?.().uc ?? null,
+    atualizar: () => atualizar(),
+    guardarCroqui: (a) => guardar('croqui', a),
+    soltarFotoCroqui: (f) => soltarFotoCroqui(f),
+    tirarFotoCroqui: () => { const f = fotoDoCroqui(); soltos = soltos.filter((s) => s !== f); atualizar(); },
+  });
+  const fotoDoCroqui = (): SoltoSop | null => soltos.find((s) => s.papel === 'ocupacao-jpg') ?? null;
+  function soltarFotoCroqui(f: File): void {
+    if (!['jpg', 'jpeg'].includes(extensao(f.name))) { erro = `O croqui precisa de uma foto em JPG: ${f.name} não é JPG.`; atualizar(); return; }
+    void lerBytes(f).then((bytes) => {
+      // o novo vai na frente e tira os anteriores: o zip do processo usa o primeiro (montarZipSop)
+      soltos = [{ nome: f.name, bytes, papel: 'ocupacao-jpg' }, ...soltos.filter((s) => s.papel !== 'ocupacao-jpg')];
+      erro = null; feito = null;
+      atualizar();
+    }, () => { erro = `Não consegui ler o arquivo ${f.name}. Tente de novo.`; atualizar(); });
+  }
 
   const obra = () => d.obra?.() ?? { municipio: '', regional: null };
   // T13: o município do KMZ (o cinza do passo 5b) vale quando os dados da obra não têm outro
@@ -309,8 +342,21 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       const nomes = new Set(novos.map((s) => s.nome));
       soltos = [...soltos.filter((s) => !nomes.has(s.nome)), ...novos];
       feito = null;
+      lerConteudos(novos);
       atualizar();
     }, () => { erro = 'Não consegui ler os arquivos soltos. Tente de novo.'; atualizar(); });
+  }
+
+  const chaveConteudo = (s: SoltoSop): string => `${s.nome}|${s.bytes.length}`;
+  function lerConteudos(novos: SoltoSop[]): void {
+    const ler = d.lerConteudoPdf;
+    if (!ler) return;
+    for (const s of novos) {
+      if (s.papel !== 'croqui-pdf' && s.papel !== 'memorial-pdf' && s.papel !== 'cad-geral-pdf') continue;
+      const k = chaveConteudo(s);
+      if (conteudos.has(k)) continue;
+      void ler(s.bytes).then((c) => c, () => null).then((c) => { conteudos.set(k, c); atualizar(); });
+    }
   }
 
   function faltas(os: string | null, o: OcupacaoSop | null, semPostes: boolean): string[] {
@@ -420,10 +466,14 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     // o _EDITAVEIS.zip leva os soltos que não são PDF e os gerados: requerimento, Rev.08, relação, quadro, KML e shapefile
     const editaveis = soltos.filter((s) => extensao(s.nome) !== 'pdf').reduce((n, s) => n + s.bytes.length, 0)
       + (g.requerimento?.bytes.length ?? 0) + (g.planilhaRev08?.bytes.length ?? 0) + FOLGA_GERADOS;
-    const conferencia = o ? conferirSop(papeis, o, soltosT, editaveis) : [];
+    const porNome: Record<string, ConteudoPdf | null> = {};
+    for (const s of soltos) if (conteudos.has(chaveConteudo(s))) porNome[s.nome] = conteudos.get(chaveConteudo(s))!;
+    const conferencia = o ? conferirSop(papeis, o, soltosT, editaveis, porNome) : [];
+    // os vermelhos da obra (ocupação e postes): só eles tiram a assinatura do memorial; os arquivos que ainda faltam no processo não
+    const vermelhosDaObra = (o ? [...o.avisos, ...(daOcupacao?.avisos ?? [])] : []).filter((a) => a.nivel === 'vermelho' && !VERMELHO_NAO_TRAVA.has(a.codigo)).map((a) => a.texto);
     const travam = [
       ...conferencia.filter((i) => i.nivel === 'vermelho' && !VERMELHO_NAO_TRAVA.has(i.codigo)).map((i) => i.titulo),
-      ...(o ? [...o.avisos, ...(daOcupacao?.avisos ?? [])] : []).filter((a) => a.nivel === 'vermelho' && !VERMELHO_NAO_TRAVA.has(a.codigo)).map((a) => a.texto),
+      ...vermelhosDaObra,
       ...(rev08Assinada() ? [TEXTOS_PLANILHA.jaAssinada.replace(/\.$/, '')] : []),
     ];
     return [
@@ -436,6 +486,10 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
         `A rede passa perto da rodovia (até ${LARGURA_FAIXA.SOP} m do eixo), mas não entra na faixa de domínio da SOP pela malha (${LARGURA_SOP.simples} m de cada lado na pista simples, ${LARGURA_SOP.dupla} m na dupla): não há ocupação para pedir. Se a SOP informar outra largura para o trecho, confira a rede e a malha no mapa.`) : null,
       ocs.length && municipio() === '' ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Falta o município nos dados da obra: o requerimento e o e-mail saem sem ele.') : null,
       ...(r.rede ? ocs.map((x) => cartao(x, r.rede!)) : []),
+      desenhos.elemento({
+        os, o, rede: r.rede ?? null, postes: daOcupacao?.postes ?? [], plataforma: o ? plataformaDe(o.rodovia) : null,
+        data: dataValida(data) ? data : null, vermelhosDaObra, croqui: g.croqui, foto: fotoDoCroqui(),
+      }),
       ...guardadosEl(),
       h('h3', { class: 'sub' }, 'Arquivos do processo'),
       zonaVarios('Solte aqui os PDFs, DWGs e JPGs que você fez (memorial, CAD geral, croqui, detalhamento)', '.pdf,.dwg,.jpg,.jpeg,.docx', soltarArquivos, 'Escolher os arquivos do processo da SOP'),
@@ -478,6 +532,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       for (const k of Object.keys(correcoes)) delete correcoes[k];
       for (const k of Object.keys(plataformas)) delete plataformas[k];
       for (const k of Object.keys(erroLargura)) delete erroLargura[k];
+      desenhos.limpar();
       memoAss = null;
       avisosZip = []; feito = null; erro = null; copiado = null; escolhida = 0;
       vez++;

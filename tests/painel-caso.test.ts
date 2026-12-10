@@ -213,10 +213,13 @@ describe('painel: avisos e documentos', () => {
         // avisos ({ codigo: 'X' }): todos os do núcleo e os da SOP criados na tela (os outros da tela trazem o próprio
         // "por que"); os itens da conferência também trazem o próprio e ficam de fora
         for (const m of txt.matchAll(/codigo: '([A-Z_]+)'/g)) if (dir === 'src/nucleo/' || m[1].startsWith('SOP_')) codigos.add(m[1]);
+        // os criados pelo ajudante aviso('SOP_X', ...) da tela da SOP
+        for (const m of txt.matchAll(/\baviso\('([A-Z_]+)'/g)) if (m[1].startsWith('SOP_')) codigos.add(m[1]);
       }
     }
     expect(codigos.size).toBeGreaterThan(8);
     expect(codigos.has('SOP_SEM_PLANILHA')).toBe(true);
+    expect(codigos.has('SOP_FOTO_ILEGIVEL')).toBe(true);
     for (const c of codigos) expect(PORQUE_AVISO[c], c).toBeTruthy();
   });
 

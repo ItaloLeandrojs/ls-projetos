@@ -423,3 +423,11 @@ svg.mapa .folha-rotulo { fill: var(--amarelo); font-family: var(--fonte); font-w
 .sop td .nome-poste { width: 100%; height: 28px; padding: 0 6px; font-family: var(--fonte-dado); font-size: 12px; color: var(--texto); background: var(--superficie); border: 1px solid var(--linha-forte); border-radius: var(--raio); }
 .sop .sit-poste { margin-top: 2px; font-size: 11px; }
 .vermelho-txt { color: var(--vermelho); }
+/* T7 (fase 2): grupo "Desenhos e memorial" do bloco S: dentro da coluna de 340 px, botões e nomes de arquivo quebram linha */
+.sop .desenhos { max-width: 100%; min-width: 0; display: grid; gap: 10px; }
+.sop .desenhos .botao { white-space: normal; height: auto; min-height: 36px; padding: 6px 14px; max-width: 100%; text-align: left; overflow-wrap: anywhere; }
+.sop .desenhos code { overflow-wrap: anywhere; }
+.sop .desenhos .acao-desenho { display: grid; gap: 4px; min-width: 0; }
+.sop .desenhos .acao-desenho p, .sop .desenhos .sub-desenho { margin: 0; }
+.sop .desenhos .sub-desenho { padding-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--texto-2); }
+.sop .desenhos .arquivo, .sop .desenhos .soltar { min-width: 0; max-width: 100%; }

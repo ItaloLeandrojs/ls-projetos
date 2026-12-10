@@ -4,7 +4,7 @@ import { avisoCoordenadasDosRotulos, avisoMalhaSemKm, kmTexto, linhasDaPista, me
 import type { LinhaDxf, TextoDxf } from '../src/nucleo/dxf.ts';
 import type { Pt, Rede, TipoRede, Vao } from '../src/nucleo/tipos.ts';
 import { PORQUE_AVISO } from '../src/regras/textos.ts';
-import { OCUPACAO_SHP, TEXTO_TIPO } from '../src/regras/sop.ts';
+import { OCUPACAO_SHP, pavimentadaDaMalha, TEXTO_TIPO } from '../src/regras/sop.ts';
 
 // tudo inventado: rodovia reta no eixo X, de x=0 a x=2000, km 10 a 12
 const vao = (id: string, tipo: TipoRede, pts: Pt[], extra: Partial<Vao> = {}): Vao => ({ id, pts, camada: tipo, tipo, situacao: 'novo', motivo: '', ...extra });
@@ -24,6 +24,14 @@ const trecho = (kmIni: number, kmFim: number) => ({ kmIni, kmFim, situacao: 'SIM
 const sentido = (o: OcupacaoSop) => o.avisos.filter((a) => a.codigo === 'SOP_SENTIDO_KM');
 
 describe('ocupacoesSop', () => {
+  it('a área fecha a conta escrita: metros em 2 casas x faixa (sem arredondar só no fim)', () => {
+    const [o] = ocupacoesSop(redeBT([[263, 8], [324.006, 8]]), malhaReta());
+    const metros2 = Math.round(o.metros * 100) / 100;
+    expect(o.metros).toBeCloseTo(61.006, 6);
+    expect(metros2).toBeCloseTo(61.01, 10);
+    expect(o.area).toBeCloseTo(metros2 * 3, 10);
+    expect(Math.round(o.area * 100) / 100).toBeCloseTo(183.03, 10);
+  });
   it('paralelismo do lado de cima: lado esquerdo, km pelo KM_INI + distância, área = metros x 3', () => {
     const [o] = ocupacoesSop(redeBT([[263, 8], [324, 8]]), malhaReta());
     expect(o.rodovia).toBe('CE-999');
@@ -312,7 +320,7 @@ describe('postesNaFaixa', () => {
   });
   it('poste dentro da plataforma (distância negativa) também é vermelho; 3,00 exato não é', () => {
     expect(com(redeComPostes([[300, 2], [340, 6]])).avisos.some((a) => a.codigo === 'SOP_POSTE_PERTO')).toBe(true);
-    expect(com(redeComPostes([[300, 6], [340, 6]])).avisos).toEqual([]);
+    expect(com(redeComPostes([[300, 6], [340, 6]])).avisos.map((a) => a.codigo)).toEqual(['SOP_LONGE_CERCA']); // só o da cerca (poste a 14 m do limite)
   });
 
   // R11: a relação lista só os postes da ocupação, não a rede existente que fica dentro da faixa
@@ -360,7 +368,44 @@ describe('postesNaFaixa', () => {
     const { postes } = postesNaFaixa(r, o, 6);
     expect(postes.map((p) => [p.poste.id, p.situacao])).toEqual([['dentro', 'EXISTENTE'], ['fora', 'A IMPLANTAR (FORA DA FAIXA)']]);
   });
+  // fase 2: distância do poste ao limite da faixa (a cerca); malha simples = limite a 20 m do eixo de cada lado
+  it('distLimite: do poste ao limite do lado dele (2 casas)', () => {
+    const { postes } = com(redeComPostes([[300, 8], [340, -9.333]]));
+    expect(postes.map((p) => [p.lado, p.distLimite])).toEqual([['esquerdo', 12], ['direito', 10.67]]);
+  });
+  it('paralelismo com poste a mais de 1,50 m do limite: amarelo SOP_LONGE_CERCA com os nomes', () => {
+    const { avisos } = com(redeComPostes([[300, 8], [340, 8], [380, 18.8]]));
+    const a = avisos.filter((x) => x.codigo === 'SOP_LONGE_CERCA');
+    expect(a).toHaveLength(1);
+    expect(a[0].nivel).toBe('amarelo');
+    expect(a[0].texto).toContain('Os postes P12, P2 estão a mais de 1,50 m do limite da faixa (NT 01.1): explique na justificativa técnica do memorial');
+    expect(a[0].texto).not.toContain('P3');
+  });
+  it('paralelismo com poste a 1,20 m do limite (18,8 m do eixo): sem SOP_LONGE_CERCA', () => {
+    const { postes, avisos } = com(redeComPostes([[300, 18.8], [340, 18.8]]));
+    expect(postes.map((p) => p.distLimite)).toEqual([1.2, 1.2]);
+    expect(avisos.some((x) => x.codigo === 'SOP_LONGE_CERCA')).toBe(false);
+  });
+  it('poste fora da faixa tem distLimite mas não entra no SOP_LONGE_CERCA', () => {
+    const { postes, avisos } = com(redeComPostes([[300, 8], [340, 25]]));
+    expect(postes[1].fora).toBe(true);
+    expect(postes[1].distLimite).toBe(5);
+    const a = avisos.find((x) => x.codigo === 'SOP_LONGE_CERCA');
+    expect(a?.texto).toContain('O poste P12 está a mais de 1,50 m');
+    expect(a?.texto).not.toContain('P2');
+  });
+  it('travessia nunca dá SOP_LONGE_CERCA', () => {
+    const r: Rede = {
+      origem: 'dxf', vaos: [vao('v1', 'BT', [[495, -10], [500, 10]])],
+      postes: [poste('dir', [495, -10]), poste('esq', [500, 10])],
+    };
+    const [o] = ocupacoesSop(r, malhaReta());
+    const { postes, avisos } = postesNaFaixa(r, o, 6);
+    expect(postes.map((p) => p.distLimite)).toEqual([10, 10]);
+    expect(avisos.some((x) => x.codigo === 'SOP_LONGE_CERCA')).toBe(false);
+  });
   it('todo código de aviso novo tem texto do porquê', () => {
+    expect(PORQUE_AVISO.SOP_LONGE_CERCA).toContain('NT 01.1');
     expect(PORQUE_AVISO.SOP_POSTE_PERTO).toContain('6.1');
     expect(PORQUE_AVISO.SOP_SEM_PLATAFORMA).toBeTruthy();
     expect(PORQUE_AVISO.SOP_PISTA_PELA_MALHA).toBeTruthy();
@@ -394,9 +439,27 @@ describe('medida pela pista do CAD', () => {
     expect([o.lado, kmTexto(o.kmIni), kmTexto(o.kmFim)]).toEqual(['esquerdo', '10.263', '10.324']);
     const { postes, avisos } = postesNaFaixa(paralela, o, null);
     expect(postes.map((p) => p.distBordo)).toEqual([4.5, 4.5]);
-    expect(avisos.map((a) => a.codigo)).toEqual([]);
+    expect(avisos.map((a) => a.codigo)).toEqual(['SOP_LONGE_CERCA']);
     // a plataforma digitada não muda nada quando a pista está no CAD
     expect(postesNaFaixa(paralela, o, 20).postes.map((p) => p.distBordo)).toEqual([4.5, 4.5]);
+  });
+  // distLimite com a pista do CAD: largura do lado do poste menos a distância ao EIXO DO CAD (não o da malha, 4,5 m abaixo)
+  it('distLimite pelo eixo do CAD, dos dois lados do eixo, coerente com o SOP_LONGE_CERCA', () => {
+    const esq: Rede = { origem: 'dxf', vaos: [vao('v1', 'BT', [[263, 12], [324, 12]])], postes: [poste('a', [263, 12]), poste('b', [324, 12], false)] };
+    const [oe] = ocupacoesSop(esq, malhaReta(), {}, pista(PISTA));
+    const re = postesNaFaixa(esq, oe, null);
+    expect(re.postes.map((p) => p.distLimite)).toEqual([12.5, 12.5]); // 20 - (12 - 4,5); pela malha seria 8
+    expect(re.avisos.find((a) => a.codigo === 'SOP_LONGE_CERCA')?.texto).toContain('Os postes P1, P2');
+    const dir: Rede = { origem: 'dxf', vaos: [vao('v1', 'BT', [[263, -5], [324, -5]])], postes: [poste('a', [263, -5]), poste('b', [324, -5], false)] };
+    const [od] = ocupacoesSop(dir, malhaReta(), {}, pista(PISTA));
+    expect(od.lado).toBe('direito');
+    expect(postesNaFaixa(dir, od, null).postes.map((p) => [p.lado, p.distLimite])).toEqual([['direito', 10.5], ['direito', 10.5]]); // 20 - 9,5; pela malha seria 15
+    // poste a 1,2 m da cerca pelo eixo do CAD (y = 4,5 + 18,8 = 23,3 passa de 20 do eixo da malha, mas está a 18,8 do CAD)
+    const perto: Rede = { origem: 'dxf', vaos: [vao('v1', 'BT', [[263, 23.3], [324, 23.3]])], postes: [poste('a', [263, 23.3]), poste('b', [324, 23.3], false)] };
+    const [op] = ocupacoesSop(perto, malhaReta(), {}, pista(PISTA));
+    const rp = postesNaFaixa(perto, op, null);
+    expect(rp.postes.map((p) => [p.fora, p.distLimite])).toEqual([[false, 1.2], [false, 1.2]]);
+    expect(rp.avisos.some((a) => a.codigo === 'SOP_LONGE_CERCA')).toBe(false);
   });
   it('poste em cima da pista do CAD: distância negativa e vermelho', () => {
     const r: Rede = { origem: 'dxf', vaos: [vao('v1', 'BT', [[263, 3], [324, 12]])], postes: [poste('a', [263, 3]), poste('b', [324, 12])] };
@@ -444,7 +507,7 @@ describe('medida pela pista do CAD', () => {
   it('poste além da ponta do bordo desenhado: mede pela reta do bordo estendida (até 50 m)', () => {
     const { postes, avisos } = dist(abaixo, [linha('Rodoviária', [[100, -3], [300, -3]]), linha('Rodoviária', [[100, 3], [300, 3]])]);
     expect(postes.map((p) => p.distBordo)).toEqual([3.5, 3.5]);
-    expect(avisos.map((a) => a.codigo)).toEqual([]);
+    expect(avisos.map((a) => a.codigo)).toEqual(['SOP_LONGE_CERCA']);
   });
   it('poste mais de 50 m além do bordo desenhado: aquele poste mede pela malha, com amarelo', () => {
     const { postes, avisos } = dist(abaixo, [linha('Rodoviária', [[100, -3], [250, -3]]), linha('Rodoviária', [[100, 3], [250, 3]])]);
@@ -707,5 +770,17 @@ describe('metros da travessia e da derivação (decisões de 04/12)', () => {
     const [o] = ocupacoesSop(redeBT([[263, 8], [324, 8]]), malhaReta());
     expect(o.derivacao ?? null).toBeNull();
     expect(metrosDaOcupacao(o).BT).toBeCloseTo(61, 6);
+  });
+});
+
+describe('pavimentadaDaMalha', () => {
+  it('códigos pavimentados da malha SOP 2025 dão true', () => {
+    for (const c of ['AAUF', 'AAUQ', 'CBUQ', 'CCP', 'POL', 'TSD', 'TSS', 'cbuq', ' TSD ']) expect(pavimentadaDaMalha(c)).toBe(true);
+  });
+  it('revestimento primário dá false', () => {
+    expect(pavimentadaDaMalha('RP')).toBe(false);
+  });
+  it('INT, vazio e código desconhecido dão null (não se sabe)', () => {
+    for (const c of ['INT', '', '  ', 'PAV', 'XYZ']) expect(pavimentadaDaMalha(c)).toBeNull();
   });
 });

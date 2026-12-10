@@ -46,8 +46,13 @@ export function resultadoDasPaginas(itensPorPagina: ItemPdf[][]): { paginas: str
 
 // Tipo mínimo do módulo pdf.js: ele é recebido já importado (nunca importado aqui no topo).
 interface ItemBruto { str?: string; transform?: number[]; hasEOL?: boolean }
-interface PaginaBruta { getTextContent(): Promise<{ items: unknown[] }>; getViewport(o: { scale: number }): { width: number; height: number } }
+interface PaginaBruta {
+  getTextContent(): Promise<{ items: unknown[] }>;
+  getViewport(o: { scale: number }): { width: number; height: number };
+  getOperatorList(): Promise<{ fnArray: number[]; argsArray: unknown[] }>;
+}
 export interface ModuloPdfjs {
+  OPS?: Record<string, number>;
   getDocument(origem: { data: Uint8Array }): {
     promise: Promise<{ numPages: number; getPage(n: number): Promise<PaginaBruta> }>;
     destroy(): Promise<void>;
@@ -95,6 +100,62 @@ export async function lerItensComPdfjs(pdfjs: ModuloPdfjs, bytes: Uint8Array): P
       });
     }
     return paginas;
+  } finally {
+    await tarefa.destroy();
+  }
+}
+
+/** O que a conferência da SOP precisa de um PDF: o texto de todas as páginas e se alguma imagem cobre ≥ 10% da página (a foto). */
+export interface ConteudoPdf { texto: string; temFoto: boolean }
+/** Fração mínima da página para a imagem contar como foto (logos e assinatura ficam abaixo de 1%). */
+export const FRACAO_FOTO = 0.1;
+export type LerConteudoPdf = (bytes: Uint8Array) => Promise<ConteudoPdf>;
+
+// operações do pdf.js que desenham imagem (foto, máscara, imagem em linha)
+const OPS_IMAGEM = ['paintImageXObject', 'paintInlineImageXObject', 'paintImageMaskXObject', 'paintImageMaskXObjectGroup', 'paintImageXObjectRepeat', 'paintImageMaskXObjectRepeat', 'paintSolidColorImageMask'];
+
+type Matriz = [number, number, number, number, number, number];
+// concatena m sobre a matriz atual (operador cm do PDF: nova = m × atual)
+const compor = (m: Matriz, c: Matriz): Matriz => [
+  m[0] * c[0] + m[1] * c[2], m[0] * c[1] + m[1] * c[3], m[2] * c[0] + m[3] * c[2], m[2] * c[1] + m[3] * c[3],
+  m[4] * c[0] + m[5] * c[2] + c[4], m[4] * c[1] + m[5] * c[3] + c[5],
+];
+
+/** Maior área (pontos²) de imagem desenhada na página: a imagem é o quadrado unitário, a área é |a·d − b·c| da matriz atual. */
+function maiorImagem(ops: { fnArray: number[]; argsArray: unknown[] }, pdfOps: Record<string, number> | undefined, imagens: Set<number>): number {
+  let atual: Matriz = [1, 0, 0, 1, 0, 0];
+  const pilha: Matriz[] = [];
+  let maior = 0;
+  ops.fnArray.forEach((f, i) => {
+    if (f === pdfOps?.save) pilha.push(atual);
+    else if (f === pdfOps?.restore) atual = pilha.pop() ?? atual;
+    else if (f === pdfOps?.transform) atual = compor(ops.argsArray[i] as Matriz, atual);
+    else if (imagens.has(f)) maior = Math.max(maior, Math.abs(atual[0] * atual[3] - atual[1] * atual[2]));
+  });
+  return maior;
+}
+
+export async function lerConteudoComPdfjs(pdfjs: ModuloPdfjs, bytes: Uint8Array): Promise<ConteudoPdf> {
+  const ops = new Set(OPS_IMAGEM.flatMap((n) => (pdfjs.OPS?.[n] !== undefined ? [pdfjs.OPS[n]] : [])));
+  const tarefa = pdfjs.getDocument({ data: new Uint8Array(bytes) });
+  try {
+    const doc = await tarefa.promise;
+    const porPagina: ItemPdf[][] = [];
+    let temFoto = false;
+    for (let n = 1; n <= doc.numPages; n++) {
+      const pagina = await doc.getPage(n);
+      const conteudo = await pagina.getTextContent();
+      porPagina.push(
+        (conteudo.items as ItemBruto[]).flatMap((i) =>
+          i.str !== undefined && i.transform ? [{ str: i.str, x: i.transform[4], y: i.transform[5], fimDeLinha: !!i.hasEOL }] : [],
+        ),
+      );
+      if (!temFoto) {
+        const v = pagina.getViewport({ scale: 1 });
+        temFoto = maiorImagem(await pagina.getOperatorList(), pdfjs.OPS, ops) >= FRACAO_FOTO * v.width * v.height;
+      }
+    }
+    return { texto: resultadoDasPaginas(porPagina).paginas.join('\n'), temFoto };
   } finally {
     await tarefa.destroy();
   }

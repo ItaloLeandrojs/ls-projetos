@@ -12,6 +12,7 @@ export type Bloco =
   | { t: 'paragrafo'; textos: Texto[]; centro?: boolean }
   | { t: 'tabela'; cabecalho: string[]; linhas: Texto[][][] }
   | { t: 'figura'; numero: number; legenda: string; imagem: Imagem | null } // legenda: só o texto depois de "Figura N: " (o prefixo é posto pelo gravador)
+  | { t: 'fotos'; imagens: Imagem[] } // fotos soltas, duas por linha, sem legenda (fotos da região do memorial da SOP)
   | { t: 'assinatura'; nome: string; registro: string; rnp: string; imagem: Imagem | null; nota: string | null };
 export interface Documento { cabecalho: { linhas: string[]; logo: Imagem | null }; blocos: Bloco[] }
 
@@ -36,7 +37,7 @@ export function textoDoDocumento(doc: Documento): string {
     } else if (b.t === 'figura') {
       if (!b.imagem) l.push(avisoFigura(b.numero));
       l.push(limpa(legendaFigura(b.numero, b.legenda)));
-    } else {
+    } else if (b.t === 'assinatura') {
       l.push(limpa(b.nome), limpa(b.registro), limpa(b.rnp));
       if (b.nota) l.push(limpa(b.nota));
     }
@@ -160,6 +161,27 @@ function tabela(cabecalho: string[], linhas: Texto[][][]): string {
   return `<w:tbl><w:tblPr><w:tblW w:w="${larg * n}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(borda).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="100" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${colunas.map(() => `<w:gridCol w:w="${larg}"/>`).join('')}</w:tblGrid>${linhaCab}${corpo}</w:tbl>${paragrafo('', '<w:spacing w:after="0"/>')}`;
 }
 
+const ALTURA_FOTO_EMU = 3_600_000; // 10 cm: foto em pé é reduzida para caber na linha
+
+// Fotos em uma tabela sem borda de 2 colunas: duas por linha, cada uma na largura da coluna (ou mais baixa, se em pé).
+function fotos(imagens: Imagem[], midias: Midias): string {
+  const meia = Math.floor(LARGURA_UTIL / 2);
+  const margem = 100; // twips de cada lado da célula
+  const celula = (img: Imagem | undefined): string => {
+    let corpo = '';
+    if (img) {
+      let cx = (meia - 2 * margem) * EMU_POR_TWIP;
+      let cy = Math.round((cx * img.altura) / img.largura);
+      if (cy > ALTURA_FOTO_EMU) { cx = Math.round((cx * ALTURA_FOTO_EMU) / cy); cy = ALTURA_FOTO_EMU; }
+      corpo = midias.desenho(midias.adiciona(img, 'corpo'), cx, cy, 'Foto da região');
+    }
+    return `<w:tc><w:tcPr><w:tcW w:w="${meia}" w:type="dxa"/></w:tcPr>${paragrafo(corpo, '<w:jc w:val="center"/>')}</w:tc>`;
+  };
+  let linhas = '';
+  for (let i = 0; i < imagens.length; i += 2) linhas += `<w:tr><w:trPr><w:cantSplit/></w:trPr>${celula(imagens[i])}${celula(imagens[i + 1])}</w:tr>`;
+  return `<w:tbl><w:tblPr><w:tblW w:w="${meia * 2}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="${margem}" w:type="dxa"/><w:right w:w="${margem}" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${meia}"/><w:gridCol w:w="${meia}"/></w:tblGrid>${linhas}</w:tbl>${paragrafo('', '<w:spacing w:after="0"/>')}`;
+}
+
 function bloco(b: Bloco, midias: Midias): string {
   switch (b.t) {
     case 'titulo': {
@@ -182,6 +204,8 @@ function bloco(b: Bloco, midias: Midias): string {
       return paragrafo(corpo, '<w:keepNext/><w:jc w:val="center"/>')
         + paragrafo(corrida({ texto: legendaFigura(b.numero, b.legenda) }, tam), '<w:pStyle w:val="Caption"/><w:jc w:val="center"/>');
     }
+    case 'fotos':
+      return fotos(b.imagens, midias);
     case 'assinatura': {
       const centro = '<w:jc w:val="center"/><w:spacing w:after="0"/>';
       let x = '';

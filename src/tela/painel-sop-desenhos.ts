@@ -1,0 +1,266 @@
+// Grupo "Desenhos e memorial" do painel da SOP (T7 da fase 2): CAD geral, croqui e memorial. A lógica fica no núcleo
+// (sop-cad.ts, sop-croqui.ts, memorial-sop.ts, sop-kml.ts); aqui só o desenho e o estado do grupo (imagens soltas,
+// "pavimentada" por rodovia e os avisos do último clique de cada botão). O painel (painel-sop.ts) cria uma vez e chama
+// `elemento` a cada desenho.
+import type { DxfGeo } from '../nucleo/dxf.ts';
+import { gravarDocx, lerImagem } from '../nucleo/docx.ts';
+import { numeroDoNome } from '../nucleo/figuras.ts';
+import { montarMemorialSop, nomeDoMemorialSop } from '../nucleo/memorial-sop.ts';
+import { dadosVazios, type DadosObra, type Empresa, type Imagem, type Responsavel } from '../nucleo/obra.ts';
+import { cadGeralSop } from '../nucleo/sop-cad.ts';
+import { carimboDoDxf, nomeDaFotoDoCroqui, preencherCroqui, valoresDoCroqui } from '../nucleo/sop-croqui.ts';
+import { caboDaOcupacao, kmlFotoCroqui, kmzFigurasSop } from '../nucleo/sop-kml.ts';
+import type { OcupacaoSop, PosteSop } from '../nucleo/sop.ts';
+import type { Aviso, Pt, Rede } from '../nucleo/tipos.ts';
+import type { SoltoSop } from '../nucleo/zip-sop.ts';
+import { montarZip } from '../nucleo/zip.ts';
+import { pavimentadaDaMalha } from '../regras/sop.ts';
+import type { ArquivoGuardado } from './guardados-sop.ts';
+import { blocoAviso, botaoTrocar, h, lerBytes, zona, zonaVarios } from './painel.ts';
+
+/** O que vem dos dados da obra (Parte 2) e o memorial precisa além da ocupação. */
+export interface KitParaSop { dados: DadosObra; empresa: Empresa | null; rt: Responsavel | null }
+
+export interface DepsDesenhos {
+  baixar: (nome: string, bytes: Uint8Array) => void;
+  /** Os bytes do DXF aberto no passo 2 (null: rede de KML ou nada aberto). */
+  dxfBytes?: () => Uint8Array | null;
+  /** O DXF aberto, já lido (os textos dão o carimbo do croqui). */
+  dxf?: () => DxfGeo | null;
+  /** Dados da obra, empresa e responsável técnico; sem isso o memorial sai com tudo [PREENCHER]. */
+  kit?: () => KitParaSop;
+  uc: () => Pt | null;
+  /** Redesenha o painel. */
+  atualizar: () => void;
+  /** Guarda o modelo do croqui no navegador (null apaga). */
+  guardarCroqui: (a: ArquivoGuardado | null) => void;
+  /** O JPG do croqui entra em `soltos` com papel ocupacao-jpg (tira os anteriores). */
+  soltarFotoCroqui: (f: File) => void;
+  tirarFotoCroqui: () => void;
+}
+
+/** O que muda a cada desenho do painel. */
+export interface EntradaDesenhos {
+  os: string | null; o: OcupacaoSop | null; rede: Rede | null; postes: PosteSop[];
+  /** largura da plataforma digitada para a rodovia da ocupação (m) */
+  plataforma: number | null;
+  /** AAAA-MM-DD, só quando é um dia que existe */
+  data: string | null;
+  /** itens vermelhos da obra (ocupação e postes): com eles o memorial sai sem assinatura */
+  vermelhosDaObra: string[];
+  croqui: ArquivoGuardado | null;
+  /** a foto do croqui (o primeiro solto com papel ocupacao-jpg) */
+  foto: SoltoSop | null;
+}
+
+export interface Desenhos { elemento(e: EntradaDesenhos): HTMLElement; limpar(): void }
+
+const EMPRESA_VAZIA: Empresa = { nome: '', cnpj: '', endereco: '', municipio: '', telefone: '', email: '', logo: null };
+const RT_VAZIO: Responsavel = { nome: '', registro: '', rnp: '', email: '', assinatura: null };
+const enc = new TextEncoder();
+const mensagem = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const dataBr = (iso: string): string => iso.split('-').reverse().join('/');
+const dataDe = (iso: string): Date => { const [a, m, d] = iso.split('-').map(Number); return new Date(a, m - 1, d); };
+const aviso = (codigo: string, texto: string, comoCorrigir: string, nivel: Aviso['nivel'] = 'amarelo'): Aviso => ({ nivel, codigo, texto, comoCorrigir });
+
+const TEXTO_ZWCAD = 'Depois: abra no ZWCAD, salve como DWG e plote em PDF.';
+const TEXTO_WORD = 'Depois: abra no Word, confira os [PREENCHER] e salve em PDF.';
+
+interface ImagemSolta { nome: string; bytes: Uint8Array; img: Imagem | null }
+type Botao = 'cad' | 'kml' | 'croqui' | 'kmz' | 'memorial';
+const PAV_DE_VALOR: Record<string, boolean | null> = { sim: true, nao: false, 'nao-sei': null };
+
+export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
+  let imagens: ImagemSolta[] = [];
+  const pavimentada: Record<string, boolean | null> = {}; // a escolha da tela, por rodovia; sem chave = o que a malha diz
+  // o que o último clique de cada botão deixou: avisos, erro e o "baixei"
+  const avisos: Partial<Record<Botao, Aviso[]>> = {};
+  const erros: Partial<Record<Botao, string>> = {};
+  const feitos: Partial<Record<Botao, string>> = {};
+  const comeco = (b: Botao): void => { avisos[b] = []; delete erros[b]; delete feitos[b]; };
+  const entregar = (b: Botao, nome: string, bytes: Uint8Array): void => { d.baixar(nome, bytes); feitos[b] = `Baixei ${nome}.`; };
+  const rodar = (b: Botao, f: () => void): void => {
+    comeco(b);
+    try { f(); } catch (e) { erros[b] = mensagem(e); }
+    d.atualizar();
+  };
+
+  function soltarImagens(fs: File[]): void {
+    void Promise.all(fs.map(async (f) => { const bytes = await lerBytes(f); return { nome: f.name, bytes, img: lerImagem(bytes) }; })).then((novas) => {
+      const nomes = new Set(novas.map((n) => n.nome));
+      imagens = [...imagens.filter((i) => !nomes.has(i.nome)), ...novas];
+      d.atualizar();
+    }, () => { erros.memorial = 'Não consegui ler as imagens soltas. Tente de novo.'; d.atualizar(); });
+  }
+
+  /** Figuras 1 a 3 pelo número no nome (a primeira de cada número); o resto são fotos da região, na ordem em que foram soltas. */
+  function classificar(): { figuras: Record<number, Imagem>; fotos: Imagem[]; linhas: { nome: string; texto: string; amarelo: boolean }[] } {
+    const figuras: Record<number, Imagem> = {};
+    const fotos: Imagem[] = [];
+    const linhas = imagens.map((i) => {
+      if (!i.img) return { nome: i.nome, texto: 'não consegui ler esta imagem (só JPG e PNG): ela não entra no memorial', amarelo: true };
+      const n = numeroDoNome(i.nome);
+      if (n !== null && n >= 1 && n <= 3) {
+        if (figuras[n]) return { nome: i.nome, texto: `já há outra imagem na figura ${n}: esta não entra`, amarelo: true };
+        figuras[n] = i.img;
+        return { nome: i.nome, texto: `figura ${n}`, amarelo: false };
+      }
+      fotos.push(i.img);
+      return { nome: i.nome, texto: 'foto da região', amarelo: false };
+    });
+    return { figuras, fotos, linhas };
+  }
+
+  const kitDados = (): KitParaSop => d.kit?.() ?? { dados: dadosVazios(), empresa: null, rt: null };
+
+  function baixarCad(e: EntradaDesenhos): void {
+    const bytes = d.dxfBytes?.();
+    if (!e.os || !e.o || !bytes) return;
+    rodar('cad', () => {
+      const r = cadGeralSop(e.os!, bytes, e.o!, e.postes, e.plataforma);
+      avisos.cad = r.avisos;
+      if (r.avisos.some((a) => a.nivel === 'vermelho')) return;
+      entregar('cad', r.nome, r.bytes);
+    });
+  }
+
+  function baixarKml(e: EntradaDesenhos): void {
+    if (!e.os || !e.o || !e.rede) return;
+    rodar('kml', () => {
+      const kml = kmlFotoCroqui(e.os!, e.o!, e.postes, { cabo: caboDaOcupacao(e.rede!, e.o!), uc: d.uc() });
+      entregar('kml', `${e.os}_CROQUI_FOTO.kml`, enc.encode(kml));
+    });
+  }
+
+  function baixarCroqui(e: EntradaDesenhos): void {
+    if (!e.os || !e.o || !e.rede || !e.croqui || !e.data) return;
+    rodar('croqui', () => {
+      const os = e.os!;
+      const dxf = d.dxf?.() ?? null;
+      const valores = valoresDoCroqui(os, e.o!, e.postes, kitDados().dados, {
+        data: dataBr(e.data!), uc: d.uc(), cabo: caboDaOcupacao(e.rede!, e.o!), plataforma: e.plataforma, distOrla: '', rede: e.rede!,
+        carimbo: dxf ? carimboDoDxf(dxf.textos) : null,
+      });
+      const lida = e.foto ? lerImagem(e.foto.bytes) : null;
+      const foto = lida ? { nome: nomeDaFotoDoCroqui(os), largura: lida.largura, altura: lida.altura } : null;
+      const r = preencherCroqui(e.croqui!.bytes, valores, foto);
+      avisos.croqui = [...r.avisos];
+      if (e.foto && !lida) {
+        avisos.croqui.push(aviso('SOP_FOTO_ILEGIVEL', `O arquivo ${e.foto.nome} não é um JPG que o site consiga ler: o croqui saiu sem a foto.`, 'Salve a imagem de novo no Google Earth (Arquivo > Salvar > Salvar imagem) e solte o JPG aqui.'));
+      }
+      if (r.avisos.some((a) => a.nivel === 'vermelho')) return;
+      const arquivos = [{ caminho: r.nome, bytes: r.bytes }, ...(foto && e.foto ? [{ caminho: foto.nome, bytes: e.foto.bytes }] : [])];
+      entregar('croqui', `${os}_CROQUI.zip`, montarZip(arquivos));
+    });
+  }
+
+  function baixarKmz(e: EntradaDesenhos): void {
+    if (!e.os || !e.o || !e.rede) return;
+    rodar('kmz', () => {
+      const z = kmzFigurasSop(e.os!, e.o!, e.postes, { cabo: caboDaOcupacao(e.rede!, e.o!), uc: d.uc() });
+      entregar('kmz', z.nome, z.bytes);
+    });
+  }
+
+  function baixarMemorial(e: EntradaDesenhos): void {
+    if (!e.os || !e.o || !e.rede || !e.data) return;
+    rodar('memorial', () => {
+      const k = kitDados();
+      const { figuras, fotos } = classificar();
+      const doc = montarMemorialSop({
+        os: e.os!, o: e.o!, postes: e.postes, dados: k.dados, empresa: k.empresa ?? EMPRESA_VAZIA, rt: k.rt ?? RT_VAZIO,
+        uc: d.uc(), cabo: caboDaOcupacao(e.rede!, e.o!), plataforma: e.plataforma, pavimentada: pavimentadaDe(e.o!),
+        data: dataDe(e.data!), assinar: e.vermelhosDaObra.length === 0, figuras, fotos,
+      });
+      entregar('memorial', nomeDoMemorialSop(e.os!, e.o!.tipo), gravarDocx(doc));
+    });
+  }
+
+  const pavimentadaDe = (o: OcupacaoSop): boolean | null =>
+    o.rodovia in pavimentada ? pavimentada[o.rodovia] : pavimentadaDaMalha(o.trecho.pavimento);
+
+  // uma ação: botão, motivo de estar desligado (amarelo), o que fazer depois e o que o último clique deixou
+  function acao(b: Botao, foco: string, rotulo: string, motivo: string | null, ajuda: string, clicar: () => void): HTMLElement {
+    return h('div', { class: 'acao-desenho' },
+      h('button', { type: 'button', class: 'botao', 'data-foco': foco, disabled: motivo !== null, onclick: clicar }, rotulo),
+      motivo ? h('p', { class: 'amarelo-txt', role: 'status' }, motivo) : null,
+      h('p', { class: 'ajuda' }, ajuda),
+      ...(avisos[b] ?? []).map(blocoAviso),
+      erros[b] ? h('p', { class: 'erro', role: 'alert' }, erros[b]) : null,
+      feitos[b] ? h('p', { class: 'ok', role: 'status' }, feitos[b]) : null);
+  }
+
+  function elemento(e: EntradaDesenhos): HTMLElement {
+    const faltaBase: string[] = [];
+    if (!e.os) faltaBase.push('Falta a OS do projeto');
+    if (!e.o) faltaBase.push('Falta a ocupação da rodovia');
+    const motivo = (extra: string[] = []): string | null => {
+      const t = [...faltaBase, ...extra];
+      return t.length ? `${t.join('. ')}.` : null;
+    };
+    const semData = e.data ? [] : ['Data inválida: escolha a data do processo'];
+    const temDxf = !!d.dxfBytes?.();
+    const { linhas } = classificar();
+
+    const modelo = e.croqui;
+    const campoModelo = modelo
+      ? h('div', { class: 'arquivo' },
+        h('div', {}, h('div', { class: 'nome' }, 'Modelo do croqui'), h('div', { class: 'det' }, h('code', {}, modelo.nome))),
+        h('div', { class: 'acoes' },
+          botaoTrocar('.dxf', (f) => guardarModelo(f), 'Escolher o modelo do croqui (DXF)', 'trocar'),
+          h('button', { type: 'button', class: 'link', 'aria-label': 'apagar o modelo do croqui guardado', onclick: () => d.guardarCroqui(null) }, 'apagar')))
+      : zona('Solte aqui o modelo do croqui (DXF com as marcas {{...}}): fica guardado neste navegador', '.dxf', (f) => guardarModelo(f), 'Escolher o modelo do croqui (DXF)');
+
+    const pav = e.o ? pavimentadaDe(e.o) : null;
+    const selectPav = h('select', { 'aria-label': 'Rodovia pavimentada?', 'data-foco': 'sop:pavimentada',
+      onchange: (ev) => { if (e.o) pavimentada[e.o.rodovia] = PAV_DE_VALOR[(ev.target as HTMLSelectElement).value] ?? null; d.atualizar(); } },
+    h('option', { value: 'sim' }, 'sim'), h('option', { value: 'nao' }, 'não'), h('option', { value: 'nao-sei' }, 'não sei'));
+    selectPav.value = pav === true ? 'sim' : pav === false ? 'nao' : 'nao-sei';
+    const seletorPav = e.o ? h('div', { class: 'campo' }, h('label', {}, 'Rodovia pavimentada?'), selectPav) : null;
+
+    return h('div', { class: 'desenhos', 'data-desenhos': '' },
+      h('h3', { class: 'sub' }, 'Desenhos e memorial'),
+      h('p', { class: 'ajuda' }, 'Vale para a rodovia escolhida acima. O que o site não sabe sai como [PREENCHER] em amarelo.'),
+
+      h('h4', { class: 'sub-desenho' }, 'CAD geral'),
+      acao('cad', 'sop:cad-geral', 'Baixar CAD geral (DXF)', motivo(temDxf ? [] : ['Falta o DXF do projeto (passo 2)']),
+        `O DXF aberto no passo 2 com a faixa de domínio e as cotas acrescentadas; o resto do arquivo não muda. ${TEXTO_ZWCAD}`, () => baixarCad(e)),
+
+      h('h4', { class: 'sub-desenho' }, 'Croqui'),
+      campoModelo,
+      acao('kml', 'sop:croqui-kml', 'Baixar KML da foto do croqui', motivo(),
+        'Abra no Google Earth, salve a imagem (Arquivo > Salvar > Salvar imagem) e solte o JPG aqui embaixo.', () => baixarKml(e)),
+      zona('Solte aqui o JPG do croqui (a imagem salva no Google Earth)', '.jpg,.jpeg', (f) => d.soltarFotoCroqui(f), 'Escolher o JPG do croqui'),
+      e.foto
+        ? h('p', { class: 'ajuda' }, h('code', {}, e.foto.nome), ' ',
+          h('button', { type: 'button', class: 'link', 'aria-label': `tirar a foto do croqui ${e.foto.nome}`, onclick: () => d.tirarFotoCroqui() }, 'tirar'))
+        : null,
+      acao('croqui', 'sop:croqui-baixar', 'Baixar croqui (DXF)', motivo([...(modelo ? [] : ['Falta o modelo do croqui']), ...semData]),
+        `Baixa ${e.os ?? '<OS>'}_CROQUI.zip com o DXF e a foto lado a lado (não separe os dois). ${TEXTO_ZWCAD}`, () => baixarCroqui(e)),
+
+      h('h4', { class: 'sub-desenho' }, 'Memorial'),
+      acao('kmz', 'sop:memorial-kmz', 'Baixar KMZ das figuras 1 a 3', motivo(),
+        'Abra no Google Earth, vá a cada pasta (Figura 1, 2 e 3), salve a imagem e solte aqui embaixo com o número da figura no nome.', () => baixarKmz(e)),
+      zonaVarios('Solte aqui as figuras (com o número 1, 2 ou 3 no nome) e as fotos da região', '.jpg,.jpeg,.png', soltarImagens, 'Escolher as figuras e as fotos da região'),
+      linhas.length
+        ? h('ul', { class: 'soltos-sop' }, ...linhas.map((l, i) => h('li', { class: l.amarelo ? 'amarelo-txt' : undefined },
+          h('code', {}, l.nome), ' ', h('span', { class: l.amarelo ? undefined : 'ajuda' }, l.texto), ' ',
+          h('button', { type: 'button', class: 'link', 'aria-label': `tirar ${l.nome}`, onclick: () => { imagens = imagens.filter((_, k) => k !== i); d.atualizar(); } }, 'tirar'))))
+        : null,
+      seletorPav,
+      acao('memorial', 'sop:memorial-baixar', 'Baixar memorial (Word)', motivo(semData),
+        `${TEXTO_WORD}${e.vermelhosDaObra.length ? ' Há item vermelho na ocupação: o memorial sai sem a assinatura.' : ''}`, () => baixarMemorial(e)));
+  }
+
+  function guardarModelo(f: File): void {
+    void lerBytes(f).then((bytes) => d.guardarCroqui({ nome: f.name, bytes }), () => { erros.croqui = `Não consegui ler o arquivo ${f.name}. Tente de novo.`; d.atualizar(); });
+  }
+
+  function limpar(): void {
+    imagens = [];
+    for (const k of Object.keys(pavimentada)) delete pavimentada[k];
+    for (const m of [avisos, erros, feitos] as Record<string, unknown>[]) for (const k of Object.keys(m)) delete m[k];
+  }
+
+  return { elemento, limpar };
+}

@@ -7,7 +7,7 @@ import { malhaSopSemKm } from './faixa.ts';
 import { G, type Geo } from './geom.ts';
 import { fatorDoVao, redeNova } from './rede.ts';
 import { FAIXA, MIN_DENTRO } from '../regras/faixas.ts';
-import { DIST_MIN_PLATAFORMA, DIVERGENCIA_KM, LARGURA_CE085, LARGURA_SOP } from '../regras/sop.ts';
+import { DIST_MAX_CERCA, DIST_MIN_PLATAFORMA, DIVERGENCIA_KM, LARGURA_CE085, LARGURA_SOP } from '../regras/sop.ts';
 
 export type TipoOcupacao = 'paralelismo' | 'travessia' | 'transversal';
 /**
@@ -28,6 +28,8 @@ export interface EdicaoPoste { nome?: string; estado?: EstadoPoste }
 export interface OcupacaoSop {
   rodovia: string; lado: 'direito' | 'esquerdo'; kmIni: number; kmFim: number; tipo: TipoOcupacao; tensao: 'BT' | 'MT';
   metros: number; area: number; largura: number; fonteLargura: string; angulo: number | null; eixo: Pt[]; limites: [Pt[], Pt[]];
+  /** largura da faixa de cada lado do eixo [esquerdo, direito], a mesma que monta os limites (CE-085 muda por lado) */
+  larguras: [number, number];
   vaos: Vao[]; avisos: Aviso[]; trecho: TrechoSop;
   /** de onde vêm a distância dos postes ao bordo e os metros: a pista desenhada no CAD ou a malha SOP (R12) */
   medida: 'pista do CAD' | 'malha SOP';
@@ -275,8 +277,8 @@ function corridas(segs: Seg[]): Pt[][] {
   return r;
 }
 
-// linha deslocada d metros para a esquerda (d < 0: direita), quina em meia-esquadria
-function deslocada(pts: Pt[], d: number): Pt[] {
+/** Linha deslocada d metros para a esquerda (d < 0: direita), quina em meia-esquadria. */
+export function deslocada(pts: Pt[], d: number): Pt[] {
   const normal = (a: Pt, b: Pt): Pt => {
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
     return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l];
@@ -467,15 +469,29 @@ function pistaDoCad(linhas: Pt[][], segs: Seg[], largura: number): PistaCad | 'a
 
 /**
  * Distância do ponto ao bordo da pista do CAD do lado dele, pela reta do bordo (estendida além da ponta desenhada até
- * ALCANCE_BORDO); negativa só quando o ponto fica entre os dois bordos. null: o ponto fica além do alcance.
+ * ALCANCE_BORDO); negativa só quando o ponto fica entre os dois bordos. pe: o pé da perpendicular na reta desse bordo
+ * (a ponta da cota no CAD geral). null: o ponto fica além do alcance.
  */
-function distanciaAoBordoCad(p: PistaCad, q: Pt): number | null {
+function distanciaAoBordoCad(p: PistaCad, q: Pt): { d: number; pe: Pt } | null {
   const r1 = retaMaisPerta(p.bordos[0], q), r2 = retaMaisPerta(p.bordos[1], q);
   if (r1.alem > ALCANCE_BORDO || r2.alem > ALCANCE_BORDO) return null;
   // os dois segmentos no mesmo sentido: entre os bordos = de um lado de um e do outro lado do outro
   const s2 = r1.dir[0] * r2.dir[0] + r1.dir[1] * r2.dir[1] >= 0 ? r2.s : -r2.s;
-  const d = Math.min(Math.abs(r1.s), Math.abs(r2.s));
-  return r1.s * s2 < 0 ? -d : d;
+  const r = Math.abs(r1.s) <= Math.abs(r2.s) ? r1 : r2;
+  const d = Math.abs(r.s);
+  // s = distância com sinal à esquerda da reta: o pé fica a s para a direita (normal esquerda = [-dy, dx])
+  const pe: Pt = [q[0] + r.s * r.dir[1], q[1] - r.s * r.dir[0]];
+  return { d: r1.s * s2 < 0 ? -d : d, pe };
+}
+
+/**
+ * Ponto do meio da pista do CAD na altura de q: o meio entre os pés de q nas retas (estendidas) dos dois bordos. É o
+ * mesmo eixo do CAD (meio entre os bordos), calculado ponto a ponto na ordem que o desenho pede.
+ */
+export function meioDaPista(p: PistaCad, q: Pt): Pt {
+  const pe = (b: Pt[][]): Pt => { const r = retaMaisPerta(b, q); return [q[0] + r.s * r.dir[1], q[1] - r.s * r.dir[0]]; };
+  const a = pe(p.bordos[0]), b = pe(p.bordos[1]);
+  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
 // folga de arredondamento nas pontas (fração do segmento): o vão que termina em cima do eixo, ou passa num vértice dele,
@@ -714,8 +730,8 @@ export function ocupacoesSop(rede: Rede, malha: Malha, correcao: Record<string, 
     }
 
     saida.push({
-      rodovia, lado, kmIni, kmFim, tipo, tensao, metros, area: metros * FAIXA[tensao], largura, fonteLargura,
-      angulo: menorAng, eixo, limites, vaos, avisos, trecho, medida: cad ? 'pista do CAD' : 'malha SOP', pista: cad, cruza, saidas,
+      rodovia, lado, kmIni, kmFim, tipo, tensao, metros, area: Math.round(metros * 100) / 100 * FAIXA[tensao], largura, fonteLargura,
+      angulo: menorAng, eixo, limites, larguras: [esq, dir], vaos, avisos, trecho, medida: cad ? 'pista do CAD' : 'malha SOP', pista: cad, cruza, saidas,
       ...(derivacao !== undefined ? { derivacao } : {}),
     });
   }
@@ -764,6 +780,8 @@ function derivacaoDe(novos: Vao[], daOcupacao: Vao[], rede: Rede): number {
 export interface PosteSop {
   poste: Poste; nome: string; situacao: string; lado: 'direito' | 'esquerdo'; distBordo: number | null;
   estado: EstadoPoste; fora: boolean;
+  /** metros do centro do poste ao limite da faixa do lado dele (a cerca), 2 casas; com pista do CAD, medido pelo eixo dela */
+  distLimite: number;
 }
 
 /**
@@ -919,23 +937,46 @@ export function textoSituacao(estado: EstadoPoste, tipo = '', substitui = '', tr
 // o mesmo valor da leitura da rede (TOL_TOCA_POSTE de rede.ts)
 const TOL_PONTA_VAO = 2;
 const arredonda2 = (n: number): number => Math.round(n * 100) / 100;
-const numBr = (n: number): string => n.toFixed(2).replace('.', ',');
+/** Número com 2 casas e vírgula: 3,48. */
+export const numBr = (n: number): string => n.toFixed(2).replace('.', ',');
 
-// distância ao eixo (polilinha), lado e posição ao longo dele: cruz > 0 = esquerda de quem anda no sentido do km
-// (o eixo da ocupação já vem nele); s = metros desde o início do eixo, cresce com o km
-function distanciaAoEixo(eixo: Pt[], p: Pt): { d: number; cruz: number; s: number } {
-  let melhor = { d: Infinity, cruz: 0, s: 0 };
+/**
+ * Distância ao eixo (polilinha), lado e posição ao longo dele: cruz > 0 = esquerda de quem anda no sentido do km
+ * (o eixo da ocupação já vem nele); s = metros desde o início do eixo, cresce com o km; q = ponto do eixo mais perto;
+ * n = normal à esquerda (unitária) do segmento desse ponto.
+ */
+export function distanciaAoEixo(eixo: Pt[], p: Pt): { d: number; cruz: number; s: number; q: Pt; n: Pt } {
+  let melhor = { d: Infinity, cruz: 0, s: 0, q: p, n: [0, 1] as Pt };
   let s0 = 0;
   for (let k = 0; k + 1 < eixo.length; k++) {
     const a = eixo[k], b = eixo[k + 1];
     const dx = b[0] - a[0], dy = b[1] - a[1];
     const c = dx * dx + dy * dy;
     const t = c === 0 ? 0 : Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / c));
-    const d = Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
-    if (d < melhor.d) melhor = { d, cruz: dx * (p[1] - a[1]) - dy * (p[0] - a[0]), s: s0 + t * Math.sqrt(c) };
+    const q: Pt = [a[0] + t * dx, a[1] + t * dy];
+    const d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+    const l = Math.sqrt(c) || 1;
+    if (d < melhor.d) melhor = { d, cruz: dx * (p[1] - a[1]) - dy * (p[0] - a[0]), s: s0 + t * Math.sqrt(c), q, n: [-dy / l, dx / l] };
     s0 += Math.sqrt(c);
   }
   return melhor;
+}
+
+/**
+ * Distância do poste ao bordo da pista do lado dele (a mesma do PosteSop.distBordo, sem arredondar) e o ponto desse
+ * bordo onde ela chega (a ponta da cota do CAD geral). Com a pista do CAD: até o bordo desenhado do lado do poste (R12).
+ * Sem ela, ou com o poste além do alcance do bordo desenhado: eixo da malha ± metade da plataforma, do lado do poste
+ * (P11; pelaMalha = true). null: sem a pista do CAD ao alcance e sem a plataforma.
+ */
+export function bordoDoPoste(o: OcupacaoSop, p: Pt, plataforma: number | null): { d: number; pe: Pt; pelaMalha: boolean } | null {
+  const doCad = o.pista ? distanciaAoBordoCad(o.pista, p) : null;
+  if (doCad) return { d: doCad.d, pe: doCad.pe, pelaMalha: false };
+  if (plataforma === null || o.eixo.length < 2) return null;
+  const meia = plataforma / 2;
+  const { d, cruz, q, n } = distanciaAoEixo(o.eixo, p);
+  // do ponto do eixo na direção do poste (o lado dele); poste em cima do eixo: pela normal do lado da cruz
+  const u: Pt = d > 1e-9 ? [(p[0] - q[0]) / d, (p[1] - q[1]) / d] : cruz >= 0 ? n : [-n[0], -n[1]];
+  return { d: d - meia, pe: [q[0] + u[0] * meia, q[1] + u[1] * meia], pelaMalha: true };
 }
 
 /**
@@ -1012,6 +1053,27 @@ function nomesDosPostes(ordem: Poste[], rotulos?: Map<string, RotuloPoste>, edic
   return r;
 }
 
+/** Eixo do CAD no mesmo sentido do eixo da malha (que já anda no sentido do km). */
+function eixoDoCadNoSentidoDoKm(o: OcupacaoSop): Pt[] {
+  const c = o.pista!.eixo, m = o.eixo;
+  if (c.length < 2 || m.length < 2) return c;
+  const dot = (c[c.length - 1][0] - c[0][0]) * (m[m.length - 1][0] - m[0][0]) + (c[c.length - 1][1] - c[0][1]) * (m[m.length - 1][1] - m[0][1]);
+  return dot < 0 ? [...c].reverse() : c;
+}
+
+/**
+ * Metros do centro do poste ao limite da faixa do lado dele (a cerca), 2 casas. Sem pista do CAD: pelo limite da malha.
+ * Com pista do CAD: largura da faixa do lado do poste menos a distância ao eixo do CAD (o mesmo eixo de `fora`).
+ * Pista dupla (R7): mede a partir de um único eixo (a confirmar com a SOP).
+ */
+function distanciaAoLimite(o: OcupacaoSop, p: Pt, lado: PosteSop['lado']): number {
+  if (!o.pista) return arredonda2(distanciaAoEixo(o.limites[lado === 'esquerdo' ? 0 : 1], p).d);
+  // o lado do poste (PosteSop.lado, que a relação enviada confere) segue o eixo da malha; aqui o lado e a distância
+  // saem do eixo do CAD orientado no sentido do km, para a largura e a distância virem do mesmo eixo
+  const { d, cruz: cruzCad } = distanciaAoEixo(eixoDoCadNoSentidoDoKm(o), p);
+  return arredonda2(o.larguras[cruzCad >= 0 ? 0 : 1] - d);
+}
+
 /**
  * Postes da ocupação (ver postesDaOcupacao) com a distância de cada um ao bordo da pista: o bordo desenhado no CAD
  * quando a ocupação tem a pista do CAD (R12); senão eixo da malha menos metade da plataforma (P11).
@@ -1025,7 +1087,6 @@ export function postesNaFaixa(
 ): { postes: PosteSop[]; avisos: Aviso[] } {
   const postes: PosteSop[] = [];
   const avisos: Aviso[] = [];
-  const meia = plataforma === null ? null : plataforma / 2;
   if (o.eixo.length < 2) return { postes, avisos };
   const alemDaPista: string[] = []; // postes longe demais da pista desenhada: medidos pela malha
   let pelaMalha = !o.pista;
@@ -1033,11 +1094,12 @@ export function postesNaFaixa(
   const nomes = nomesDosPostes(ordem, extra.rotulos, extra.edicoes);
   for (const poste of ordem) {
     const { d, cruz } = distanciaAoEixo(o.eixo, poste.ponto);
-    // R12: com a pista do CAD, até o bordo desenhado do lado do poste (a plataforma digitada não entra)
-    const doCad = o.pista ? distanciaAoBordoCad(o.pista, poste.ponto) : null;
+    // R12: com a pista do CAD, até o bordo desenhado do lado do poste (a plataforma digitada não entra); a mesma medida
+    // da cota do CAD geral (bordoDoPoste)
+    const bordo = bordoDoPoste(o, poste.ponto, plataforma);
     const nome = nomes.get(poste)!;
-    if (o.pista && doCad === null) { alemDaPista.push(nome); pelaMalha = true; }
-    const distBordo = doCad !== null ? arredonda2(doCad) : meia === null ? null : arredonda2(d - meia);
+    if (o.pista && (bordo === null || bordo.pelaMalha)) { alemDaPista.push(nome); pelaMalha = true; }
+    const distBordo = bordo === null ? null : arredonda2(bordo.d);
     const dFaixa = o.pista ? distanciaAoEixo(o.pista.eixo, poste.ponto).d : d;
     // situação: a correção do projetista vence o rótulo do DXF, que vence o poste novo/existente da leitura da rede
     const rot = extra.rotulos?.get(poste.id) ?? {};
@@ -1048,7 +1110,9 @@ export function postesNaFaixa(
     const mesmoLado = (a: EstadoPoste | undefined) => a === undefined || (a === 'EXISTENTE') === (estado === 'EXISTENTE');
     const tipo = mesmoLado(rot.estado) ? rot.tipo ?? '' : '';
     const situacao = textoSituacao(estado, tipo, rot.estado === 'TROCA' ? rot.substitui : '', !!rot.transformador && estado === 'EXISTENTE', fora);
-    postes.push({ poste, nome, situacao, lado: cruz >= 0 ? 'esquerdo' : 'direito', distBordo, estado, fora });
+    const lado: PosteSop['lado'] = cruz >= 0 ? 'esquerdo' : 'direito';
+    const distLimite = distanciaAoLimite(o, poste.ponto, lado);
+    postes.push({ poste, nome, situacao, lado, distBordo, estado, fora, distLimite });
     if (distBordo !== null && distBordo < DIST_MIN_PLATAFORMA) {
       avisos.push({
         nivel: 'vermelho',
@@ -1057,6 +1121,16 @@ export function postesNaFaixa(
         comoCorrigir: 'Afaste o poste para pelo menos 3,00 m do bordo da pista (NT 01.1 item 6.1) ou confira a largura da pista digitada.',
       });
     }
+  }
+  // NT 01.1: poste a mais de 1,50 m do limite da faixa (a cerca) precisa de justificativa; só no paralelismo e só dentro da faixa
+  const longe = o.tipo === 'paralelismo' ? postes.filter((p) => !p.fora && p.distLimite > DIST_MAX_CERCA).map((p) => p.nome) : [];
+  if (longe.length) {
+    avisos.push({
+      nivel: 'amarelo',
+      codigo: 'SOP_LONGE_CERCA',
+      texto: `${o.rodovia}: ${longe.length > 1 ? `Os postes ${longe.join(', ')} estão` : `O poste ${longe[0]} está`} a mais de ${numBr(DIST_MAX_CERCA)} m do limite da faixa (NT 01.1): explique na justificativa técnica do memorial`,
+      comoCorrigir: 'Se der, aproxime o poste do limite da faixa (a cerca). Se não der, escreva na justificativa técnica do memorial por que o poste fica mais longe.',
+    });
   }
   // M3: nome repetido (digitado ou do rótulo) sai na relação e no KML sem dizer qual poste é qual: amarelo
   const porNome = new Map<string, string[]>();

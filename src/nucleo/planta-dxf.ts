@@ -28,7 +28,7 @@ function numero(c: number, v: number): string {
 }
 
 /** Texto fora do ASCII vira \U+XXXX, como o DXF antigo pede. */
-function escapar(t: string): string {
+export function escapar(t: string): string {
   let s = '';
   for (let i = 0; i < t.length; i++) {
     const c = t.charCodeAt(i);
@@ -37,7 +37,7 @@ function escapar(t: string): string {
   return s;
 }
 
-class Escritor {
+export class Escritor {
   private linhas: string[] = [];
   g(c: number, v: Valor): this {
     this.linhas.push(String(c).padStart(3, ' '), typeof v === 'number' ? numero(c, v) : escapar(v));

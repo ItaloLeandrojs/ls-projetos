@@ -1,5 +1,5 @@
 // PDF 1.4 mínimo, só texto (Helvetica WinAnsi), para testar a leitura sem arquivo real.
-import { lerComPdfjs, lerItensComPdfjs, type LerItensPdf, type LerPdf } from '../../src/nucleo/pdf-texto';
+import { lerComPdfjs, lerConteudoComPdfjs, lerItensComPdfjs, type LerConteudoPdf, type LerItensPdf, type LerPdf } from '../../src/nucleo/pdf-texto';
 
 const escapar = (s: string): string => s.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
 
@@ -63,3 +63,27 @@ export const lerPdfNoNode: LerPdf = async (bytes) => lerComPdfjs(await import('p
 
 // Os itens com posição (x, y), para a conferência da planta.
 export const lerItensNoNode: LerItensPdf = async (bytes) => lerItensComPdfjs(await import('pdfjs-dist/legacy/build/pdf.mjs'), bytes);
+
+// Texto e imagem da página (T6): a mesma leitura da tela, com o pdf.js legacy.
+export const lerConteudoNoNode: LerConteudoPdf = async (bytes) => lerConteudoComPdfjs(await import('pdfjs-dist/legacy/build/pdf.mjs'), bytes);
+
+// PDF de 1 página (595 x 842) com um texto e, se pedido, uma imagem 1x1 cinza (XObject) desenhada como `desenho` manda
+// (padrão: 100 x 100 pt, cerca de 2% da página).
+export function pdfComImagem(texto: string, comImagem: boolean, desenho = 'q 100 0 0 100 50 50 cm /Im1 Do Q'): Uint8Array {
+  const fluxo = `BT /F1 12 Tf 56 780 Td (${escapar(texto)}) Tj ET${comImagem ? `\n${desenho}` : ''}`;
+  const objs = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [4 0 R] /Count 1 >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>',
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >>${comImagem ? ' /XObject << /Im1 6 0 R >>' : ''} >> /Contents 5 0 R >>`,
+    `<< /Length ${fluxo.length} >>\nstream\n${fluxo}\nendstream`,
+    '<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /Length 1 >>\nstream\n\u0080\nendstream',
+  ];
+  let s = '%PDF-1.4\n';
+  const offs: number[] = [];
+  objs.forEach((o, i) => { offs.push(s.length); s += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = s.length;
+  s += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offs.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('')}`;
+  s += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return latin1(s);
+}

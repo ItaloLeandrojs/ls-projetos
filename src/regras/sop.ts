@@ -10,6 +10,23 @@ export const LARGURA_CE085 = { norte: 35, sul: 25 } as const;
 export const DIVERGENCIA_KM = 50;
 // metros: poste a menos disso da plataforma é vermelho (NT 01.1 item 6.1)
 export const DIST_MIN_PLATAFORMA = 3;
+// metros: poste no paralelismo a mais disso do limite da faixa (a cerca) pede justificativa no memorial (NT 01.1)
+export const DIST_MAX_CERCA = 1.5;
+// metros: altura mínima da rede sobre o terreno natural da faixa (NT 01.1)
+export const ALTURA_MIN_TERRENO = 5;
+// metros: altura mínima da flecha sobre a pista na travessia (NT 01.1): 7 na rodovia pavimentada, 9 na não pavimentada
+export const ALTURA_TRAVESSIA = { pavimentada: 7, naoPavimentada: 9 } as const;
+
+// TIPO_PAV da malha SOP 2025: pavimentada, revestimento primário (RP) = não pavimentada; INT (interditada), vazio ou outro = não se sabe
+export const PAV_PAVIMENTADA: readonly string[] = ['AAUF', 'AAUQ', 'CBUQ', 'CCP', 'POL', 'TSD', 'TSS'];
+export const PAV_NAO_PAVIMENTADA: readonly string[] = ['RP'];
+/** A rodovia é pavimentada no trecho? true/false pelo código da malha; null quando o código não diz (o memorial põe [PREENCHER]). */
+export function pavimentadaDaMalha(codigo: string): boolean | null {
+  const c = codigo.trim().toUpperCase();
+  if (PAV_PAVIMENTADA.includes(c)) return true;
+  if (PAV_NAO_PAVIMENTADA.includes(c)) return false;
+  return null;
+}
 
 export const TEXTO_TIPO: Record<TipoOcupacao, string> = {
   paralelismo: 'Paralelismo (ocupação longitudinal), sem travessia',
@@ -61,3 +78,33 @@ export const CAMPOS_SHP_SOP = [
 export const TIPO_SHP = { BT: 'BAIXA TENSAO', MT: 'MEDIA TENSAO' } as const;
 // .prj dos shapefiles enviados: coordenadas em graus, SIRGAS 2000
 export const PRJ_SIRGAS_GRAUS = 'GEOGCS["SIRGAS 2000",DATUM["Sistema_de_Referencia_Geocentrico_para_las_AmericaS_2000",SPHEROID["GRS 1980",6378137,298.257222101]],PRIMEM["Greenwich",0],UNIT["Degree",0.0174532925199433]]';
+
+// CAD geral (T3 da fase 2): o que o site acrescenta ao DXF do projetista, como no CAD geral enviado da paralelismo
+// (Rev 02, p. 3-5: limite em tracejado magenta, cotas em linha contínua vermelha). Camadas novas, se faltarem no DXF.
+export const CAMADAS_CAD_SOP = {
+  faixa: { nome: 'FAIXA_DOMINIO', cor: 6, tracejada: true },
+  cota: { nome: 'COTA_FAIXA', cor: 1 },
+  textos: { nome: 'SOP_TEXTOS', cor: 1 },
+} as const;
+// metros: altura dos textos (o CAD é em metros, escala 1/1000)
+export const ALTURA_TEXTO_CAD = 1.5;
+// textos fixos do CAD geral; {chaves} são trocadas em sop-cad.ts
+export const TEXTOS_CAD_SOP = {
+  eixo: 'EIXO DA RODOVIA',
+  limite: 'LIMITE DA FAIXA DE DOMÍNIO',
+  trecho: '{rodovia} {kmIni} - {kmFim}',
+  inicio: 'INÍCIO DO PARALELISMO:',
+  fim: 'FIM DO PARALELISMO:',
+  travessia: 'TRAVESSIA 01',
+  km: 'KM {km}',
+  cota: '{valor}m',
+  obs: 'OBS: ÁREA DE OCUPAÇÃO DA FAIXA DE DOMÍNIO = EXTENSÃO DA REDE x LARGURA DA FAIXA DE SERVIDÃO DA REDE {tensao} ({faixa} M).',
+  area: 'A {tipo} = {metros} x {faixa} = {area} M²',
+  relacao: 'RELAÇÃO DOS POSTES',
+  colunas: ['POSTE', 'SITUAÇÃO', 'DIST. AO BORDO DA PISTA'],
+  distancia: '{valor} m',
+  semDistancia: '[PREENCHER]',
+  minima: '*DISTÂNCIA MÍNIMA DE {min} METROS DO POSTE PARA O BORDO DA PISTA (NT 01.1 SOP)',
+} as const;
+// palavra da ocupação na OBS da área e no nome do arquivo: a transversal enviada saiu como PARALELISMO
+export const OCUPACAO_CAD: Record<TipoOcupacao, string> = { paralelismo: 'PARALELISMO', travessia: 'TRAVESSIA', transversal: 'PARALELISMO' };

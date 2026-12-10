@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Malha } from '../src/nucleo/faixa.ts';
 import { gravarShp, lerShp } from '../src/nucleo/shp.ts';
-import { caboDaOcupacao, emailConsulta, kmlOcupacao, shpOcupacao } from '../src/nucleo/sop-kml.ts';
+import { caboDaOcupacao, emailConsulta, kmlFotoCroqui, kmlOcupacao, kmzFigurasSop, shpOcupacao } from '../src/nucleo/sop-kml.ts';
+import { abrirZip } from '../src/nucleo/zip.ts';
 import { ocupacoesSop, postesNaFaixa } from '../src/nucleo/sop.ts';
 import type { Rede } from '../src/nucleo/tipos.ts';
 
@@ -188,5 +189,48 @@ describe('transversal: derivação inteira no KML e no shapefile (D4)', () => {
   it('shapefile: EXT_M = derivação', () => {
     const g = gravarShp(shpOcupacao('0000000999', x, ps, ''));
     expect(Number(lerShp(g.shp, g.dbf, g.cpg).feicoes[0].atributos.EXT_M)).toBeCloseTo(90, 2);
+  });
+});
+
+describe('KML da foto do croqui', () => {
+  const kml = kmlFotoCroqui('0000000999', o, postes, { cabo: 'AM035T' });
+  it('é o KML da ocupação com um LookAt no Document enquadrando os postes (mínimo 200 m, tilt 0, heading 0)', () => {
+    const doc = kml.slice(kml.indexOf('<Document>'), kml.indexOf('<Folder>'));
+    expect(doc.match(/<LookAt>/g)).toHaveLength(1);
+    expect(doc).toContain('<tilt>0</tilt>');
+    expect(doc).toContain('<heading>0</heading>');
+    const alcance = Number(/<range>(\d+)<\/range>/.exec(doc)![1]);
+    expect(alcance).toBeGreaterThanOrEqual(200);
+    expect(kml).toContain('REDE BT (AM035T) | 61 m');
+    expect(kml.match(/<Folder>/g)).toHaveLength(2);
+  });
+});
+
+describe('KMZ das figuras 1 a 3 da SOP', () => {
+  const z = kmzFigurasSop('0000000999', o, postes, { cabo: 'AM035T', uc: [X0 + 280, Y0 + 40] });
+  const kml = new TextDecoder().decode(abrirZip(z.bytes).find((a) => a.caminho === 'doc.kml')!.bytes);
+  const pastas = kml.match(/<Folder><name>Figura \d[^<]*<\/name>.*?<\/Folder>/gs) ?? [];
+  it('nome e doc.kml dentro do zip', () => {
+    expect(z.nome).toBe('0000000999 FIGURAS SOP.kmz');
+    expect(abrirZip(z.bytes).map((a) => a.caminho)).toEqual(['doc.kml']);
+  });
+  it('três pastas de figura, cada uma com o seu LookAt, e o conteúdo da ocupação', () => {
+    expect(pastas).toHaveLength(3);
+    for (const p of pastas) expect(p.match(/<LookAt>/g)).toHaveLength(1);
+    expect(pastas[0]).toContain('Figura 1 - Localização da UC');
+    expect(pastas[1]).toContain('Figura 2 - ');
+    expect(pastas[2]).toContain('Figura 3 - Vias existentes');
+    expect(kml).toContain('REDE BT (AM035T) | 61 m');
+  });
+  it('alcance: figura 1 e 3 de no mínimo 1500 m, figura 2 de no mínimo 200 m', () => {
+    const alcance = (p: string | undefined): number => Number(/<range>(\d+)<\/range>/.exec(p ?? '')![1]);
+    expect(alcance(pastas[0])).toBeGreaterThanOrEqual(1500);
+    expect(alcance(pastas[1])).toBeGreaterThanOrEqual(200);
+    expect(alcance(pastas[2])).toBeGreaterThanOrEqual(1500);
+  });
+  it('sem UC a figura 1 enquadra os postes', () => {
+    const s = kmzFigurasSop('0000000999', o, postes, { cabo: '' });
+    const k = new TextDecoder().decode(abrirZip(s.bytes)[0].bytes);
+    expect(k.match(/<Folder><name>Figura \d/g)).toHaveLength(3);
   });
 });

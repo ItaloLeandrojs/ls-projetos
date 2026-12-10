@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { abrirZip } from '../src/nucleo/zip.ts';
 import { conferirSop, LIMITE_ZIP, montarZipSop, nomeDaPastaSop, reconhecerSop, type PapelSop } from '../src/nucleo/zip-sop.ts';
+import type { ConteudoPdf } from '../src/nucleo/pdf-texto.ts';
 import type { OcupacaoSop } from '../src/nucleo/sop.ts';
 
 const OS = '0000000999';
@@ -37,6 +38,12 @@ describe('nomeDaPastaSop e reconhecerSop', () => {
       [`${OS}_ART_CONTRATUAL.pdf`, 'art'], ['SOB X_Planilha Padrão de Entrega.pdf', 'planilha-pdf'],
     ];
     for (const [nome, papel] of casos) expect(reconhecerSop(nome), nome).toBe(papel);
+  });
+  it('o PDF plotado do croqui com o nome que o site dá (<OS>_CAD_OCUPAÇÃO.pdf) é o croqui em PDF', () => {
+    expect(reconhecerSop(`${OS}_CAD_OCUPAÇÃO.pdf`)).toBe('croqui-pdf');
+    expect(reconhecerSop(`${OS}_CAD_OCUPAÇÃO.dwg`)).toBe('ocupacao-dwg');
+    expect(reconhecerSop(`${OS}_CAD_OCUPAÇÃO.jpg`)).toBe('ocupacao-jpg');
+    expect(reconhecerSop(`${OS}_CAD_GERAL.pdf`)).toBe('cad-geral-pdf');
   });
 });
 
@@ -80,6 +87,19 @@ describe('montarZipSop', () => {
     expect(edit.find((a) => a.caminho.endsWith('CAD GERAL.dwg'))!.bytes.length).toBe(dwg.length);
   }, 30000);
 
+  it('jpg solto com qualquer nome vira <OS>_CROQUI_FOTO.jpg; so o primeiro, os outros mantem o nome', () => {
+    const r = montarZipSop({ ...base, soltos: [
+      { nome: 'PARALELISMO 2.jpg', bytes: enc.encode('foto1'), papel: 'ocupacao-jpg' },
+      { nome: `${OS}_1.jpeg`, bytes: enc.encode('foto2'), papel: 'ocupacao-jpg' },
+    ] });
+    const arq = abrirZip(r[0].bytes);
+    const caminhos = arq.map((a) => a.caminho);
+    expect(caminhos).toContain(`${pasta}/${OS}_CROQUI_FOTO.jpg`);
+    expect(caminhos).toContain(`${pasta}/${OS}_1.jpeg`);
+    expect(caminhos).not.toContain(`${pasta}/PARALELISMO 2.jpg`);
+    expect(new TextDecoder().decode(arq.find((a) => a.caminho.endsWith('_CROQUI_FOTO.jpg'))!.bytes)).toBe('foto1');
+  });
+
   it('nomes com acento voltam iguais', () => {
     const r = montarZipSop({ ...base, soltos: [{ nome: 'OCUPAÇÃO 1.dwg', bytes: enc.encode('x'), papel: 'ocupacao-dwg' }] });
     expect(abrirZip(r[0].bytes).map((a) => a.caminho)).toContain(`${pasta}/OCUPAÇÃO 1.dwg`);
@@ -118,5 +138,55 @@ describe('conferirSop', () => {
   it('editáveis acima de 15 MB = vermelho', () => {
     expect(conferirSop(todos, ocup('paralelismo'), [croqui], LIMITE_ZIP).length).toBe(0);
     expect(codigos(conferirSop(todos, ocup('paralelismo'), [croqui], LIMITE_ZIP + 1))).toEqual(['SOP_EDITAVEIS_GRANDE']);
+  });
+});
+
+describe('conferirSop com o conteúdo dos PDFs', () => {
+  const todos: PapelSop[] = ['art', 'memorial-pdf', 'cad-geral-dwg', 'cad-geral-pdf', 'croqui-pdf', 'detalhamento-dwg', 'detalhamento-pdf', 'sinalizacao-pdf'];
+  const NC = 'CROQUI DE LOCALIZAÇÃO_OCUPAÇÃO LINEAR AÉREA.pdf', NM = 'MEMORIAL DESCRITIVO.pdf', NG = 'CAD GERAL.pdf';
+  const soltos = [{ nome: NC, tamanho: 500 * 1024 }, { nome: NM, tamanho: 90000 }, { nome: NG, tamanho: 90000 }];
+  const par = { tipo: 'paralelismo', kmIni: 10.462, kmFim: 10.53, metros: 45.51 } as OcupacaoSop;
+  const tra = { tipo: 'travessia', kmIni: 10.462, kmFim: 10.462, metros: 45.51 } as OcupacaoSop;
+  const pdf = (texto: string, temFoto = true): ConteudoPdf => ({ texto, temFoto });
+  const bom = { [NC]: pdf('croqui'), [NM]: pdf('Do km 10.462 ao km 10.530, 45,51 m de rede.'), [NG]: pdf('Planta\nLIMITE DA FAIXA de dominio') };
+  const rodar = (o: OcupacaoSop, c: Record<string, ConteudoPdf | null>) => conferirSop(todos, o, soltos, undefined, c);
+  const nc = (i: ReturnType<typeof conferirSop>) => i.map((x) => [x.nivel, x.codigo]);
+
+  it('tudo conforme: nada; sem o parametro, nada muda', () => {
+    expect(rodar(par, bom)).toEqual([]);
+    expect(conferirSop(todos, par, soltos)).toEqual([]);
+  });
+  it('croqui sem imagem = vermelho SOP_CROQUI_SEM_FOTO', () => {
+    expect(nc(rodar(par, { ...bom, [NC]: pdf('croqui', false) }))).toEqual([['vermelho', 'SOP_CROQUI_SEM_FOTO']]);
+  });
+  it('memorial: km exato e km com +1 no ultimo digito passam', () => {
+    expect(rodar(tra, { ...bom, [NM]: pdf('km 10.462 com 45,51 m') })).toEqual([]);
+    expect(rodar(tra, { ...bom, [NM]: pdf('km 10.463 com 45,51 m') })).toEqual([]);
+    expect(rodar(par, { ...bom, [NM]: pdf('km 10.462 a 10.531, 45,51 m') })).toEqual([]);
+  });
+  it('memorial sem o km = amarelo dizendo km', () => {
+    const r = rodar(tra, { ...bom, [NM]: pdf('obra de 45,51 metros') });
+    expect(nc(r)).toEqual([['amarelo', 'SOP_MEMORIAL_DIFERENTE']]);
+    expect(r[0].porque).toMatch(/km/);
+    expect(r[0].porque).not.toMatch(/metros do caso/);
+  });
+  it('memorial: metros a 0,02 passam, a 0,10 = amarelo dizendo metros; sem os dois diz km e metros', () => {
+    expect(rodar(tra, { ...bom, [NM]: pdf('km 10.462 e 45,49 m') })).toEqual([]);
+    expect(rodar(tra, { ...bom, [NM]: pdf('km 10.462 e 1.045,51 m e 45,49') })).toEqual([]);
+    const r = rodar(tra, { ...bom, [NM]: pdf('km 10.462 e 45,41 m') });
+    expect(nc(r)).toEqual([['amarelo', 'SOP_MEMORIAL_DIFERENTE']]);
+    expect(r[0].porque).toMatch(/metros/);
+    expect(r[0].porque).not.toMatch(/\bkm\b/);
+    const dois = rodar(tra, { ...bom, [NM]: pdf('nada util') });
+    expect(dois[0].porque).toMatch(/km e os metros/);
+  });
+  it('CAD geral sem LIMITE DA FAIXA = amarelo; sem caixa e sem acento', () => {
+    expect(nc(rodar(par, { ...bom, [NG]: pdf('so planta') }))).toEqual([['amarelo', 'SOP_CAD_GERAL_SEM_LIMITE']]);
+    expect(rodar(par, { ...bom, [NG]: pdf('Limite da Faixa') })).toEqual([]);
+  });
+  it('PDF que nao foi lido = amarelo curto, nunca vermelho; ainda lendo (sem chave) = nada', () => {
+    const r = rodar(par, { ...bom, [NC]: null, [NM]: null });
+    expect(nc(r)).toEqual([['amarelo', 'SOP_PDF_NAO_LIDO'], ['amarelo', 'SOP_PDF_NAO_LIDO']]);
+    expect(rodar(par, {})).toEqual([]);
   });
 });

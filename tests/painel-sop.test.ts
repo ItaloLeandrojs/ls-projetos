@@ -9,6 +9,7 @@ import { guardadosVazios, guardarSop, lerGuardadosSop, type ArmazemSop, type Gua
 import { criarPainelSop, type DepsPainelSop } from '../src/tela/painel-sop.ts';
 import { abrirXlsx, lerCelulas } from '../src/nucleo/xlsx.ts';
 import { planilhaInventada } from './ajuda/planilha-inventada.ts';
+import { nomeDaFotoDoCroqui, nomeDoCroqui } from '../src/nucleo/sop-croqui.ts';
 
 // tudo inventado: rodovia reta no eixo X, de x=0 a x=3000, km 10 a 13; rede BT paralela a 8 m do eixo
 const OS = '0000000999';
@@ -461,6 +462,233 @@ describe('painel da SOP: T13', () => {
     os = '0000000998';
     painel.atualizar();
     expect(el().querySelector('tr[data-poste="P0"]')).toBeNull();
+  });
+});
+
+describe('desenhos e memorial da SOP', () => {
+  const g = (c: number, v: string | number) => `${String(c).padStart(3, ' ')}\r\n${v}\r\n`;
+  const bin = (t: string) => Uint8Array.from(t, (ch) => ch.charCodeAt(0));
+  const dxfMinimo = () =>
+    g(0, 'SECTION') + g(2, 'HEADER') + g(9, '$ACADVER') + g(1, 'AC1015') + g(9, '$HANDSEED') + g(5, '100') + g(0, 'ENDSEC')
+    + g(0, 'SECTION') + g(2, 'TABLES')
+    + g(0, 'TABLE') + g(2, 'LTYPE') + g(5, '2') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+    + g(0, 'LTYPE') + g(5, '26') + g(330, '2') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbLinetypeTableRecord') + g(2, 'Continuous') + g(70, 0) + g(0, 'ENDTAB')
+    + g(0, 'TABLE') + g(2, 'LAYER') + g(5, '1') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+    + g(0, 'LAYER') + g(5, '30') + g(330, '1') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbLayerTableRecord') + g(2, '0') + g(70, 0) + g(62, 7) + g(6, 'Continuous') + g(0, 'ENDTAB')
+    + g(0, 'TABLE') + g(2, 'BLOCK_RECORD') + g(5, '9') + g(330, '0') + g(100, 'AcDbSymbolTable') + g(70, 1)
+    + g(0, 'BLOCK_RECORD') + g(5, '17') + g(330, '9') + g(100, 'AcDbSymbolTableRecord') + g(100, 'AcDbBlockTableRecord') + g(2, '*Model_Space') + g(0, 'ENDTAB') + g(0, 'ENDSEC')
+    + g(0, 'SECTION') + g(2, 'ENTITIES') + g(0, 'LINE') + g(5, '50') + g(330, '17') + g(8, '0') + g(10, 1) + g(20, 2) + g(0, 'ENDSEC') + g(0, 'EOF');
+  // modelo de croqui mínimo: um TEXT com {{OS}}
+  const modeloCroqui = () => bin(
+    g(0, 'SECTION') + g(2, 'HEADER') + g(9, '$ACADVER') + g(1, 'AC1015') + g(9, '$EXTMIN') + g(10, 0) + g(20, 0) + g(30, 0)
+    + g(9, '$EXTMAX') + g(10, 420) + g(20, 297) + g(30, 0) + g(9, '$LIMMIN') + g(10, 0) + g(20, 0) + g(9, '$LIMMAX') + g(10, 12) + g(20, 9)
+    + g(9, '$HANDSEED') + g(5, 'FFF') + g(0, 'ENDSEC')
+    + g(0, 'SECTION') + g(2, 'ENTITIES')
+    + g(0, 'TEXT') + g(5, '100') + g(330, '1F') + g(100, 'AcDbEntity') + g(8, '0') + g(100, 'AcDbText') + g(10, 1) + g(20, 2) + g(30, 0) + g(40, 1.5) + g(1, '{{OS}}') + g(100, 'AcDbText')
+    + g(0, 'IMAGE') + g(5, 'A0') + g(330, '1F') + g(100, 'AcDbEntity') + g(8, 'FOTO') + g(100, 'AcDbRasterImage') + g(90, 0)
+    + g(10, 10) + g(20, 10) + g(30, 0) + g(11, 1) + g(21, 0) + g(31, 0) + g(12, 0) + g(22, 1) + g(32, 0) + g(13, 100) + g(23, 50) + g(340, 'A1') + g(70, 7)
+    + g(280, 0) + g(281, 50) + g(282, 50) + g(283, 0) + g(360, 'A2') + g(71, 1) + g(91, 2) + g(14, -0.5) + g(24, -0.5) + g(14, 99.5) + g(24, 49.5) + g(290, 0)
+    + g(0, 'ENDSEC') + g(0, 'SECTION') + g(2, 'OBJECTS')
+    + g(0, 'IMAGEDEF') + g(5, 'A1') + g(330, 'C') + g(100, 'AcDbRasterImageDef') + g(90, 0) + g(1, 'foto-antiga.jpg') + g(10, 100) + g(20, 50)
+    + g(11, 0.26) + g(21, 0.26) + g(280, 1) + g(281, 5)
+    + g(0, 'ENDSEC') + g(0, 'EOF'));
+  // JPEG e PNG mínimos que o lerImagem entende (só o cabeçalho com o tamanho)
+  const jpeg = (largura = 200, altura = 100): Uint8Array =>
+    new Uint8Array([0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, altura >> 8, altura & 255, largura >> 8, largura & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xff, 0xd9]);
+  const png = (largura = 40, altura = 20): Uint8Array => {
+    const b = new Uint8Array(33);
+    b.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+    new DataView(b.buffer).setUint32(16, largura); new DataView(b.buffer).setUint32(20, altura);
+    return b;
+  };
+  const botao = (foco: string) => el().querySelector<HTMLButtonElement>(`button[data-foco="${foco}"]`)!;
+  const entrada = (rotulo: string) => el().querySelector<HTMLInputElement>(`input[aria-label="${rotulo}"]`)!;
+  const GRUPO = () => el().querySelector<HTMLElement>('[data-desenhos]')!;
+  const comDxf = { dxfBytes: () => dxfMinimo() === '' ? null : bin(dxfMinimo()) };
+  const ROT_MODELO = 'Escolher o modelo do croqui (DXF)';
+  const ROT_JPG = 'Escolher o JPG do croqui';
+  const ROT_IMAGENS = 'Escolher as figuras e as fotos da região';
+
+  it('o grupo vem depois das medidas e antes dos guardados, na ordem CAD geral, croqui, memorial', () => {
+    montar({ deps: comDxf });
+    const t = GRUPO().textContent!;
+    expect(t.indexOf('CAD geral')).toBeGreaterThanOrEqual(0);
+    expect(t.indexOf('CAD geral')).toBeLessThan(t.indexOf('Croqui'));
+    expect(t.indexOf('Croqui')).toBeLessThan(t.indexOf('Memorial'));
+    const todo = el().textContent!;
+    expect(todo.indexOf('Desenhos e memorial')).toBeGreaterThan(todo.indexOf('Medida'));
+    expect(todo.indexOf('Desenhos e memorial')).toBeLessThan(todo.indexOf('Guardados neste navegador'));
+  });
+
+  it('sem modelo do croqui o botão do croqui fica desligado com "Falta o modelo do croqui"', () => {
+    montar({ deps: comDxf });
+    expect(botao('sop:croqui-baixar').disabled).toBe(true);
+    expect(GRUPO().textContent).toContain('Falta o modelo do croqui');
+  });
+
+  it('soltar um .dxf no campo do modelo guarda o croqui', async () => {
+    montar();
+    escolherArquivos(entrada(ROT_MODELO), [{ nome: 'modelo.dxf', bytes: modeloCroqui() }]);
+    await esperar();
+    expect(guardados.map(([k]) => k)).toEqual(['croqui']);
+    expect((guardados[0][1] as { nome: string }).nome).toBe('modelo.dxf');
+    expect(GRUPO().textContent).toContain('modelo.dxf');
+    expect(GRUPO().textContent).not.toContain('Falta o modelo do croqui');
+  });
+
+  it('sem DXF aberto o CAD geral fica desligado com o motivo', () => {
+    montar();
+    expect(botao('sop:cad-geral').disabled).toBe(true);
+    expect(GRUPO().textContent).toContain('Falta o DXF do projeto (passo 2)');
+  });
+
+  it('CAD geral baixa <OS>_CAD_GERAL_PARALELISMO.dxf com o desenho acrescentado ao DXF aberto', async () => {
+    montar({ deps: comDxf });
+    expect(botao('sop:cad-geral').disabled).toBe(false);
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(baixados).toHaveLength(1);
+    expect(baixados[0].nome).toBe(`${OS}_CAD_GERAL_PARALELISMO.dxf`);
+    const texto = new TextDecoder('latin1').decode(baixados[0].bytes);
+    expect(texto).toContain('FAIXA_DOMINIO');
+    expect(GRUPO().textContent).toContain('ZWCAD');
+  });
+
+  it('CAD geral com aviso vermelho (DXF antigo) não baixa e mostra o aviso', async () => {
+    const antigo = bin(dxfMinimo().replace('AC1015', 'AC1009'));
+    montar({ deps: { dxfBytes: () => antigo } });
+    botao('sop:cad-geral').click();
+    await esperar();
+    expect(baixados).toEqual([]);
+    expect(GRUPO().querySelector('.aviso.vermelho')).not.toBeNull();
+  });
+
+  it('croqui com modelo e JPG baixa <OS>_CROQUI.zip com o DXF e a foto lado a lado', async () => {
+    montar({ guardados: { ...guardadosVazios(), croqui: { nome: 'modelo.dxf', bytes: modeloCroqui() } } });
+    escolherArquivos(entrada(ROT_JPG), [{ nome: 'print qualquer.jpg', bytes: jpeg() }]);
+    await esperar();
+    expect(botao('sop:croqui-baixar').disabled).toBe(false);
+    botao('sop:croqui-baixar').click();
+    await esperar();
+    expect(baixados).toHaveLength(1);
+    expect(baixados[0].nome).toBe(`${OS}_CROQUI.zip`);
+    const zip = abrirZip(baixados[0].bytes);
+    expect(zip.map((a) => a.caminho).sort()).toEqual([nomeDaFotoDoCroqui(OS), nomeDoCroqui(OS)].sort());
+    expect(new TextDecoder('latin1').decode(zip.find((a) => a.caminho === nomeDoCroqui(OS))!.bytes)).toContain(OS);
+    expect(GRUPO().textContent).toContain('ZWCAD');
+  });
+
+  it('croqui sem foto baixa só o DXF no zip e avisa em amarelo', async () => {
+    montar({ guardados: { ...guardadosVazios(), croqui: { nome: 'modelo.dxf', bytes: modeloCroqui() } } });
+    expect(botao('sop:croqui-baixar').disabled).toBe(false);
+    botao('sop:croqui-baixar').click();
+    await esperar();
+    expect(abrirZip(baixados[0].bytes).map((a) => a.caminho)).toEqual([nomeDoCroqui(OS)]);
+    expect([...GRUPO().querySelectorAll('.aviso.amarelo')].some((x) => x.textContent!.includes('CROQUI_SEM_FOTO'))).toBe(true);
+  });
+
+  it('o KML da foto baixa <OS>_CROQUI_FOTO.kml', async () => {
+    montar();
+    botao('sop:croqui-kml').click();
+    await esperar();
+    expect(baixados[0].nome).toBe(`${OS}_CROQUI_FOTO.kml`);
+    expect(new TextDecoder().decode(baixados[0].bytes)).toContain('<LookAt>');
+    expect(GRUPO().textContent).toContain('Salvar imagem');
+  });
+
+  it('JPG novo no campo do croqui tira o anterior (o zip do processo usa um só)', async () => {
+    montar();
+    escolherArquivos(entrada(ROT_JPG), [{ nome: 'primeiro.jpg', bytes: jpeg() }]);
+    await esperar();
+    escolherArquivos(entrada(ROT_JPG), [{ nome: 'segundo.jpg', bytes: jpeg() }]);
+    await esperar();
+    const lista = el().querySelector('.soltos-sop')!.textContent!;
+    expect(lista).toContain('segundo.jpg');
+    expect(lista).not.toContain('primeiro.jpg');
+  });
+
+  it('memorial baixa <OS>_MEMORIAL_DESCRITIVO_PARALELISMO.docx', async () => {
+    montar();
+    botao('sop:memorial-baixar').click();
+    await esperar();
+    expect(baixados).toHaveLength(1);
+    expect(baixados[0].nome).toBe(`${OS}_MEMORIAL_DESCRITIVO_PARALELISMO.docx`);
+    const zip = abrirZip(baixados[0].bytes);
+    expect(zip.some((a) => a.caminho === 'word/document.xml')).toBe(true);
+    expect(GRUPO().textContent).toContain('[PREENCHER');
+  });
+
+  it('memorial sai assinado mesmo faltando os PDFs do processo (só vermelho da obra tira a assinatura)', async () => {
+    montar();
+    expect(GRUPO().textContent).not.toContain('o memorial sai sem a assinatura');
+    botao('sop:memorial-baixar').click();
+    await esperar();
+    const xml = new TextDecoder().decode(abrirZip(baixados[0].bytes).find((a) => a.caminho === 'word/document.xml')!.bytes);
+    expect(xml).not.toContain('Documento não assinado');
+    expect(xml).toContain('Guarde a imagem da assinatura');
+  });
+
+  it('o KMZ das figuras baixa <OS> FIGURAS SOP.kmz', async () => {
+    montar();
+    botao('sop:memorial-kmz').click();
+    await esperar();
+    expect(baixados[0].nome).toBe(`${OS} FIGURAS SOP.kmz`);
+    expect(abrirZip(baixados[0].bytes).map((a) => a.caminho)).toEqual(['doc.kml']);
+  });
+
+  it('imagens: número 1 a 3 no nome é a figura; as outras são fotos da região; ilegível fica amarelo com o nome', async () => {
+    montar();
+    escolherArquivos(entrada(ROT_IMAGENS), [
+      { nome: 'figura 2.png', bytes: png() }, { nome: 'telhado.jpg', bytes: jpeg() }, { nome: 'quebrada.jpg', bytes: new Uint8Array([1, 2, 3]) },
+    ]);
+    await esperar();
+    const t = GRUPO().textContent!;
+    expect(t).toMatch(/figura 2\.png\s*figura 2/);
+    expect(t).toMatch(/telhado\.jpg\s*foto da região/);
+    expect([...GRUPO().querySelectorAll('.amarelo-txt')].some((x) => x.textContent!.includes('quebrada.jpg'))).toBe(true);
+    const tirar = GRUPO().querySelector<HTMLButtonElement>('button[aria-label="tirar telhado.jpg"]')!;
+    tirar.click();
+    expect(GRUPO().textContent).not.toContain('telhado.jpg');
+  });
+
+  it('pavimentada: select sim, não e não sei; vem da malha (PAV da malha de teste = não sei); a escolha vale para o memorial', async () => {
+    montar();
+    const sel = el().querySelector<HTMLSelectElement>('select[aria-label="Rodovia pavimentada?"]')!;
+    expect([...sel.options].map((x) => x.textContent)).toEqual(['sim', 'não', 'não sei']);
+    expect(sel.value).toBe('nao-sei');
+    sel.value = 'sim';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(el().querySelector<HTMLSelectElement>('select[aria-label="Rodovia pavimentada?"]')!.value).toBe('sim');
+  });
+
+  it('pavimentada vem da malha quando o código é conhecido', () => {
+    const malha: Malha = {
+      tipo: 'SOP', nome: 'SOP.kml',
+      linhas: [{ nome: 'CE-999', pts: [[0, 0], [2000, 0]], trecho: { kmIni: 10, kmFim: 12, situacao: 'SIMPLES', pavimento: 'RP' } },
+        { nome: 'CE-999', pts: [[2000, 0], [3000, 0]], trecho: { kmIni: 12, kmFim: 13, situacao: 'SIMPLES', pavimento: 'RP' } }],
+    };
+    montar({ r: retrato({ malha }) });
+    expect(el().querySelector<HTMLSelectElement>('select[aria-label="Rodovia pavimentada?"]')!.value).toBe('nao');
+  });
+
+  it('sem OS ou sem ocupação os botões ficam desligados com o motivo', () => {
+    const semOs = { ...retrato(), projeto: { nome: 'obra.dxf', os: null, detalhe: '' } } as unknown as Retrato;
+    montar({ r: semOs, deps: comDxf });
+    for (const f of ['sop:cad-geral', 'sop:croqui-kml', 'sop:croqui-baixar', 'sop:memorial-kmz', 'sop:memorial-baixar']) expect(botao(f).disabled).toBe(true);
+    expect(GRUPO().textContent).toContain('Falta a OS do projeto');
+  });
+
+  it('340 px: o CSS do grupo limita a largura e quebra botões e nomes; nenhum elemento novo tem largura fixa acima de 340 px', () => {
+    const css = readFileSync('src/tela/estilo.css', 'utf8');
+    const regra = (seletor: string): string => new RegExp(`${seletor.replace(/[.[\]]/g, '\\$&')}[^{]*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    expect(regra('.sop .desenhos')).toMatch(/max-width:\s*100%/);
+    expect(regra('.sop .desenhos .botao')).toMatch(/white-space:\s*normal/);
+    expect(regra('.sop .desenhos code')).toMatch(/overflow-wrap:\s*anywhere/);
+    montar({ guardados: { ...guardadosVazios(), croqui: { nome: 'modelo-com-nome-muito-comprido-para-testar.dxf', bytes: modeloCroqui() } }, deps: comDxf });
+    for (const x of GRUPO().querySelectorAll<HTMLElement>('[style]')) {
+      const m = /(?:^|[;\s])(?:min-|max-)?width:\s*(\d+)px/.exec(x.getAttribute('style') ?? '');
+      if (m) expect(Number(m[1])).toBeLessThanOrEqual(340);
+    }
   });
 });
 

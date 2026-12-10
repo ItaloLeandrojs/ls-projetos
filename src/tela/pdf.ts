@@ -1,5 +1,5 @@
 // Leitura de PDF no navegador. O pdf.js é pesado: só entra por import() dinâmico, no pedaço separado da conferência.
-import { lerComPdfjs, lerItensComPdfjs, type LerItensPdf, type LerPdf } from '../nucleo/pdf-texto';
+import { lerComPdfjs, lerConteudoComPdfjs, lerItensComPdfjs, type LerConteudoPdf, type LerItensPdf, type LerPdf } from '../nucleo/pdf-texto';
 
 async function pdfjsDoNavegador() {
   const pdfjs = await import('pdfjs-dist');
@@ -12,3 +12,6 @@ export const lerPdfNoNavegador: LerPdf = async (bytes) => lerComPdfjs(await pdfj
 
 // Com posição (x, y) de cada pedaço de texto: a conferência da planta.
 export const lerItensNoNavegador: LerItensPdf = async (bytes) => lerItensComPdfjs(await pdfjsDoNavegador(), bytes);
+
+// Texto e presença de imagem: a conferência dos PDFs da SOP.
+export const lerConteudoNoNavegador: LerConteudoPdf = async (bytes) => lerConteudoComPdfjs(await pdfjsDoNavegador(), bytes);
