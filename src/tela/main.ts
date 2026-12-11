@@ -3,7 +3,11 @@ import { carregarBase, type Buscar } from '../nucleo/base.ts';
 import type { Pt } from '../nucleo/tipos.ts';
 import type { BaseAreas } from '../nucleo/areas.ts';
 import { apagar, guardar, gravar, ler } from './armazem.ts';
-import { criarFaixaContinuar } from './faixa-continuar.ts';
+import { criarBases, situacaoBases } from './bases.ts';
+import { criarCasca, type Casca } from './casca.ts';
+import { criarGuia } from './guia.ts';
+import { criarEntrada } from './entrada.ts';
+import { faseDoPasso, type Fase } from './fases.ts';
 import { ligarGuardarSozinho } from './guardar-sozinho.ts';
 import { criarEstado } from './estado.ts';
 import { criarEstadoKit, type LerModelo } from './estado-kit.ts';
@@ -62,7 +66,7 @@ const estado = criarEstado({ lerAreas: lerNoTrabalhador, lerMalha: lerMalhaNoTra
 const kit = criarEstadoKit(estado, { armazem, lerPdf: lerPdfNoNavegador, lerItensPdf: lerItensNoNavegador, lerModelo });
 // guarda o formulário da OS aberta no navegador (gravar rejeita, para a falha aparecer na faixa)
 const guardarSozinho = ligarGuardarSozinho(estado, kit, { guardar: gravar, ler, apagar });
-criarFaixaContinuar(document.getElementById('continuar')!, guardarSozinho);
+const bases = criarBases(document.getElementById('bases') as HTMLDialogElement, estado);
 const barra = criarStatus(document.getElementById('status')!, estado);
 const mapa = criarMapa(document.getElementById('palco')!, {
   marcarVao: (id) => estado.marcarVao(id),
@@ -71,9 +75,11 @@ const mapa = criarMapa(document.getElementById('palco')!, {
   fecharLimpeza: () => estado.fecharLimpeza(),
 }, (p: Pt | null) => barra.cursor(p));
 let plantaAberta = false; // passo 6b aberto: o mapa mostra o quadro de cada folha
-criarPainelKit(document.getElementById('passos')!, kit, estado, {
+let faseAtual: Fase = 'obra'; // o painel mostra só os passos da fase atual (a casca troca)
+const painelKit = criarPainelKit(document.getElementById('passos')!, kit, estado, {
   topo: document.getElementById('caso-salvo'),
   aoPlantaAberta: (aberta) => { plantaAberta = aberta; mapa.atualizar(entradaDoMapa()); },
+  mostrar: (id) => faseDoPasso(id) === faseAtual,
 });
 document.getElementById('ajustar')!.addEventListener('click', () => mapa.ajustar());
 
@@ -129,4 +135,39 @@ void (async () => {
   await kit.iniciar();
   await guardarSozinho.iniciar();
   await montarSop();
+  montarCasca();
 })();
+
+// localStorage pode estar bloqueado (navegação restrita): sem ele a casca só não lembra a fase e os processos
+function armazenamentoLocal(): Pick<Storage, 'getItem' | 'setItem'> {
+  try { return window.localStorage; } catch { return { getItem: () => null, setItem: () => {} }; }
+}
+
+// a casca (barra, fases, avisos, entrada e teclas) lê os estados e decide entrada ou fase só depois de a OS guardada voltar
+function montarCasca(): void {
+  let casca: Casca;
+  const local = armazenamentoLocal();
+  const guia = criarGuia(document.getElementById('guia')!, local);
+  const entrada = criarEntrada(document.getElementById('entrada')!, {
+    guardar: guardarSozinho,
+    situacaoBases: () => situacaoBases(estado.ler()),
+    aoObraNova: (processos) => { casca.definirProcessos(processos); casca.irPara('obra'); },
+    aoContinuar: () => casca.continuar(),
+    aoConferir: () => { casca.irPara('kit'); painelKit.abrir('8'); },
+    abrirBases: () => bases.abrir(),
+  });
+  casca = criarCasca({
+    estado, kit, guardar: guardarSozinho,
+    painel: {
+      situacao: () => painelKit.situacao(),
+      abrir: (id) => painelKit.abrir(id),
+      mostrarFase: (f) => { faseAtual = f; painelKit.desenhar(); guia.mostrar(f); },
+    },
+    avisosSop: () => [], // Parte 1: os avisos da SOP ficam dentro do bloco da SOP, em Documentos
+    local,
+    aoAjuda: () => guia.alternar(),
+    abrirBases: () => bases.abrir(),
+    aoMostrarEntrada: () => entrada.desenhar(),
+  });
+  estado.aoMudar(() => { if (!document.getElementById('entrada')!.hidden) entrada.desenhar(); });
+}

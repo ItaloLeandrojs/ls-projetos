@@ -21,6 +21,7 @@ import { TEXTOS_CASO_SALVO, TEXTOS_MEMORIAL, TEXTOS_PAINEL_KIT as TP } from '../
 import { criarPassoPlanta } from './painel-planta.ts';
 import { ERRO_APP_PENDENTE, ERRO_ARVORE_SEM_PONTO, ERRO_AVISO_VERMELHO, type Estado, type Retrato } from './estado.ts';
 import type { EstadoKit, RetratoKit } from './estado-kit.ts';
+import type { SituacaoPasso } from './fases.ts';
 import {
   botaoTrocar, criarPainel, h, itemConferencia, lerBytes, salvarNoNavegador, zona, zonaVarios,
   type ContextoPasso, type ExtensaoPainel, type Filho, type Painel,
@@ -34,6 +35,8 @@ export interface OpcoesPainelKit {
   topo?: HTMLElement | null;
   /** Avisa quando o passo 6b (Planta) abre ou fecha: o mapa desenha as folhas só com ele aberto. */
   aoPlantaAberta?(aberta: boolean): void;
+  /** Filtro só da montagem (a casca monta um painel por fase). Sem ele, todos os passos. */
+  mostrar?: (id: string) => boolean;
 }
 
 const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -122,7 +125,7 @@ interface Pilula { classe: 'ok' | 'am' | 'verm'; texto: string }
 const OK: Pilula = { classe: 'ok', texto: 'completo' };
 const falta = (faltas: string[]): Pilula => (faltas.length === 0 ? OK : { classe: 'am', texto: faltas.length === 1 ? `falta ${faltas[0]}` : `faltam ${faltas.length} campos` });
 
-export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, opcoes: OpcoesPainelKit = {}): { desenhar(): void } {
+export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, opcoes: OpcoesPainelKit = {}): { desenhar(): void; situacao(): SituacaoPasso[]; abrir(id: string): void } {
   const salvar = opcoes.salvar ?? salvarNoNavegador;
   const topo = opcoes.topo ?? null;
 
@@ -1035,8 +1038,8 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
 
   kit.aoMudar(sincronizar); // antes do painel e do topo: eles desenham já com o que sobrou
   sincronizar();
-  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
+  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
   kit.aoMudar(desenharTopo);
   desenharTopo();
-  return { desenhar: () => { redesenhar(); desenharTopo(); } };
+  return { desenhar: () => { redesenhar(); desenharTopo(); }, situacao: () => painel!.situacao(), abrir: (id) => painel!.abrir(id) };
 }

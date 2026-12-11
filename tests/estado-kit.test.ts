@@ -126,7 +126,7 @@ describe('estado da Parte 2: armazém', () => {
     expect(kit.ler().dados.interessado.nome).toBe('Fulano de Tal');
 
     const chaves = [...armazem.dados.keys()];
-    for (const k of chaves) expect(['empresa', 'rt', 'planilha', 'base', 'malha-DNIT', 'malha-SOP', 'malha-FERROVIA']).toContain(k);
+    for (const k of chaves) expect(['empresa', 'rt', 'planilha', 'base', 'malha-DNIT', 'malha-SOP', 'malha-FERROVIA', 'datas-bases']).toContain(k);
     expect(chaves).toEqual(expect.arrayContaining(['empresa', 'rt', 'planilha']));
     const tudo = JSON.stringify([...armazem.dados.entries()].map(([k, v]) => [k, k === 'planilha' ? (v as { nome: string }).nome : v]));
     expect(tudo).not.toContain('Fulano de Tal');

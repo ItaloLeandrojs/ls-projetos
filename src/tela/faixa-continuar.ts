@@ -10,10 +10,10 @@ const hora = (t: number): string => {
 };
 
 // troca cada {chave} pelo valor, sem os padrões especiais do replace ($&, $1...) que um motivo pode trazer
-const preencher = (modelo: string, valores: Record<string, string>): string =>
+export const preencher = (modelo: string, valores: Record<string, string>): string =>
   modelo.replace(/\{(\w+)\}/g, (todo, k: string) => valores[k] ?? todo);
 // o modelo do naoRepos já põe o ponto depois do motivo
-const semPontoFinal = (t: string): string => t.trim().replace(/\.+$/, '');
+export const semPontoFinal = (t: string): string => t.trim().replace(/\.+$/, '');
 
 export function criarFaixaContinuar(el: HTMLElement, g: GuardarSozinho): void {
   let erro: string | null = null; // trocar rejeitou: a mensagem fica até a próxima mudança

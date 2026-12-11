@@ -5,13 +5,14 @@ import { linhaArvores, type Arvore } from '../nucleo/arvores.ts';
 import type { Caso, Intervencao } from '../nucleo/caso.ts';
 import { ehAgua } from '../nucleo/areas.ts';
 import type { ItemConferencia } from '../nucleo/conferir.ts';
-import type { TipoMalha } from '../nucleo/faixa.ts';
 import { coordTexto, haTexto, metrosTexto } from '../nucleo/formato.ts';
 import { metrosDoVao } from '../nucleo/rede.ts';
 import { resumoTexto } from '../nucleo/resumo.ts';
 import { LARGURA_APP, M2_POSTE_SEM_REDE } from '../regras/faixas.ts';
 import { PORQUE_AVISO } from '../regras/textos.ts';
 import { contaNaRede, ERRO_APP_PENDENTE, ERRO_ARVORE_SEM_PONTO, ERRO_AVISO_VERMELHO, osValida, type AppDoCaso, type Estado, type Retrato } from './estado.ts';
+import { corpoBases } from './bases.ts';
+import type { SituacaoPasso } from './fases.ts';
 import { SITUACAO_TEXTO, TIPO_TEXTO } from './mapa.ts';
 
 export type Filho = Node | string | null | false | undefined;
@@ -40,7 +41,7 @@ const PASSOS = [
   { n: 6, titulo: 'Baixar' },
   { n: 7, titulo: 'Conferir um zip' },
 ] as const;
-const AVISOS_DA_REDE = new Set(['POSTE_A_CONFIRMAR', 'SEM_REDE_NOVA', 'VAO_SEM_TIPO', 'VAO_ETIQUETA', 'CAMADA_FORA_DO_PADRAO']); // aparecem no passo 3 e de novo no 5
+export const AVISOS_DA_REDE = new Set(['POSTE_A_CONFIRMAR', 'SEM_REDE_NOVA', 'VAO_SEM_TIPO', 'VAO_ETIQUETA', 'CAMADA_FORA_DO_PADRAO']); // aparecem no passo 3 e de novo no 5
 // avisos das árvores que vão ao memorial: aparecem também no passo 5 e no resumo
 const AVISOS_ARVORE_NO_CASO = new Set(['ARVORE_CARNAUBA', 'ARVORE_SEM_ESPECIE']);
 const ERRO_M2_TELA = 'Os m² do poste precisam ser um número, zero ou maior.';
@@ -214,7 +215,13 @@ export function itemConferencia(i: ItemConferencia): HTMLElement {
       i.nivel === 'verde' ? null : h('p', { class: 'como' }, `Como corrigir: ${i.comoCorrigir}`)));
 }
 
-export interface Painel { desenhar(): void }
+export interface Painel {
+  desenhar(): void;
+  /** Todos os passos da lista (mesmo os que o filtro `mostrar` não monta), com a trava, o feito e a legenda. */
+  situacao(): SituacaoPasso[];
+  /** Abre o passo à mão (como o clique no resumo) e redesenha; passo travado não abre. */
+  abrir(id: string): void;
+}
 
 /** O que o painel de um passo de fora (Parte 2) pode pedir ao painel de passos. */
 export interface ContextoPasso {
@@ -248,6 +255,8 @@ export interface OpcoesPainel {
   extensao?: ExtensaoPainel;
   /** Quem avisa que é hora de redesenhar; por padrão, o estado da Parte 1. */
   ouvir?: (f: () => void) => void;
+  /** Filtro só da montagem: passos para os quais devolve false não são desenhados. Sem ela, todos. */
+  mostrar?: (id: string) => boolean;
 }
 
 export function salvarNoNavegador(nome: string, conteudo: Uint8Array | string, tipo: string): void {
@@ -348,45 +357,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     return null;
   }
 
-  // malhas de rodovia e ferrovia: opcionais, mas sem elas o site só avisa que não conferiu a faixa de domínio
-  function malhasDoPasso1(r: Retrato): Filho[] {
-    const rotulos: [TipoMalha, string][] = [['DNIT', 'DNIT (rodovias federais)'], ['SOP', 'SOP (rodovias estaduais)'], ['FERROVIA', 'Ferrovia']];
-    return [
-      h('p', { class: 'ajuda' }, h('strong', {}, 'Malhas de faixa de domínio (opcional)')),
-      r.erroMalha ? h('p', { class: 'erro', role: 'alert' }, r.erroMalha) : null,
-      ...rotulos.map(([tipo, rotulo]) => {
-        const lerMalhaArquivo = (f: File) => void lerBytes(f).then((b) => estado.carregarMalha(b, f.name, tipo));
-        const m = r.malhas.find((x) => x.tipo === tipo);
-        return m
-          ? h('div', { class: 'arquivo' },
-            h('div', {}, h('div', { class: 'nome' }, m.nome), h('div', { class: 'det' }, `${rotulo} · ${milhar(m.linhas.length)} linhas · lido e guardado neste computador`)),
-            botaoTrocar('.kml,.kmz', lerMalhaArquivo, `Escolher outra malha ${rotulo}`))
-          : zona(`Arraste aqui a malha ${rotulo}, ou clique para escolher.`, '.kml,.kmz', lerMalhaArquivo, `Escolher a malha ${rotulo}`);
-      }),
-      h('p', { class: 'ajuda' }, 'Com elas o site avisa quando a rede nova entra na faixa de domínio de uma rodovia ou ferrovia. Só na primeira vez; ficam guardadas aqui.'),
-    ];
-  }
-
-  function passo1(r: Retrato): Filho[] {
-    const base = r.base;
-    const lerKmz = (f: File) => void lerBytes(f).then((b) => estado.carregarKmz(b, f.name));
-    const avisoRevisao = base?.revisao === '?'
-      ? h('p', { class: 'amarelo-txt' }, 'Revisão não identificada no nome do arquivo; confira se é a mais nova.')
-      : null;
-    return [
-      r.erroPasso === 1 && r.erro ? h('p', { class: 'erro', role: 'alert' }, r.erro) : null,
-      r.ocupado && r.trabalho ? h('p', { class: 'ajuda', role: 'status' }, r.trabalho) : null,
-      base
-        ? h('div', { class: 'arquivo' },
-          h('div', {}, h('div', { class: 'nome' }, r.kmzNome ?? 'KMZ'),
-            h('div', { class: 'det' }, base.revisao === '?' ? 'lido e guardado neste computador' : `Rev. ${base.revisao} · ${base.data} · lido e guardado neste computador`)),
-          botaoTrocar('.kmz,.kml', lerKmz, 'Escolher outro KMZ de Áreas Protegidas'))
-        : zona('Arraste aqui o KMZ de Áreas Protegidas, ou clique para escolher.', '.kmz,.kml', lerKmz, 'Escolher o KMZ de Áreas Protegidas'),
-      avisoRevisao,
-      ...malhasDoPasso1(r),
-      h('p', { class: 'ajuda' }, 'É o mapa de todas as áreas protegidas do Ceará. ', h('strong', {}, 'Só precisa na primeira vez.'), ' Nada sai do seu computador.'),
-    ];
-  }
+  const passo1 = (r: Retrato): Filho[] => corpoBases(estado, r);
 
   function passo2(r: Retrato): Filho[] {
     const campo = h('input', {
@@ -766,7 +737,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const rolagemPainel = raiz.scrollTop;
 
     const abertos: string[] = [];
-    const lista = LISTA.map(({ id, titulo }) => {
+    const lista = LISTA.filter(({ id }) => opcoes.mostrar?.(id) ?? true).map(({ id, titulo }) => {
       const daExt = daExtensao(id);
       const corpo = daExt ? ext!.corpo(id, r, { seguir: () => { avanco = seguinte(id); desenhar(); }, desenhar }) : corpoDoPasso(Number(id), r);
       const bloqueado = travado(id, r);
@@ -818,9 +789,26 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     }
   }
 
+  function situacao(): SituacaoPasso[] {
+    const r = estado.ler();
+    const atual = passoAtual(r);
+    return LISTA.map(({ id }) => ({
+      id,
+      travado: travado(id, r),
+      feito: jaFeito(id, r, atual),
+      legenda: daExtensao(id) ? ext!.legenda(id, r) : legendaDoPasso(Number(id), r),
+    }));
+  }
+
+  function abrir(id: string) {
+    if (pos(id) < 0 || travado(id, estado.ler())) return;
+    abertura.set(id, true);
+    desenhar();
+  }
+
   (opcoes.ouvir ?? ((f: () => void) => { estado.aoMudar(f); }))(desenhar);
   desenhar();
-  return { desenhar };
+  return { desenhar, situacao, abrir };
 }
 
 export interface BarraStatus { cursor(p: Pt | null): void; /** Aviso curto na barra (ou null para tirar). */ aviso(texto: string | null): void }

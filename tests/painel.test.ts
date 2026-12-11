@@ -168,3 +168,34 @@ describe('painel: contas', () => {
     expect(nomeDoVao(v, [poste('p1', [1, 1], '12')])).toBe('v7');
   });
 });
+
+describe('painel: filtro mostrar e situacao/abrir', () => {
+  it('sem mostrar, os 7 passos existem; com mostrar, só os escolhidos', () => {
+    estado = criarEstado();
+    criarPainel(raiz, estado);
+    expect(raiz.querySelectorAll('details.passo')).toHaveLength(7);
+    criarPainel(raiz, estado, { mostrar: (id) => id === '1' || id === '7' });
+    expect([...raiz.querySelectorAll('details.passo')].map((d) => d.getAttribute('data-passo'))).toEqual(['1', '7']);
+  });
+
+  it('situacao() devolve os 7 passos com travado, feito e legenda', async () => {
+    estado = criarEstado({ lerAreas: async () => base('37') });
+    const p = criarPainel(raiz, estado, { mostrar: (id) => id === '1' });
+    await estado.carregarKmz(new Uint8Array([1]), 'Areas.kmz');
+    const s = p.situacao();
+    expect(s.map((x) => x.id)).toEqual(['1', '2', '3', '4', '5', '6', '7']);
+    expect(s[0]).toEqual({ id: '1', travado: false, feito: true, legenda: 'Rev. 37 · 12/11/2024 · 0 áreas' });
+    expect(s[2].travado).toBe(true);
+  });
+
+  it('abrir() abre o passo à mão e respeita a trava', async () => {
+    estado = criarEstado({ lerAreas: async () => base('37') });
+    const p = criarPainel(raiz, estado);
+    await estado.carregarKmz(new Uint8Array([1]), 'Areas.kmz');
+    expect(passo(1).hasAttribute('open')).toBe(false);
+    p.abrir('1');
+    expect(passo(1).hasAttribute('open')).toBe(true);
+    p.abrir('3');
+    expect(passo(3).hasAttribute('open')).toBe(false);
+  });
+});

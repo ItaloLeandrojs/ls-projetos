@@ -1010,7 +1010,8 @@ describe('desenhos e memorial da SOP', () => {
     expect(el().textContent).not.toContain('não bate com o caso');
   });
 
-  it('340 px: o CSS do grupo limita a largura e quebra botões e nomes; nenhum elemento novo tem largura fixa acima de 340 px', () => {
+  // o painel passou de 340 para 440 px de propósito na Parte 1 do redesign
+  it('440 px: o CSS do grupo limita a largura e quebra botões e nomes; nenhum elemento novo tem largura fixa acima de 440 px', () => {
     const css = readFileSync('src/tela/estilo.css', 'utf8');
     const regra = (seletor: string): string => new RegExp(`${seletor.replace(/[.[\]]/g, '\\$&')}[^{]*\\{([^}]*)\\}`).exec(css)?.[1] ?? '';
     expect(regra('.sop .desenhos')).toMatch(/max-width:\s*100%/);
@@ -1020,7 +1021,7 @@ describe('desenhos e memorial da SOP', () => {
     expect(BLOCO()).not.toBeNull();
     for (const x of GRUPO().querySelectorAll<HTMLElement>('[style]')) {
       const m = /(?:^|[;\s])(?:min-|max-)?width:\s*(\d+)px/.exec(x.getAttribute('style') ?? '');
-      if (m) expect(Number(m[1])).toBeLessThanOrEqual(340);
+      if (m) expect(Number(m[1])).toBeLessThanOrEqual(440);
     }
   });
 });

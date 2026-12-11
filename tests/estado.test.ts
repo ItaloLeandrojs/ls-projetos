@@ -480,3 +480,55 @@ describe('estado: malhas de faixa de domínio', () => {
     expect(e.projetoAberto()).toBeNull();
   });
 });
+
+describe('estado: data de carga das bases', () => {
+  const memoria = (): Armazem & { dados: Map<string, unknown> } => {
+    const dados = new Map<string, unknown>();
+    return { dados, guardar: async (k, v) => { dados.set(k, v); }, ler: async (k) => dados.get(k) };
+  };
+  const malhaDe = (tipo: 'DNIT' | 'SOP' | 'FERROVIA'): import('../src/nucleo/faixa.ts').Malha => ({ tipo, nome: `${tipo}.kml`, linhas: [{ nome: 'CE-999', pts: [[499900, 9500070], [500300, 9500070]] }] });
+
+  it('iniciar sem a chave datas-bases dá tudo null', async () => {
+    const e = criarEstado({ lerAreas: lerBase, armazem: memoria() });
+    await e.iniciar();
+    expect(e.ler().datasBases).toEqual({ kmz: null, DNIT: null, SOP: null, FERROVIA: null });
+  });
+
+  it('carregar o KMZ grava a data com o relógio injetado e o retrato mostra', async () => {
+    const m = memoria();
+    const e = criarEstado({ lerAreas: lerBase, armazem: m, agora: () => 1765400000000 });
+    await e.carregarKmz(bytesDe('x'), 'a.kmz');
+    expect(e.ler().datasBases.kmz).toBe(1765400000000);
+    expect((m.dados.get('datas-bases') as { kmz: number }).kmz).toBe(1765400000000);
+  });
+
+  it('carregar a malha grava só a data daquele tipo e a data volta na próxima visita', async () => {
+    const m = memoria();
+    const e = criarEstado({ lerAreas: lerBase, lerMalha: async (_b, _n, t) => malhaDe(t), armazem: m, agora: () => 1765400000000 });
+    await e.carregarKmz(bytesDe('x'), 'a.kmz');
+    const e2 = criarEstado({ lerAreas: lerBase, lerMalha: async (_b, _n, t) => malhaDe(t), armazem: m, agora: () => 1765500000000 });
+    await e2.iniciar();
+    await e2.carregarMalha(bytesDe('x'), 'SOP.kml', 'SOP');
+    expect(e2.ler().datasBases).toEqual({ kmz: 1765400000000, DNIT: null, SOP: 1765500000000, FERROVIA: null });
+  });
+
+  it('carregar com erro não mexe na data', async () => {
+    const m = memoria();
+    const e = criarEstado({ lerAreas: lerBase, armazem: m, agora: () => 1765400000000 });
+    await e.carregarKmz(bytesDe('x'), 'a.kmz');
+    const ruim = criarEstado({ lerAreas: async () => { throw new Error('arquivo ruim'); }, armazem: m, agora: () => 1766000000000 });
+    await ruim.iniciar();
+    await ruim.carregarKmz(bytesDe('x'), 'b.kmz');
+    expect(ruim.ler().datasBases.kmz).toBe(1765400000000);
+    expect((m.dados.get('datas-bases') as { kmz: number }).kmz).toBe(1765400000000);
+  });
+
+  it('falha ao gravar não derruba nada', async () => {
+    const ruim: Armazem = { guardar: async () => { throw new Error('cheio'); }, ler: async () => undefined };
+    const e = criarEstado({ lerAreas: lerBase, armazem: ruim, agora: () => 1765400000000 });
+    await e.carregarKmz(bytesDe('x'), 'a.kmz');
+    expect(e.ler().base).toBe(BASE);
+    expect(e.ler().erro).toBeNull();
+    expect(e.ler().datasBases.kmz).toBeNull();
+  });
+});

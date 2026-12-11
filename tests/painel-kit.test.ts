@@ -54,12 +54,13 @@ function armazemEmMemoria(): Armazem {
   return { guardar: async (k, v) => { dados.set(k, v); }, ler: async (k) => dados.get(k) };
 }
 
-async function montar(arquivo: Uint8Array | null = obra(), armazem?: Armazem) {
+let painelKit: ReturnType<typeof criarPainelKit>;
+async function montar(arquivo: Uint8Array | null = obra(), armazem?: Armazem, mostrar?: (id: string) => boolean) {
   base = criarEstado({ lerAreas: async () => BASE, armazem });
   await base.carregarKmz(bytesDe('x'), 'Areas_Rev1.kmz');
   if (arquivo) await base.carregarProjeto(arquivo, 'obra.dxf', OS);
   kit = criarEstadoKit(base, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode, armazem });
-  criarPainelKit(raiz, kit, base, { salvar: (nome, conteudo) => { salvos.push({ nome, conteudo }); }, topo });
+  painelKit = criarPainelKit(raiz, kit, base, { salvar: (nome, conteudo) => { salvos.push({ nome, conteudo }); }, topo, mostrar });
 }
 
 const passo = (id: string) => raiz.querySelector<HTMLDetailsElement>(`details.passo[data-passo="${id}"]`)!;
@@ -317,9 +318,9 @@ describe('cores da rede na tela (iguais às figuras)', () => {
   };
 
   it('MT vermelha, BT verde e conjugada azul', () => {
-    expect(css).toMatch(/--mt: #ff5d5d;/);
+    expect(css).toMatch(/--mt: #d23b2f;/);
     expect(css).toMatch(/--bt: #3f8f2a;/);
-    expect(css).toMatch(/--conj: #4cc9f0;/);
+    expect(css).toMatch(/--conj: #2a7fbf;/);
   });
 
   it('cada legenda sai com a cor da rede: MT, BT e conjugada no passo 3 e no mapa (cor calculada pela cascata)', async () => {
@@ -338,7 +339,7 @@ describe('cores da rede na tela (iguais às figuras)', () => {
       expect(i, classe).not.toBeNull();
       return getComputedStyle(i!).borderTopColor.toLowerCase();
     };
-    const esperado = { 'c-mt': '#ff5d5d', 'c-bt': '#3f8f2a', 'c-conj': '#4cc9f0' };
+    const esperado = { 'c-mt': '#d23b2f', 'c-bt': '#3f8f2a', 'c-conj': '#2a7fbf' };
     for (const [onde, el] of [['passo 3', passo('3').querySelector('.legenda')!], ['mapa', mapa.querySelector('.camadas')!]] as const) {
       for (const [classe, hex] of Object.entries(esperado)) expect(cor(el, classe), `${onde} ${classe}`).toBe(hex);
     }
@@ -546,5 +547,51 @@ describe('painel da Parte 2: 5b Orçamento do GOM', { timeout: 30000 }, () => {
     await soltarGom();
     expect(abrir('6').textContent).toContain('A tabela de materiais já vem do orçamento do GOM.');
     expect(abrir('6').textContent).not.toContain('sai em amarelo');
+  });
+});
+
+describe('painel da Parte 2: filtro por fase (mostrar)', () => {
+  const ids = () => [...raiz.querySelectorAll('details.passo')].map((d) => d.getAttribute('data-passo'));
+
+  it('com mostrar, só os passos escolhidos existem no DOM', async () => {
+    await montar(obra(), undefined, (id) => ['2', '3', '4'].includes(id));
+    expect(ids()).toEqual(['2', '3', '4']);
+  });
+
+  it('o foco num vão do passo 3 sobrevive ao redesenho com o filtro', async () => {
+    await montar(obra(), undefined, (id) => ['2', '3', '4'].includes(id));
+    const v = raiz.querySelector<HTMLButtonElement>('button[data-vao]')!;
+    v.focus();
+    v.click();
+    const depois = raiz.querySelector<HTMLButtonElement>('button[data-vao]')!;
+    expect(document.activeElement).toBe(depois);
+    expect(ids()).toEqual(['2', '3', '4']);
+  });
+
+  it('situacao() devolve os 12 passos, com o 6 travado sem caso', async () => {
+    await montar(null);
+    const s = painelKit.situacao();
+    expect(s.map((p) => p.id)).toEqual(['1', '2', '3', '4', '5', '5a', '5b', '6', '6a', '6b', '7', '8']);
+    expect(s.find((p) => p.id === '6')!.travado).toBe(true);
+    expect(s.find((p) => p.id === '8')!.travado).toBe(false);
+    expect(s.find((p) => p.id === '1')!.feito).toBe(true);
+    expect(s.find((p) => p.id === '3')!.legenda).toBe('depois do projeto');
+  });
+
+  it('situacao() vê todos os passos mesmo com o filtro', async () => {
+    await montar(obra(), undefined, (id) => id === '3');
+    expect(painelKit.situacao()).toHaveLength(12);
+  });
+
+  it('abrir("5b") com caso abre o 5b; travado não abre', async () => {
+    await montar();
+    painelKit.abrir('5b');
+    expect(passo('5b').hasAttribute('open')).toBe(true);
+  });
+
+  it('abrir de passo travado não faz nada', async () => {
+    await montar(null);
+    painelKit.abrir('6');
+    expect(passo('6').hasAttribute('open')).toBe(false);
   });
 });

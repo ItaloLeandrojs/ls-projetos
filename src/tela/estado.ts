@@ -28,6 +28,8 @@ export type ModoMapa = { t: 'arvore'; id: string } | { t: 'limpeza'; pts: Pt[] }
 /** De onde veio o ponto da árvore e o que o site avisou sobre a foto. */
 export interface InfoFoto { aviso: string | null; origem: 'gps' | 'mapa' | null }
 
+export interface DatasBases { kmz: number | null; DNIT: number | null; SOP: number | null; FERROVIA: number | null }
+
 export interface Retrato {
   base: BaseAreas | null;
   rede: Rede | null;
@@ -55,6 +57,7 @@ export interface Retrato {
   malhas: Malha[]; // malhas de faixa de domínio carregadas (DNIT, SOP, ferrovia)
   avisosFaixa: Aviso[]; // faixa de domínio e malhas que faltam (passo 5); vazio sem caso
   erroMalha: string | null;
+  datasBases: DatasBases; // quando cada base foi carregada neste computador (ms; null se não se sabe)
 }
 
 export interface Armazem {
@@ -66,6 +69,8 @@ export interface Dependencias {
   lerAreas?: (bytes: Uint8Array, nome: string) => Promise<BaseAreas>;
   lerMalha?: (bytes: Uint8Array, nome: string, tipo: TipoMalha) => Promise<Malha>;
   armazem?: Armazem;
+  /** O relógio da data de carga das bases; nos testes é injetado (padrão: `Date.now`). */
+  agora?: () => number;
 }
 
 export interface Estado {
@@ -137,6 +142,7 @@ const FALHA_NO_CALCULO: Aviso = {
   comoCorrigir: 'Confira a rede no mapa e tente de novo. Se o erro continuar, avise o responsável pelo site e mande o projeto e o KMZ: sem a conta o kit não sai.',
 };
 const CHAVE_BASE = 'base';
+const CHAVE_DATAS = 'datas-bases';
 const chaveMalha = (tipo: TipoMalha): string => `malha-${tipo}`;
 const TIPOS_MALHA: TipoMalha[] = ['DNIT', 'SOP', 'FERROVIA'];
 
@@ -162,6 +168,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
   const lerAreas = deps.lerAreas ?? (async (b: Uint8Array, n: string) => lerAreasProtegidas(b, n));
   const lerDaMalha = deps.lerMalha ?? (async (b: Uint8Array, n: string, t: TipoMalha) => lerMalha(b, n, t));
   const armazem = deps.armazem;
+  const agora = deps.agora ?? Date.now;
   const ouvintes = new Set<() => void>();
 
   let base: BaseAreas | null = null;
@@ -192,6 +199,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
   let malhas: Malha[] = [];
   let faixa: Aviso[] = [];
   let erroMalha: string | null = null;
+  let datasBases: DatasBases = { kmz: null, DNIT: null, SOP: null, FERROVIA: null };
   let contaArvores = 0;
   // respostas dadas, por id da água: sobrevivem a marcar um vão (que propõe as APPs de novo)
   let respostas = new Map<number, { resposta: RespostaApp; largura: number }>();
@@ -228,9 +236,15 @@ export function criarEstado(deps: Dependencias = {}): Estado {
     base, rede, bloqueio, caso, ocupado, erro, erroPasso, trabalho, kmzNome, projeto, liberado,
     camadas: camadas(),
     apps, appsPendentes: apps.filter((a) => a.resposta === 'pendente').length, m2Postes,
-    arvores, infoFotos, limpeza, modoMapa, erroArvores, malhas, avisosFaixa: faixa, erroMalha,
+    arvores, infoFotos, limpeza, modoMapa, erroArvores, malhas, avisosFaixa: faixa, erroMalha, datasBases,
     avisosArvores: avisosArvores(arvores), avisosEmArea: emArea(), arvoresSemPonto: arvores.filter((a) => a.ponto === null).length,
   });
+  // a data de uma base só muda depois que ela foi lida e guardada; falha ao gravar a data não muda nada
+  const marcarData = async (qual: keyof DatasBases) => {
+    if (!armazem) return;
+    const novas = { ...datasBases, [qual]: agora() };
+    try { await armazem.guardar(CHAVE_DATAS, novas); datasBases = novas; } catch { /* segue sem a data */ }
+  };
   // outro KMZ ou outro projeto: as árvores eram de outra obra
   const limparArvores = () => { arvores = []; infoFotos = {}; limpeza = []; modoMapa = null; erroArvores = null; };
   const avisar = () => {
@@ -345,6 +359,16 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         }
       }
       if (malhas.length) { calcularFaixa(); avisar(); }
+      try {
+        const d = (await armazem.ler(CHAVE_DATAS)) as Partial<Record<keyof DatasBases, unknown>> | undefined;
+        if (d && typeof d === 'object') {
+          const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+          datasBases = { kmz: num(d.kmz), DNIT: num(d.DNIT), SOP: num(d.SOP), FERROVIA: num(d.FERROVIA) };
+          avisar();
+        }
+      } catch {
+        // sem armazém: as datas ficam desconhecidas
+      }
     },
 
     async carregarKmz(bytes, nome) {
@@ -361,7 +385,9 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         respostas = new Map(); m2Postes = {}; limparArvores();
         recalcular();
         if (armazem) {
-          try { await armazem.guardar(CHAVE_BASE, { nome, base: lida, versao: VERSAO_LEITURA }); } catch { /* segue sem guardar */ }
+          let guardou = false;
+          try { await armazem.guardar(CHAVE_BASE, { nome, base: lida, versao: VERSAO_LEITURA }); guardou = true; } catch { /* segue sem guardar */ }
+          if (guardou) await marcarData('kmz');
         }
       } catch (e) {
         erro = mensagem(e); erroPasso = 1;
@@ -382,7 +408,9 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         malhas = [...malhas.filter((m) => m.tipo !== tipo), lida];
         calcularFaixa();
         if (armazem) {
-          try { await armazem.guardar(chaveMalha(tipo), lida); } catch { /* segue sem guardar */ }
+          let guardou = false;
+          try { await armazem.guardar(chaveMalha(tipo), lida); guardou = true; } catch { /* segue sem guardar */ }
+          if (guardou) await marcarData(tipo);
         }
       } catch (e) {
         erroMalha = mensagem(e);
