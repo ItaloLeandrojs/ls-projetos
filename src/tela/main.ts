@@ -6,6 +6,7 @@ import { apagar, guardar, gravar, ler } from './armazem.ts';
 import { criarBases, situacaoBases } from './bases.ts';
 import { criarCasca, type Casca } from './casca.ts';
 import { criarGuia } from './guia.ts';
+import { ligarLegenda } from './legenda.ts';
 import { criarEntrada } from './entrada.ts';
 import { faseDoPasso, type Fase } from './fases.ts';
 import { ligarGuardarSozinho } from './guardar-sozinho.ts';
@@ -64,7 +65,7 @@ const armazem = { guardar, ler };
 const estado = criarEstado({ lerAreas: lerNoTrabalhador, lerMalha: lerMalhaNoTrabalhador, armazem });
 // a Parte 2 fica em cima da Parte 1; o pdf.js só é carregado quando a conferência lê um PDF
 const kit = criarEstadoKit(estado, { armazem, lerPdf: lerPdfNoNavegador, lerItensPdf: lerItensNoNavegador, lerModelo });
-// guarda o formulário da OS aberta no navegador (gravar rejeita, para a falha aparecer na faixa)
+// guarda o formulário da OS aberta no navegador (gravar rejeita, para a falha aparecer no alerta fixo da coluna de avisos)
 const guardarSozinho = ligarGuardarSozinho(estado, kit, { guardar: gravar, ler, apagar });
 const bases = criarBases(document.getElementById('bases') as HTMLDialogElement, estado);
 const barra = criarStatus(document.getElementById('status')!, estado);
@@ -80,8 +81,10 @@ const painelKit = criarPainelKit(document.getElementById('passos')!, kit, estado
   topo: document.getElementById('caso-salvo'),
   aoPlantaAberta: (aberta) => { plantaAberta = aberta; mapa.atualizar(entradaDoMapa()); },
   mostrar: (id) => faseDoPasso(id) === faseAtual,
+  abas: () => faseAtual === 'obra',
 });
 document.getElementById('ajustar')!.addEventListener('click', () => mapa.ajustar());
+ligarLegenda(document.getElementById('legenda-bt') as HTMLButtonElement, document.getElementById('legenda')!, (q) => window.matchMedia(q));
 
 // o mapa recebe a Parte 1 e a UC da Parte 2; o estado da Parte 2 avisa também quando a Parte 1 muda
 const entradaDoMapa = (): EntradaMapa => {

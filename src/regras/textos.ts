@@ -126,13 +126,11 @@ export const PORQUE_AVISO: Record<string, string> = {
 
 // faixa "Continuando a OS" no topo (guardar o preenchimento no navegador)
 export const TEXTOS_FAIXA = {
-  continuando: 'Continuando a OS {os}, guardado às {hora}.',
   comecarOutra: 'Começar outra OS',
-  trocarPara: 'Continuar a OS {os} ({hora})',
   apagar: 'Apagar',
   apagarConfirma: 'Apagar o que está guardado da OS {os} neste navegador? Não tem como desfazer.',
   naoGuardou: 'Não consegui guardar o preenchimento neste navegador. O "Salvar o caso" em arquivo continua funcionando.',
-  naoRepos: 'Não deu para continuar a OS {os}: {motivo}. O guardado continua aqui; abra o projeto de novo no passo 2. Se não voltar, aperte Apagar para começar esta OS do zero.',
-  esperandoKmz: 'A OS {os} está guardada. Carregue o KMZ no passo 1 e ela volta sozinha.',
+  naoRepos: 'Não deu para continuar a OS {os}: {motivo}. O guardado continua aqui; abra o projeto de novo na fase Obra, aba Projeto. Se não voltar, aperte Apagar para começar esta OS do zero.',
+  esperandoKmz: 'A OS {os} está guardada. Carregue o KMZ em Bases do computador e ela volta sozinha.',
   comecouDoZero: 'Você abriu o projeto da OS {nova}, então o formulário começou do zero para ela. A OS {anterior} continua guardada neste navegador.',
 } as const;

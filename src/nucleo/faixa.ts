@@ -128,7 +128,7 @@ export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
       nivel: 'amarelo',
       codigo: 'FAIXA_SEM_MALHA',
       texto: faltam.length === 2 ? TEXTOS.faixaSemMalha : faltam[0] === 'DNIT' ? TEXTOS.faixaSemMalhaDnit : TEXTOS.faixaSemMalhaSop,
-      comoCorrigir: `No passo 1, abra ${faltam.length === 2 ? 'as malhas do DNIT e da SOP' : `a malha ${faltam[0]}`}. Só na primeira vez: ficam guardadas neste computador.`,
+      comoCorrigir: `Em Bases do computador (botão Bases, no alto), abra ${faltam.length === 2 ? 'as malhas do DNIT e da SOP' : `a malha ${faltam[0]}`}. Só na primeira vez: ficam guardadas neste computador.`,
     });
   }
   if (!malhas.some((m) => m.tipo === 'FERROVIA')) {
@@ -136,7 +136,7 @@ export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
       nivel: 'amarelo',
       codigo: 'FAIXA_SEM_FERROVIA',
       texto: TEXTOS.faixaSemFerrovia,
-      comoCorrigir: 'No passo 1, abra a malha de ferrovia. Sem ela, confira no Google Earth se a rede nova passa perto de uma ferrovia.',
+      comoCorrigir: 'Em Bases do computador, abra a malha de ferrovia. Sem ela, confira no Google Earth se a rede nova passa perto de uma ferrovia.',
     });
   }
   // caixa de cada vão novo: só os trechos de rodovia perto de algum vão entram na conta

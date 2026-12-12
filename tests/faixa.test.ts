@@ -172,6 +172,11 @@ describe('avisosFaixa', () => {
     expect(avisosFaixaTodos(REDE, [longe('DNIT'), longe('SOP'), ferroviaLonge()])).toEqual([]);
   });
 
+  it('sem malha DNIT e SOP: o como corrigir manda abrir em Bases do computador', () => {
+    const r = avisosFaixaTodos(REDE, [ferroviaLonge()]);
+    expect(r[0].comoCorrigir).toMatch(/^Em Bases do computador \(botão Bases, no alto\), abra as malhas do DNIT e da SOP\./);
+  });
+
   it('com rede nova e sem malha de ferrovia: amarelo da ferrovia, nunca silêncio', () => {
     const longe = (t: Malha['tipo']) => malha(t, 'X', 9509000);
     const r = avisosFaixaTodos(REDE, [longe('DNIT'), longe('SOP')]);
@@ -179,7 +184,7 @@ describe('avisosFaixa', () => {
     expect(r[0].nivel).toBe('amarelo');
     expect(r[0].codigo).toBe('FAIXA_SEM_FERROVIA');
     expect(r[0].texto).toBe('Faixa de ferrovia não conferida: carregue a malha de ferrovia');
-    expect(r[0].comoCorrigir).toContain('passo 1');
+    expect(r[0].comoCorrigir).toContain('Em Bases do computador, abra a malha de ferrovia.');
     // ferrovia carregada mas sem linhas conta como malha que falta
     const vazia: Malha = { tipo: 'FERROVIA', nome: 'FERROVIA.kml', linhas: [] };
     expect(avisosFaixaTodos(REDE, [longe('DNIT'), longe('SOP'), vazia]).map((a) => a.codigo)).toEqual(['FAIXA_SEM_FERROVIA']);

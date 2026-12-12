@@ -75,7 +75,7 @@ export function avisoMalhaSemKm(malha: Malha): Aviso | null {
     nivel: 'amarelo',
     codigo: 'SOP_MALHA_SEM_KM',
     texto: 'A malha da SOP guardada neste computador não tem o km dos trechos: foi aberta antes de o site ler o km',
-    comoCorrigir: 'No passo 1, abra o arquivo da malha da SOP de novo. O site lê o km, a situação e o pavimento de cada trecho.',
+    comoCorrigir: 'Em Bases do computador, abra o arquivo da malha da SOP de novo. O site lê o km, a situação e o pavimento de cada trecho.',
   };
 }
 

@@ -1,9 +1,14 @@
 // Tela de entrada (redesign, parte 1): três caminhos (obra nova, continuar uma guardada, conferir um zip) e o estado das Bases.
 // Só lê o `GuardarSozinho` e chama de volta o que a casca decide; não calcula nada que vá para saída.
 import { TEXTOS_FAIXA as T } from '../regras/textos.ts';
-import { preencher, semPontoFinal } from './faixa-continuar.ts';
 import type { GuardarSozinho } from './guardar-sozinho.ts';
 import { h } from './painel.ts';
+
+// troca cada {chave} pelo valor, sem os padrões especiais do replace ($&, $1...) que um motivo pode trazer
+export const preencher = (modelo: string, valores: Record<string, string>): string =>
+  modelo.replace(/\{(\w+)\}/g, (todo, k: string) => valores[k] ?? todo);
+// o modelo do naoRepos já põe o ponto depois do motivo
+export const semPontoFinal = (t: string): string => t.trim().replace(/\.+$/, '');
 
 export type Processo = 'licenca' | 'travessia-sop' | 'paralelismo-sop';
 

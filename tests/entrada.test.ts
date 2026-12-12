@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { criarEntrada, type Processo } from '../src/tela/entrada.ts';
+import { criarEntrada, preencher, semPontoFinal, type Processo } from '../src/tela/entrada.ts';
 import type { GuardarSozinho, RetratoGuardar } from '../src/tela/guardar-sozinho.ts';
 
 const em = (h: number, m: number) => new Date(2026, 0, 15, h, m).getTime();
@@ -129,5 +129,16 @@ describe('entrada', () => {
     expect(alertas.some((t) => t.includes('0000000003') && t.includes('Deu ruim'))).toBe(true);
     expect(alertas.some((t) => t.includes('Não consegui guardar o preenchimento'))).toBe(true);
     expect(el.querySelector('[role="status"]')!.textContent).toContain('0000000004');
+  });
+});
+
+describe('ajudantes de texto da entrada', () => {
+  it('preencher troca {chave} sem os padrões especiais do replace', () => {
+    expect(preencher('OS {os}: {motivo}', { os: '1', motivo: 'custa $& e $1' })).toBe('OS 1: custa $& e $1');
+    expect(preencher('{falta}', {})).toBe('{falta}');
+  });
+  it('semPontoFinal tira espaços e pontos do fim', () => {
+    expect(semPontoFinal(' motivo... ')).toBe('motivo');
+    expect(semPontoFinal('sem ponto')).toBe('sem ponto');
   });
 });

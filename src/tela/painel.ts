@@ -257,7 +257,12 @@ export interface OpcoesPainel {
   ouvir?: (f: () => void) => void;
   /** Filtro só da montagem: passos para os quais devolve false não são desenhados. Sem ela, todos. */
   mostrar?: (id: string) => boolean;
+  /** Com ela verdadeira, os passos montados viram abas (uma aberta por vez) em vez de uma lista de details. */
+  abas?: () => boolean;
 }
+
+/** Rótulo de cada aba da fase Obra; os outros passos usam o próprio título. */
+export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores' };
 
 export function salvarNoNavegador(nome: string, conteudo: Uint8Array | string, tipo: string): void {
   const url = URL.createObjectURL(new Blob([conteudo as BlobPart], { type: tipo }));
@@ -284,6 +289,8 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   let atualAnterior = '';
   let avanco = ''; // '4' em diante: a pessoa já seguiu do passo 3 para as árvores, o caso, o download...
   const larguras = new Map<number, string>(); // o que está escrito no campo de largura de cada APP
+  let mostrarFora = false; // aba Rede: mostrar também os vãos que não são rede nova
+  const fixados = new Set<string>(); // aba Rede: vãos clicados na tabela; ficam nela mesmo virando "fora", até trocar de aba ou de projeto
   let erroM2: string | null = null;
   let ultimaBase: Retrato['base'] = null;
   let ultimoProjeto: Retrato['projeto'] = null;
@@ -362,6 +369,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   function passo2(r: Retrato): Filho[] {
     const campo = h('input', {
       id: 'os', type: 'text', inputmode: 'numeric', maxlength: 10, value: os, autocomplete: 'off',
+      style: 'width: calc(10ch + 24px); max-width: 100%',
       oninput: (e) => {
         os = (e.target as HTMLInputElement).value.trim();
         (e.target as HTMLInputElement).classList.toggle('invalido', os !== '' && !osValida(os));
@@ -371,7 +379,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
         if (projetoLido && osValida(os) && os !== r.projeto?.os) void estado.carregarProjeto(projetoLido.bytes, projetoLido.nome, os);
       },
     });
-    return [
+    const corpo: Filho[] = [
       r.erroPasso === 2 && r.erro ? h('p', { class: 'erro', role: 'alert' }, r.erro) : null,
       r.ocupado && r.trabalho ? h('p', { class: 'ajuda', role: 'status' }, r.trabalho) : null,
       h('div', { class: 'campo' }, h('label', { for: 'os' }, 'OS'), campo),
@@ -383,6 +391,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
       r.projeto && !r.bloqueio ? h('p', { class: 'ok' }, 'Desenho dentro do Ceará e em metros (UTM 24S).') : null,
       h('p', { class: 'ajuda' }, 'Se o desenho estiver fora do lugar, o site para aqui e avisa, para o kit não sair deslocado. Trocar a OS lê o projeto de novo e desfaz as marcações dos vãos.'),
     ];
+    return [h('section', { class: 'bloco' }, h('div', { class: 'bloco-cab' }, h('h2', {}, 'Projeto')), ...corpo)];
   }
 
   function avisoDeBloqueio(r: Retrato): Filho {
@@ -410,7 +419,13 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   function passo3(r: Retrato): Filho[] {
     const rede = r.rede!;
     const t = totaisDaRede(rede.vaos);
-    const linhas = rede.vaos.map((v) => {
+    const emAbas = opcoes.abas?.() ?? false;
+    const novos = rede.vaos.filter((v) => v.situacao === 'novo');
+    const comTipo = novos.filter((v) => v.tipo !== null).length;
+    const deFora = rede.vaos.filter((v) => v.situacao !== 'novo' && !fixados.has(v.id)).length;
+    // em abas a tabela mostra só os vãos novos (mais os que a pessoa acabou de clicar); sem abas, todos
+    const mostrados = emAbas ? rede.vaos.filter((v) => v.situacao === 'novo' || fixados.has(v.id) || mostrarFora) : rede.vaos;
+    const linhas = mostrados.map((v) => {
       const novo = v.situacao === 'novo';
       const classe = v.tipo === null ? (novo ? 'sem' : 'fora') : novo ? v.tipo.toLowerCase() : 'fora';
       const nome = nomeDoVao(v, rede.postes);
@@ -424,7 +439,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
         h('td', {}, h('button', {
           type: 'button', class: 'ciclo', 'data-vao': v.id,
           'aria-label': `${visivel}: vão ${nome}, ${situacao}. Trocar a marca.`,
-          onclick: () => estado.marcarVao(v.id),
+          onclick: () => { if (emAbas) fixados.add(v.id); estado.marcarVao(v.id); },
         }, h('span', { class: `tipo ${classe}` }, visivel))),
         h('td', { class: 'sit' }, situacao),
         // com extensão na etiqueta do cabo vale ela; o desenho fica no título da célula
@@ -432,12 +447,19 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
           metrosTexto(metrosDoVao(v))));
     });
     const doCaso = (r.caso?.avisos ?? []).filter((a) => AVISOS_DA_REDE.has(a.codigo));
-    return [
+    const botaoFora = emAbas && (deFora > 0 || mostrarFora)
+      ? h('button', {
+        type: 'button', class: 'link', 'data-foco': 'rede:fora', 'aria-expanded': mostrarFora ? 'true' : 'false',
+        onclick: () => { mostrarFora = !mostrarFora; desenhar(); },
+      }, mostrarFora ? 'Mostrar só os novos' : `Mostrar também os ${deFora} de fora`)
+      : null;
+    const corpo: Filho[] = [
       h('p', { class: 'ajuda' }, 'O site já separou a rede pelo desenho. ', h('strong', {}, 'Só a rede nova entra na conta.'),
         ' Rede existente, realocada e retirada ficam de fora. Clique no vão (no mapa ou na coluna Tipo) para trocar: MT, BT, conjugada, fora.'),
       h('div', { class: 'tabela-rolagem' }, h('table', {},
         h('thead', {}, h('tr', {}, h('th', {}, 'Vão'), h('th', {}, 'Tipo'), h('th', {}, 'Situação'), h('th', { class: 'n' }, 'm'))),
         h('tbody', {}, ...linhas))),
+      botaoFora,
       h('table', {}, h('tfoot', {},
         h('tr', {}, h('td', { colspan: 4 }, `Rede nova (${rede.vaos.length} vãos no total)`)),
         h('tr', {}, h('td', { colspan: 4, class: 'sub' },
@@ -460,6 +482,9 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
         onclick: () => { avanco = '4'; desenhar(); },
       }, 'Rede confirmada, seguir'),
     ];
+    return [h('section', { class: 'bloco bloco-rede' },
+      h('div', { class: 'bloco-cab' }, h('h2', {}, 'Vãos novos'), h('span', { class: 'contagem' }, `${comTipo} de ${novos.length} com tipo`)),
+      ...corpo)];
   }
 
   // Digitar a espécie ou trocar a intervenção não refaz o cartão: o campo que a pessoa está usando continua o mesmo
@@ -513,7 +538,8 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   function passo4(r: Retrato): Filho[] {
     const modo = r.modoMapa;
     for (const id of [...cartoesArvore.keys()]) if (!r.arvores.some((a) => a.id === id)) cartoesArvore.delete(id);
-    return [
+    const cabecalho = h('div', { class: 'bloco-cab' }, h('h2', {}, 'Árvores'), h('span', { class: 'contagem' }, resumoDoPasso(4, r) ?? 'nenhuma árvore'));
+    const corpo: Filho[] = [
       r.erroArvores ? h('p', { class: 'erro', role: 'alert' }, r.erroArvores) : null,
       zonaFotos('Jogue aqui as fotos das árvores. Se a foto tiver GPS, o site lê o lugar sozinho.', lerFotos, 'Escolher as fotos das árvores'),
       h('p', { class: 'ajuda' }, 'As fotos ficam só neste computador: o site lê a posição e mostra uma miniatura, nada é enviado.'),
@@ -535,6 +561,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
       h('p', { class: 'ajuda' }, 'Poda drástica não existe: vira supressão. Com mais de 20 árvores, desenhe a área de limpeza de faixa.'),
       h('button', { type: 'button', class: 'botao forte', onclick: () => { estado.cancelarModo(); avanco = '5'; desenhar(); } }, 'Seguir para o caso'),
     ];
+    return [h('section', { class: 'bloco bloco-arvores' }, cabecalho, ...corpo)];
   }
 
   function cartaoApp(a: AppDoCaso, i: number): HTMLElement {
@@ -722,7 +749,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const atual = passoAtual(r);
     if (pos(atual) < pos('3')) avanco = '';
     // outro KMZ ou outro projeto: o que estava escrito nos campos de largura é de outra obra
-    if (r.base !== ultimaBase || r.projeto !== ultimoProjeto) { larguras.clear(); ultimaBase = r.base; ultimoProjeto = r.projeto; }
+    if (r.base !== ultimaBase || r.projeto !== ultimoProjeto) { larguras.clear(); fixados.clear(); mostrarFora = false; ultimaBase = r.base; ultimoProjeto = r.projeto; }
     if (atual !== atualAnterior) { abertura.clear(); atualAnterior = atual; }
 
     // foco e rolagem sobrevivem ao redesenho (a tabela muda a cada clique; os campos do 5b, a cada letra)
@@ -737,29 +764,84 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const rolagemPainel = raiz.scrollTop;
 
     const abertos: string[] = [];
-    const lista = LISTA.filter(({ id }) => opcoes.mostrar?.(id) ?? true).map(({ id, titulo }) => {
-      const daExt = daExtensao(id);
-      const corpo = daExt ? ext!.corpo(id, r, { seguir: () => { avanco = seguinte(id); desenhar(); }, desenhar }) : corpoDoPasso(Number(id), r);
-      const bloqueado = travado(id, r);
-      const feito = jaFeito(id, r, atual);
-      const aberto = !bloqueado && (abertura.get(id) ?? id === atual);
-      if (aberto) abertos.push(id);
-      const classe = ['passo', feito ? 'feito' : '', id === atual ? 'atual' : '', bloqueado ? 'bloqueado' : ''].filter(Boolean).join(' ');
-      const sumario = h('summary', {
-        'aria-disabled': bloqueado ? 'true' : undefined,
-        'data-foco': `passo:${id}`,
-        onclick: (e) => {
-          e.preventDefault();
-          if (bloqueado) return;
-          abertura.set(id, !aberto);
-          desenhar();
-        },
-      }, h('span', { class: 'num' }, id), h('span', {}, titulo, h('small', {}, daExt ? ext!.legenda(id, r) : legendaDoPasso(Number(id), r))));
-      const d = h('details', { class: classe, 'data-passo': id }, sumario, aberto ? h('div', { class: 'corpo' }, ...corpo) : null);
-      if (aberto) d.setAttribute('open', '');
-      return d;
-    });
-    raiz.replaceChildren(...lista);
+    const montados = LISTA.filter(({ id }) => opcoes.mostrar?.(id) ?? true);
+    const emAbas = opcoes.abas?.() ?? false;
+    raiz.classList.toggle('painel-abas', emAbas);
+    const corpoDe = (id: string): Filho[] =>
+      daExtensao(id) ? ext!.corpo(id, r, { seguir: () => { avanco = seguinte(id); desenhar(); }, desenhar }) : corpoDoPasso(Number(id), r);
+    const legendaDe = (id: string): string => (daExtensao(id) ? ext!.legenda(id, r) : legendaDoPasso(Number(id), r));
+
+    let filhos: HTMLElement[];
+    if (emAbas) {
+      // a aba aberta: a que a pessoa escolheu, senão o passo atual, senão a primeira que não está travada
+      const livres = montados.filter(({ id }) => !travado(id, r));
+      // passo atual depois da última aba (o caso, o download): fica a última aba livre, não a primeira
+      const depoisDasAbas = montados.length > 0 && pos(atual) > pos(montados[montados.length - 1].id);
+      const aberta = (livres.find(({ id }) => abertura.get(id) === true) ?? livres.find(({ id }) => id === atual)
+        ?? (depoisDasAbas ? livres[livres.length - 1] : livres[0]))?.id;
+      if (aberta) abertos.push(aberta);
+      // o clique no mapa só nasce na aba Árvores: se a aba aberta deixou de ser ela sem a pessoa trocar, desliga
+      if (aberta !== '4' && r.modoMapa) queueMicrotask(() => estado.cancelarModo());
+      // trocou de aba: os vãos de fora da aba Rede voltam a ficar escondidos
+      if (aberta !== '3') { fixados.clear(); mostrarFora = false; }
+      const botoes = montados.map(({ id, titulo }) => {
+        const bloqueado = travado(id, r);
+        const selecionada = id === aberta;
+        const b = h('button', {
+          type: 'button',
+          role: 'tab',
+          id: `aba-${id}`,
+          'data-foco': `aba:${id}`,
+          'aria-controls': `painel-${id}`,
+          'aria-selected': selecionada ? 'true' : 'false',
+          'aria-disabled': bloqueado ? 'true' : undefined,
+          tabindex: selecionada || (!aberta && id === montados[0].id) ? '0' : '-1', // sem aba aberta (tudo travado), a primeira segue no alcance do Tab
+          onclick: () => {
+            if (bloqueado) return;
+            abrirAba(id);
+          },
+          onkeydown: (e: Event) => {
+            const k = (e as KeyboardEvent).key;
+            const i = montados.findIndex((p) => p.id === id);
+            const alvo = k === 'ArrowRight' ? (i + 1) % montados.length
+              : k === 'ArrowLeft' ? (i - 1 + montados.length) % montados.length
+              : k === 'Home' ? 0 : k === 'End' ? montados.length - 1 : -1;
+            if (alvo < 0) return;
+            e.preventDefault();
+            raiz.querySelector<HTMLElement>(`[data-foco="aba:${CSS.escape(montados[alvo].id)}"]`)?.focus();
+          },
+        }, ROTULO_ABA[id] ?? titulo, h('small', {}, legendaDe(id)));
+        return b;
+      });
+      filhos = [h('div', { class: 'abas', role: 'tablist', 'aria-label': 'Partes da fase' }, ...botoes)];
+      if (aberta) {
+        filhos.push(h('div', { class: 'corpo', role: 'tabpanel', id: `painel-${aberta}`, 'aria-labelledby': `aba-${aberta}`, 'data-passo': aberta }, ...corpoDe(aberta)));
+      }
+    } else {
+      fixados.clear(); mostrarFora = false; // fora das abas (outra fase) a aba Rede começa limpa na volta
+      filhos = montados.map(({ id, titulo }) => {
+        const corpo = corpoDe(id);
+        const bloqueado = travado(id, r);
+        const feito = jaFeito(id, r, atual);
+        const aberto = !bloqueado && (abertura.get(id) ?? id === atual);
+        if (aberto) abertos.push(id);
+        const classe = ['passo', feito ? 'feito' : '', id === atual ? 'atual' : '', bloqueado ? 'bloqueado' : ''].filter(Boolean).join(' ');
+        const sumario = h('summary', {
+          'aria-disabled': bloqueado ? 'true' : undefined,
+          'data-foco': `passo:${id}`,
+          onclick: (e) => {
+            e.preventDefault();
+            if (bloqueado) return;
+            abertura.set(id, !aberto);
+            desenhar();
+          },
+        }, h('span', { class: 'num' }, id), h('span', {}, titulo, h('small', {}, legendaDe(id))));
+        const d = h('details', { class: classe, 'data-passo': id }, sumario, aberto ? h('div', { class: 'corpo' }, ...corpo) : null);
+        if (aberto) d.setAttribute('open', '');
+        return d;
+      });
+    }
+    raiz.replaceChildren(...filhos);
     ext?.aoDesenhar?.(abertos);
     raiz.scrollTop = rolagemPainel;
     const tab = raiz.querySelector('.tabela-rolagem');
@@ -800,8 +882,17 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     }));
   }
 
+  // única porta de troca de aba (clique e abrir()): sair da aba Árvores desliga o clique no mapa, como "Seguir para o caso"
+  function abrirAba(id: string) {
+    abertura.clear(); // em abas só uma fica aberta
+    abertura.set(id, true);
+    if (id !== '4' && estado.ler().modoMapa) estado.cancelarModo();
+    desenhar();
+  }
+
   function abrir(id: string) {
     if (pos(id) < 0 || travado(id, estado.ler())) return;
+    if (opcoes.abas?.()) { abrirAba(id); return; }
     abertura.set(id, true);
     desenhar();
   }

@@ -21,7 +21,7 @@
       <div class="mesa">
         <main class="painel" aria-label="Passos do kit ambiental">
           <div id="guia" class="guia"></div>
-          <div class="passos" id="passos"></div>
+          <div class="passos" id="passos"><p class="carregando">Abrindo…</p></div>
           <div class="sop-area" id="sop" hidden></div>
         </main>
 
@@ -30,8 +30,9 @@
             <div class="ferramentas">
               <button type="button" class="botao" id="marcar-uc" aria-pressed="false" hidden>Marcar UC</button>
               <button type="button" class="botao" id="ajustar">Ajustar tela</button>
+              <button type="button" class="botao" id="legenda-bt" aria-controls="legenda" aria-expanded="false" hidden>Legenda</button>
             </div>
-            <div class="camadas" role="group" aria-label="Camadas do mapa">
+            <div class="camadas" id="legenda" role="group" aria-label="Camadas do mapa">
               <h2>No mapa</h2>
               <span class="l"><i class="c-mt"></i>MT nova</span>
               <span class="l"><i class="c-bt"></i>BT nova</span>
@@ -48,7 +49,7 @@
           <footer class="status" id="status"></footer>
         </section>
 
-        <aside id="avisos" class="avisos" aria-label="Avisos da obra"></aside>
+        <aside id="avisos" class="avisos" aria-label="Avisos da obra"><p class="erro" id="alerta-guardar" data-fixo role="alert"></p></aside>
       </div>
     </div>
 

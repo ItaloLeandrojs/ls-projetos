@@ -143,3 +143,21 @@ describe('criarColunaAvisos', () => {
     expect(el.textContent).toContain('Nada a resolver agora.');
   });
 });
+
+describe('criarColunaAvisos: nó fixo', () => {
+  it('preserva o nó [data-fixo] (o mesmo, sem sair) ao redesenhar', () => {
+    document.body.innerHTML = '<aside id="avisos"><p data-fixo id="fixo">alerta</p></aside>';
+    const el = document.getElementById('avisos')!;
+    const fixo = document.getElementById('fixo')!;
+    const col = criarColunaAvisos(el, () => {});
+    const obs = new MutationObserver(() => {});
+    obs.observe(el, { childList: true });
+    col.desenhar([], 'aberta', 'depois');
+    col.desenhar([], 'aberta', 'outro');
+    expect(document.getElementById('fixo')).toBe(fixo);
+    expect(obs.takeRecords().some((r) => [...r.removedNodes].includes(fixo))).toBe(false);
+    obs.disconnect();
+    col.desenhar([], 'faixa', 'x');
+    expect(fixo.hidden).toBe(true);
+  });
+});

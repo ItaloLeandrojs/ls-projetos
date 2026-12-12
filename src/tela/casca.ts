@@ -14,7 +14,7 @@ import { h } from './painel.ts';
 import { temFaixaSop } from './painel-sop.ts';
 
 export interface DepsCasca {
-  estado: Pick<Estado, 'ler' | 'aoMudar'>;
+  estado: Pick<Estado, 'ler' | 'aoMudar' | 'cancelarModo'>;
   kit: Pick<EstadoKit, 'ler' | 'aoMudar'>;
   guardar: GuardarSozinho;
   painel: { situacao(): SituacaoPasso[]; abrir(id: string): void; mostrarFase(f: Fase): void };
@@ -106,7 +106,8 @@ export function criarCasca(deps: DepsCasca): Casca {
   }
 
   // a gravação sozinha falhou: o aviso fica no alto da coluna em qualquer tela (a entrada mostra o seu)
-  const alertaGuardar = h('p', { class: 'erro', role: 'alert' }, T.naoGuardou);
+  // o nó é fixo (está no index.html, dentro da coluna): só o texto muda, para o leitor de tela não ler de novo a cada redesenho
+  const alertaGuardar = porId('alerta-guardar');
   const falhouGuardar = (): boolean => !!guardar.ler().falhaGuardar;
 
   // ---------- peças ----------
@@ -119,7 +120,8 @@ export function criarCasca(deps: DepsCasca): Casca {
       irPara(x.fase);
       if (fase === x.fase) {
         painel.abrir(x.passo); // depois de trocar de fase: o painel só abre o que ele desenhou
-        document.querySelector<HTMLElement>(`summary[data-foco="passo:${x.passo}"]`)?.focus();
+        (document.querySelector<HTMLElement>(`[data-foco="aba:${x.passo}"]`)
+          ?? document.querySelector<HTMLElement>(`summary[data-foco="passo:${x.passo}"]`))?.focus();
       }
     }
     coluna.abrirPorCima(false);
@@ -170,8 +172,10 @@ export function criarCasca(deps: DepsCasca): Casca {
     desenharBotaoBases();
     etapas.desenhar(fase, r, k, passos());
     ajustarModo();
+    const textoAlerta = falhouGuardar() ? T.naoGuardou : '';
+    if (alertaGuardar.textContent !== textoAlerta) alertaGuardar.textContent = textoAlerta;
     coluna.desenhar(juntarAvisos(r, r.caso ? k : { ...k, avisosDados: [] }, deps.avisosSop()), modo, proximo(),
-      [...(falhouGuardar() ? [alertaGuardar] : []), ...avisosDeProcesso()], falhouGuardar() ? 1 : 0);
+      avisosDeProcesso(), falhouGuardar() ? 1 : 0);
     desenharCartao();
     sopEl.hidden = fase !== 'documentos';
   }
@@ -179,6 +183,7 @@ export function criarCasca(deps: DepsCasca): Casca {
   function aplicar(f: Fase): void {
     fase = f;
     body.dataset.fase = f;
+    if (f !== 'obra' && estado.ler().modoMapa) estado.cancelarModo(); // o clique do mapa só vale na Obra
     coluna.abrirPorCima(false);
     painel.mostrarFase(f);
     redesenhar();

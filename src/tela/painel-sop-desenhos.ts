@@ -270,8 +270,8 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       h('p', { class: 'ajuda' }, 'Vale para a rodovia escolhida acima. O que o site não sabe sai como [PREENCHER] em amarelo.'),
 
       h('h4', { class: 'sub-desenho' }, 'CAD geral'),
-      acao('cad', 'sop:cad-geral', 'Baixar CAD geral (DXF)', motivo(temDxf ? [] : ['Falta o DXF do projeto (passo 2)']),
-        `O DXF aberto no passo 2 com a faixa de domínio e as cotas acrescentadas${corteCad ? ' e o corte AA da travessia' : ''}${corte && !corteCad ? ' (sem o corte AA enquanto a travessia tiver item vermelho)' : ''}; o resto do arquivo não muda. ${TEXTO_ZWCAD}`, () => { const f = fresco(e); baixarCad(f, corteSemVermelho(corteDe(f))); }),
+      acao('cad', 'sop:cad-geral', 'Baixar CAD geral (DXF)', motivo(temDxf ? [] : ['Falta o DXF do projeto (fase Obra, aba Projeto)']),
+        `O DXF aberto na fase Obra com a faixa de domínio e as cotas acrescentadas${corteCad ? ' e o corte AA da travessia' : ''}${corte && !corteCad ? ' (sem o corte AA enquanto a travessia tiver item vermelho)' : ''}; o resto do arquivo não muda. ${TEXTO_ZWCAD}`, () => { const f = fresco(e); baixarCad(f, corteSemVermelho(corteDe(f))); }),
 
       h('h4', { class: 'sub-desenho' }, 'Croqui'),
       campoModelo,

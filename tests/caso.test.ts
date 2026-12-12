@@ -359,6 +359,7 @@ describe('calcularCaso', () => {
     const aviso = caso.avisos.find((a) => a.codigo === 'VAO_SEM_TIPO');
     expect(aviso?.nivel).toBe('vermelho');
     expect(aviso?.texto).toBe(`2 vãos novos sem tipo ficaram ${TEXTOS.vaosSemTipo}`);
+    expect(aviso?.comoCorrigir).toMatch(/^Na fase Obra, aba Rede, clique em cada vão tracejado em amarelo/);
     expect(caso.intervencoes[0].metros.BT).toBeCloseTo(45, 6); // os sem tipo seguem fora da conta
     // vão existente sem tipo não conta: não é rede nova
     const existente = rede([vao('a', 'BT', [pt(10, 50), pt(55, 50)]), { ...semTipo('b', [pt(55, 50), pt(90, 50)]), situacao: 'existente' }]);

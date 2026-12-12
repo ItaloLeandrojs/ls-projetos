@@ -37,6 +37,8 @@ export interface OpcoesPainelKit {
   aoPlantaAberta?(aberta: boolean): void;
   /** Filtro só da montagem (a casca monta um painel por fase). Sem ele, todos os passos. */
   mostrar?: (id: string) => boolean;
+  /** Com ela verdadeira, os passos montados viram abas (a fase Obra). */
+  abas?: () => boolean;
 }
 
 const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -1020,6 +1022,9 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     return kit.abrirCaso(new TextDecoder().decode(b));
   });
 
+  const AJUDA_SALVAR_CASO_INICIO = 'Guarda num arquivo ';
+  const AJUDA_SALVAR_CASO_FIM = ' o que você digitou, a UC, as árvores e as marcas da rede. Nada vai para a internet.';
+  const AJUDA_SALVAR_CASO = `${AJUDA_SALVAR_CASO_INICIO}.kitambiental${AJUDA_SALVAR_CASO_FIM}`;
   function desenharTopo() {
     if (!topo) return;
     const r = base.ler();
@@ -1030,7 +1035,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       h('div', { class: 'caso-salvo' },
         h('button', { type: 'button', class: 'link', disabled: !r.projeto || !r.rede, onclick: () => void salvarCaso() }, 'Salvar o caso'),
         botaoTrocar('.kitambiental,.json', abrirCaso, 'Abrir um caso salvo (.kitambiental)', 'Abrir caso salvo'),
-        h('p', { class: 'ajuda' }, 'Guarda num arquivo ', h('code', {}, '.kitambiental'), ' o que você digitou, a UC, as árvores e as marcas da rede. Nada vai para a internet.')),
+        h('p', { class: 'ajuda', title: AJUDA_SALVAR_CASO }, AJUDA_SALVAR_CASO_INICIO, h('code', {}, '.kitambiental'), AJUDA_SALVAR_CASO_FIM)),
       erro ? h('p', { class: 'erro', role: 'alert' }, erro) : null,
       aviso ? avisoKit(aviso, TP.porqueCasoOutroProjeto) : null,
     ].filter((x): x is HTMLElement => x !== null));
@@ -1038,7 +1043,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
 
   kit.aoMudar(sincronizar); // antes do painel e do topo: eles desenham já com o que sobrou
   sincronizar();
-  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
+  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
   kit.aoMudar(desenharTopo);
   desenharTopo();
   return { desenhar: () => { redesenhar(); desenharTopo(); }, situacao: () => painel!.situacao(), abrir: (id) => painel!.abrir(id) };

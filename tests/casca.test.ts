@@ -41,7 +41,8 @@ function montar(o: {
   const local = { getItem: (k: string) => memoria.get(k) ?? null, setItem: (k: string, v: string) => { memoria.set(k, v); } };
   let r = retratoBase(o.r);
   const ouvEstado = new Set<() => void>();
-  const estado = { ler: () => r, aoMudar: (f: () => void) => { ouvEstado.add(f); return () => ouvEstado.delete(f); } };
+  const cancelarModo = vi.fn(() => { r = { ...r, modoMapa: null }; });
+  const estado = { ler: () => r, cancelarModo, aoMudar: (f: () => void) => { ouvEstado.add(f); return () => ouvEstado.delete(f); } };
   const k = retratoKit(o.k);
   const kit = { ler: () => k, aoMudar: (_f: () => void) => () => {} };
   let guardado = o.guardado ?? SEM_GUARDADO;
@@ -55,7 +56,7 @@ function montar(o: {
   const casca = criarCasca({
     estado: estado as never, kit: kit as never, guardar, painel, avisosSop: () => o.sop ?? [], local, abrirBases, aoAjuda: o.aoAjuda,
   });
-  return { casca, local, memoria, painel, abrirBases, mudaGuardado: (n: Partial<RetratoGuardar>) => { guardado = { ...guardado, ...n }; for (const f of [...ouvGuardar]) f(); },
+  return { casca, cancelarModo, local, memoria, painel, abrirBases, mudaGuardado: (n: Partial<RetratoGuardar>) => { guardado = { ...guardado, ...n }; for (const f of [...ouvGuardar]) f(); },
      mudaEstado: (n: Partial<Retrato>) => { r = { ...r, ...n }; for (const f of [...ouvEstado]) f(); } };
 }
 
@@ -90,6 +91,16 @@ describe('casca: entrada ou fase ao carregar', () => {
     const passos = TODOS_LIVRES.map((p) => (['2', '3', '4', '5', '5a', '5b', '6', '6a', '6b'].includes(p.id) ? { ...p, travado: true } : p));
     const m = abrir({ guardado: COM_OS, passos, r: { base: null } });
     expect(m.casca.fase()).toBe('obra');
+  });
+});
+
+describe('casca: modo de clique do mapa', () => {
+  it('sair da Obra com o clique do mapa ligado cancela o modo; trocar para a própria Obra não', () => {
+    const m = abrir({ guardado: COM_OS, r: { modoMapa: { t: 'limpeza', pts: [] } } as never });
+    m.casca.irPara('obra');
+    expect(m.cancelarModo).not.toHaveBeenCalled();
+    m.casca.irPara('documentos');
+    expect(m.cancelarModo).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -343,7 +354,7 @@ describe('casca: achados da revisão final', () => {
   it('falha ao guardar aparece como alerta no alto da coluna, conta na faixa e some quando passa', () => {
     const m = abrir({ guardado: COM_OS });
     const aside = document.getElementById('avisos')!;
-    expect(aside.querySelector('[role="alert"]')).toBeNull();
+    expect(aside.querySelector('[role="alert"]')!.textContent).toBe('');
     m.mudaGuardado({ falhaGuardar: true });
     const alerta = aside.querySelector('[role="alert"]')!;
     expect(alerta.textContent).toBe(TEXTOS_FAIXA.naoGuardou);
@@ -354,8 +365,24 @@ describe('casca: achados da revisão final', () => {
     document.querySelector<HTMLButtonElement>('#avisos .faixa-avisos')!.click();
     expect(aside.querySelector('[role="alert"]')!.textContent).toBe(TEXTOS_FAIXA.naoGuardou);
     m.mudaGuardado({ falhaGuardar: false });
-    expect(aside.querySelector('[role="alert"]')).toBeNull();
+    expect(aside.querySelector('[role="alert"]')!.textContent).toBe('');
     expect(aside.querySelector('.faixa-avisos')!.textContent).toContain('0 Pare');
+  });
+
+  it('o alerta de não guardou é o mesmo nó depois de dois redesenhos da coluna', () => {
+    const m = abrir({ guardado: COM_OS });
+    const aside = document.getElementById('avisos')!;
+    m.mudaGuardado({ falhaGuardar: true });
+    const antes = aside.querySelector('[role="alert"]')!;
+    const obs = new MutationObserver(() => {});
+    obs.observe(aside, { childList: true });
+    m.mudaEstado({ projeto: { nome: 'p', os: '0000000001', detalhe: '' } });
+    m.mudaEstado({ projeto: { nome: 'q', os: '0000000001', detalhe: '' } });
+    expect(aside.querySelector('[role="alert"]')).toBe(antes);
+    expect(antes.textContent).toBe(TEXTOS_FAIXA.naoGuardou);
+    // o nó nunca saiu da coluna (tirar e pôr de novo faria o leitor de tela ler outra vez)
+    expect(obs.takeRecords().some((r) => [...r.removedNodes].includes(antes))).toBe(false);
+    obs.disconnect();
   });
 
   it('clicar num aviso da coluna foca o título do passo aberto', () => {
@@ -368,6 +395,19 @@ describe('casca: achados da revisão final', () => {
     });
     [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Rede dentro de área X'))!.click();
     expect(document.activeElement).toBe(document.querySelector('summary[data-foco="passo:5"]'));
+  });
+
+  it('aviso VAO_SEM_TIPO leva à fase Obra com o foco na aba Rede', () => {
+    const m = abrir({ guardado: COM_OS, r: { caso: { avisos: [av('vermelho', 'VAO_SEM_TIPO', 'Vão novo sem tipo')] } as never } });
+    m.painel.abrir.mockImplementation((id: string) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('data-foco', `aba:${id}`);
+      document.getElementById('passos')!.append(b);
+    });
+    [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Vão novo sem tipo'))!.click();
+    expect(m.painel.abrir).toHaveBeenCalledWith('3');
+    expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:3"]'));
   });
 
   it('ao sair da entrada o foco vai para o botão da fase atual', () => {

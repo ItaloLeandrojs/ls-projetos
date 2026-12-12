@@ -173,7 +173,8 @@ tfoot td { border-bottom: 0; color: var(--texto-2); font-weight: 600; padding-to
 .palco > svg.mapa { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; }
 .palco > svg.mapa:active { cursor: grabbing; }
 .ferramentas { position: absolute; top: 14px; left: 16px; display: flex; gap: 8px; }
-.ferramentas .botao { background: rgba(255,255,255,.94); }
+.ferramentas { flex-wrap: wrap; box-sizing: border-box; max-width: calc(100% - 32px); }
+.ferramentas .botao { background: rgba(255,255,255,.94); height: auto; min-height: 36px; padding-top: 4px; padding-bottom: 4px; max-width: 100%; }
 .camadas { position: absolute; top: 14px; right: 16px; background: rgba(255,255,255,.94); border: 1px solid var(--linha-forte); border-radius: var(--raio); padding: 10px 12px; display: grid; gap: 5px; font-size: 12px; color: var(--texto-2); }
 .camadas h2 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--texto); }
 .camadas .l { display: flex; align-items: center; gap: 8px; }
@@ -229,7 +230,7 @@ tr.sem-tipo td { background: var(--amarelo-fundo); }
 .status .ocupado { color: var(--amarelo); font-weight: 600; }
 .camadas .l i.poste { width: 8px; height: 8px; border: 2px solid var(--texto); }
 .camadas .l i.semtipo { border-top-style: dashed; border-color: var(--amarelo); }
-.creditos { color: var(--texto-3); font-size: 11px; }
+.creditos { color: var(--texto-3); font-size: 13px; }
 
 .tabela-rolagem { max-height: 320px; overflow: auto; }
 .tabela-rolagem thead th { position: sticky; top: 0; background: var(--painel); }
@@ -251,6 +252,7 @@ svg.mapa .app.confirmada { fill: rgba(224,176,64,.28); stroke-dasharray: none; }
 .cartao .larg input { width: 64px; height: 28px; text-align: right; padding: 0 6px; font-family: var(--fonte-dado); font-size: 12px; color: var(--texto); background: var(--painel); border: 1px solid var(--linha-forte); border-radius: var(--raio); }
 .corpo > .botao { justify-self: start; }
 .corpo > .botao.grande { justify-self: stretch; }
+.bloco > .botao, .bloco > .link { justify-self: start; }
 
 /* Árvores: miniatura local, mapa em modo de clique */
 .arvore { position: relative; }
@@ -281,8 +283,6 @@ svg.mapa .limpeza.rascunho { fill: none; stroke-dasharray: 5 3; }
 /* Caso salvo, no topo do painel */
 .caso-salvo { display: flex; gap: 4px 12px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
 .caso-salvo .ajuda { flex-basis: 100%; }
-.continuar-linha { display: flex; gap: 2px 12px; flex-wrap: wrap; align-items: center; margin-top: 10px; font-size: 12.5px; overflow-wrap: anywhere; }
-#continuar .ajuda, #continuar .erro { margin-top: 10px; overflow-wrap: anywhere; }
 .cabeca .aviso, .cabeca .erro { margin-top: 10px; }
 .acoes-linha { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 input[type="radio"], input[type="checkbox"] { accent-color: var(--amarelo); margin: 0; width: 16px; height: 16px; }
@@ -539,7 +539,7 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 .obras-guardadas .botao { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; width: 100%; min-height: 44px; padding: 8px 12px; text-align: left; }
 .obras-guardadas .os { font-family: var(--fonte-dado); font-weight: 600; }
 .obras-guardadas .quando { font-size: 13px; font-weight: 400; color: var(--tinta-3); }
-.entrada .faixa-na-entrada .continuar-linha, .entrada .faixa-na-entrada .ajuda, .entrada .faixa-na-entrada .erro { font-size: 13px; }
+.entrada .faixa-na-entrada .ajuda, .entrada .faixa-na-entrada .erro { font-size: 13px; }
 .entrada .ajuda { font-size: 13px; }
 .entrada-rodape { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 24px; padding-top: 16px; border-top: 1px solid var(--linha); font-size: 14px; }
 .entrada-rodape .bases-falta, .entrada-rodape .bases-antiga { color: var(--amarelo); font-weight: 600; }
@@ -582,3 +582,69 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
   .etapas .conta { grid-row: auto; grid-column: 1; font-size: 15px; }
   .etapas .conta.em-texto { text-align: left; max-width: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 }
+
+/* Fase Obra em abas (Parte 2): Projeto, Rede e Árvores, uma aberta por vez */
+.abas { display: flex; flex-wrap: nowrap; gap: 4px; border-bottom: 1px solid var(--linha-forte); margin-bottom: 6px; }
+.abas [role="tab"] { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 4px 12px; display: grid; align-content: center; justify-items: start; text-align: left; font: inherit; font-size: 15px; font-weight: 600; color: var(--tinta-3); background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.abas [role="tab"] small { display: block; max-width: 100%; font-size: 13px; font-weight: 400; color: var(--tinta-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.abas [role="tab"][aria-selected="true"] { color: var(--tinta); border-bottom-color: var(--tinta); }
+.abas [role="tab"][aria-disabled="true"] { cursor: not-allowed; }
+.painel-abas .corpo { padding-left: 0; }
+
+/* Aba Projeto (Parte 2): bloco com título; fora das abas o bloco some do layout e fica como antes */
+.bloco { display: contents; }
+.bloco-cab { display: none; }
+.painel-abas .bloco { display: grid; gap: 10px; padding: 18px 0 22px; border-top: 1px solid var(--linha); }
+.painel-abas .bloco-cab { display: flex; align-items: baseline; gap: 12px; margin-bottom: 2px; }
+.painel-abas .bloco-cab h2 { margin: 0; font-size: 17px; font-weight: 650; }
+.painel-abas .bloco-cab .contagem { margin-left: auto; font-size: 13px; color: var(--tinta-3); font-variant-numeric: tabular-nums; }
+.painel-abas .campo { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 4px; }
+.painel-abas .campo label { font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .campo input { height: 36px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.painel-abas .arquivo .nome { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.painel-abas .arquivo .det { font-size: 13px; color: var(--tinta-3); }
+/* Letra mínima de 13 px e alvos de 36 px dentro das abas */
+.painel-abas .ajuda, .painel-abas .ok, .painel-abas .erro, .painel-abas .soltar, .painel-abas .aviso, .painel-abas .aviso .nota, .painel-abas .aviso .larg { font-size: 13px; }
+.painel-abas .aviso dt, .painel-abas .aviso .cod { font-size: 13px; }
+.painel-abas .link { font-size: 13px; min-height: 36px; padding: 4px 6px; }
+.painel-abas .botao.mini, .painel-abas .aviso .larg input { height: 36px; font-size: 13px; }
+
+/* Aba Rede (Parte 2): tabela dos vãos novos; o painel inteiro rola e o cabeçalho da tabela fica grudado */
+.painel-abas .tabela-rolagem { max-height: none; overflow: visible; }
+.painel-abas .bloco-rede table { width: 100%; border-collapse: collapse; }
+.painel-abas .bloco-rede th { font-size: 13px; font-weight: 600; color: var(--tinta-3); text-align: left; padding: 6px 8px; border-bottom: 0; box-shadow: inset 0 -1px var(--linha-forte); background: var(--papel); }
+.painel-abas .bloco-rede td { font-size: 14px; padding: 4px 8px; border-bottom: 1px solid var(--linha); vertical-align: middle; overflow-wrap: anywhere; }
+.painel-abas .bloco-rede th.n, .painel-abas .bloco-rede td.n { text-align: right; font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; }
+.painel-abas .bloco-rede td.sit { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .bloco-rede tfoot td { font-size: 14px; font-weight: 600; border-bottom: 0; }
+.painel-abas .bloco-rede tfoot td.sub { font-size: 13px; font-weight: 400; color: var(--tinta-2); font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; }
+.painel-abas tr.vao-linha .ciclo { min-height: 36px; min-width: 36px; display: inline-flex; align-items: center; }
+.painel-abas .tipo { font-size: 13px; line-height: 28px; height: 28px; }
+.painel-abas .amarelo-txt { font-size: 13px; }
+.painel-abas .legenda, .painel-abas .legenda span { font-size: 13px; }
+.painel-abas .camadas-extra .linha { font-size: 13px; }
+.painel-abas .confirma-solta { font-size: 13px; }
+.painel-abas .camadas-extra code { font-size: 13px; }
+
+/* aba Árvores (Obra em abas): cartões legíveis, alvos de 36 px */
+.painel-abas .arvore { grid-template-columns: 56px minmax(0, 1fr); gap: 12px; padding: 10px; background: var(--papel-3); border: 1px solid var(--linha); }
+.painel-abas .arvore .foto { width: 56px; height: 56px; }
+.painel-abas .foto.sem { font-size: 13px; text-align: center; }
+.painel-abas .arvore .t { font-size: 15px; font-weight: 600; }
+.painel-abas .arvore .l { font-size: 13px; color: var(--tinta-3); font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.painel-abas .arvore .l.verm { color: var(--vermelho); }
+.painel-abas .arvore .nota { font-size: 13px; }
+.painel-abas .arvore .campos { gap: 8px; margin-top: 6px; }
+.painel-abas .arvore .campos select { height: 36px; padding: 0 8px; font-size: 13px; }
+.painel-abas .arvore .t input[type="text"] { box-sizing: border-box; width: min(180px, 100%); height: 36px; padding: 0 8px; font: inherit; font-size: 15px; font-weight: 600; color: var(--tinta); background: var(--painel); border: 1px solid var(--linha-forte); border-radius: var(--raio); }
+.painel-abas .avisos-modo { gap: 8px; }
+
+/* Legenda "No mapa" fechável (redesign, parte 2): em tela pequena vira o botão "Legenda" ao lado de Ajustar tela */
+.camadas { font-size: 13px; }
+.camadas h2 { font-size: 13px; }
+.camadas[data-por-cima] { box-sizing: border-box; top: var(--topo-legenda, 58px); right: auto; left: 16px; z-index: 5; max-width: calc(100% - 32px); max-height: calc(100% - var(--topo-legenda, 58px) - 16px); overflow: auto; box-shadow: 0 6px 20px rgba(0, 0, 0, .18); }
+.ferramentas .botao[aria-expanded="true"] { border-color: var(--tinta); }
+/* alerta "não guardou": nó fixo da coluna, só aparece com texto */
+#avisos .erro { font-size: 13px; margin: 0 0 12px; }
+#avisos [data-fixo]:empty { display: none; }
+body[data-fase="documentos"] #legenda-bt, body[data-fase="kit"] #legenda-bt { display: none; }

@@ -7,7 +7,7 @@ export const TEXTOS_GUIA: Record<Fase, { titulo: string; texto: string[] }> = {
     texto: [
       'Aqui entra o projeto da obra: o DXF ou o KML da rede, do mesmo jeito que sai do CAD.',
       'O site lê os postes e os vãos e pinta a rede nova por tipo (MT, BT ou conjugada). Confira se cada vão novo ficou com o tipo certo: é a partir dessa rede que se mede o que passa por área protegida.',
-      'Se a obra tem poda ou supressão de árvores, marque as árvores no passo Árvores. Elas entram no memorial e na planta.',
+      'Se a obra tem poda ou supressão de árvores, marque as árvores na aba Árvores. Elas entram no memorial e na planta.',
     ],
   },
   caso: {

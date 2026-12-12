@@ -70,7 +70,10 @@ export function criarColunaAvisos(el: HTMLElement, aoIr: (a: AvisoNaColuna) => v
 
   function redesenhar(): void {
     const { lista, modo, proximo, extra, extraPare } = ultimo;
-    aside.replaceChildren();
+    // os nós fixos (data-fixo) nunca saem da coluna: tirar e pôr de novo faria o leitor de tela ler outra vez
+    for (const c of [...aside.children]) if (!c.hasAttribute('data-fixo')) c.remove();
+    const fechada = modo === 'faixa' && !porCima;
+    for (const c of aside.querySelectorAll<HTMLElement>('[data-fixo]')) c.hidden = fechada;
     if (modo === 'faixa') {
       const pare = lista.filter((x) => x.aviso.nivel === 'vermelho').length + extraPare;
       const confira = lista.filter((x) => x.aviso.nivel === 'amarelo').length;

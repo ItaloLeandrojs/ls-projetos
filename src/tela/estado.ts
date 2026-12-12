@@ -133,7 +133,7 @@ export const ERRO_AVISO_VERMELHO = 'Resolva os avisos vermelhos do caso antes de
 export const ERRO_LIMPEZA_CURTA = 'A limpeza de faixa precisa de pelo menos 3 cantos. Clique os cantos no mapa e feche com duplo clique.';
 export const ERRO_SEM_CASO = 'Falta o caso: abra o KMZ e o projeto, e resolva os avisos vermelhos.';
 export const ERRO_LARGURA = 'A largura da APP precisa ser um número maior que zero, em metros.';
-export const ERRO_SEM_KMZ = 'Abra primeiro o KMZ de Áreas Protegidas (passo 1).';
+export const ERRO_SEM_KMZ = 'Abra primeiro o KMZ de Áreas Protegidas em Bases do computador.';
 export const ERRO_CALCULO = 'Não consegui cruzar a rede nova com as áreas do KMZ: a conta deu erro. O caso e o resumo não valem até isso ser resolvido.';
 export const ERRO_BASE_ANTIGA = 'O KMZ guardado neste computador foi lido por uma versão antiga do site. Abra o KMZ de Áreas Protegidas de novo.';
 // a conta lançou (ex.: polígono quebrado no JSTS): vermelho claro, sem o erro em inglês, e nada do caso velho

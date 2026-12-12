@@ -540,7 +540,7 @@ describe('desenhos e memorial da SOP', () => {
   it('sem DXF aberto o CAD geral fica desligado com o motivo', () => {
     montar();
     expect(botao('sop:cad-geral').disabled).toBe(true);
-    expect(GRUPO().textContent).toContain('Falta o DXF do projeto (passo 2)');
+    expect(GRUPO().textContent).toContain('Falta o DXF do projeto (fase Obra, aba Projeto)');
   });
 
   it('CAD geral baixa <OS>_CAD_GERAL_PARALELISMO.dxf com o desenho acrescentado ao DXF aberto', async () => {

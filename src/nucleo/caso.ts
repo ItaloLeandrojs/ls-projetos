@@ -131,7 +131,7 @@ export function calcularCaso(rede: Rede, base: BaseAreas, confirmadas: AreaConfi
   const semTipo: Aviso[] = nSemTipo === 0 ? [] : [{
     nivel: 'vermelho', codigo: 'VAO_SEM_TIPO',
     texto: `${nSemTipo === 1 ? '1 vão novo sem tipo ficou' : `${nSemTipo} vãos novos sem tipo ficaram`} ${TEXTOS.vaosSemTipo}`,
-    comoCorrigir: 'No passo 3, clique em cada vão tracejado em amarelo (no mapa ou na coluna Tipo) e escolha MT, BT ou conjugada; se não for rede nova, marque como fora.',
+    comoCorrigir: 'Na fase Obra, aba Rede, clique em cada vão tracejado em amarelo (no mapa ou na coluna Tipo) e escolha MT, BT ou conjugada; se não for rede nova, marque como fora.',
   }];
   if (semVao && postesNovos.length === 0) {
     // sem rede nova não se cruza nada: dizer "sem área protegida" aqui seria falso verde

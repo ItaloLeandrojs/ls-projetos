@@ -269,7 +269,7 @@ describe('ocupacoesSop', () => {
     const a = avisoMalhaSemKm(semKm);
     expect(a?.nivel).toBe('amarelo');
     expect(a?.codigo).toBe('SOP_MALHA_SEM_KM');
-    expect(a?.comoCorrigir).toMatch(/abra .*malha da SOP de novo/);
+    expect(a?.comoCorrigir).toMatch(/Em Bases do computador, abra o arquivo da malha da SOP de novo/);
     expect(avisoMalhaSemKm(malhaReta())).toBeNull();
     expect(avisoMalhaSemKm({ tipo: 'DNIT', nome: 'x', linhas: [{ nome: 'BR-1', pts: [[0, 0], [1, 0]] }] })).toBeNull();
   });
