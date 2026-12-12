@@ -590,6 +590,11 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 .abas [role="tab"][aria-selected="true"] { color: var(--tinta); border-bottom-color: var(--tinta); }
 .abas [role="tab"][aria-disabled="true"] { cursor: not-allowed; }
 .painel-abas .corpo { padding-left: 0; }
+/* Abas presas no alto do painel ao rolar (a tabela da Rede com os vãos de fora fica longa).
+   O painel que rola tem 22px de respiro no alto: as abas grudam na borda (-22px) para nada aparecer por cima delas. */
+.painel:has(> .painel-abas) { scroll-padding-top: var(--altura-abas, 0px); }
+.painel-abas > .abas { position: sticky; top: -22px; z-index: 4; background: var(--papel); }
+.painel-abas .bloco-rede thead th { top: calc(var(--altura-abas, 0px) - 22px); z-index: 2; }
 
 /* Aba Projeto (Parte 2): bloco com título; fora das abas o bloco some do layout e fica como antes */
 .bloco { display: contents; }

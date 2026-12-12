@@ -744,6 +744,11 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     return (n === 1 && !!r.base) || (n === 2 && !!r.rede) || (n >= 3 && n <= 5 && depois) || (n === 7 && !!conferencia);
   }
 
+  // altura das abas presas no alto: o cabeçalho da tabela da Rede gruda logo abaixo delas
+  const medirAbas = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(([e]) => {
+    raiz.style.setProperty('--altura-abas', `${(e.target as HTMLElement).offsetHeight}px`);
+  });
+
   function desenhar() {
     const r = estado.ler();
     const atual = passoAtual(r);
@@ -842,6 +847,10 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
       });
     }
     raiz.replaceChildren(...filhos);
+    medirAbas?.disconnect();
+    const abas = emAbas ? raiz.querySelector<HTMLElement>(':scope > .abas') : null;
+    if (abas) { raiz.style.setProperty('--altura-abas', `${abas.offsetHeight}px`); medirAbas?.observe(abas); }
+    else raiz.style.removeProperty('--altura-abas');
     ext?.aoDesenhar?.(abertos);
     raiz.scrollTop = rolagemPainel;
     const tab = raiz.querySelector('.tabela-rolagem');
