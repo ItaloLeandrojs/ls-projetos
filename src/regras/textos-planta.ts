@@ -7,7 +7,7 @@ export const TEXTOS_PLANTA = {
   semLogoEnelTexto: 'A planta saiu sem o logo da Enel no carimbo.',
   semLogoEnelComo: 'Escolha a imagem do logo da Enel no passo 6b (Planta) e gere a planta de novo.',
   semUcTexto: 'A planta saiu sem a UC, porque o ponto da unidade consumidora não foi marcado.',
-  semUcComo: 'Marque a UC no mapa do passo 5a (UC do cliente) e gere a planta de novo.',
+  semUcComo: 'Marque a UC na fase Caso, aba UC, e gere a planta de novo.',
   semInicioFimTexto: 'A planta saiu sem as etiquetas de início e fim da rede, porque os postes novos não têm número.',
   semInicioFimComo: 'Numere os postes novos no DXF (P1, P2...) e gere a planta de novo.',
   semAlimentadorTexto: 'A planta saiu sem o alimentador no carimbo.',

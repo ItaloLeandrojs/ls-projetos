@@ -176,7 +176,7 @@ const entreTexto = (iv: Intervencao): string =>
   iv.trechos.map((t) => `entre ${nomeDoPoste(t.de, t.pts[0])} e ${nomeDoPoste(t.ate, t.pts[t.pts.length - 1])}`).join(' e ');
 const m2Texto = (m2: number): string => String(m2).replace('.', ',');
 
-function linhaIntervencao(iv: Intervencao, aoMudarM2: (id: string, texto: string) => void): HTMLElement {
+function linhaIntervencao(iv: Intervencao, aoMudarM2: (id: string, texto: string) => void, emAbas = false): HTMLElement {
   const m = iv.metros;
   const o = iv.orgao;
   const entre = entreTexto(iv);
@@ -197,8 +197,9 @@ function linhaIntervencao(iv: Intervencao, aoMudarM2: (id: string, texto: string
     entre ? h('div', { class: 'entre' }, `Trechos ${entre}.`) : null,
     ...iv.postesSemRede.map(({ poste, m2 }) => h('div', { class: 'ha' },
       `Poste novo ${poste.numero ? `P-${poste.numero} ` : ''}sem rede nova na área: `,
-      h('label', { class: 'larg' }, h('input', {
+      h('label', { class: 'larg' }, emAbas ? h('span', { class: 'rot' }, 'm² do poste') : null, h('input', {
         type: 'text', inputmode: 'decimal', value: m2Texto(m2), 'aria-label': `m² do poste ${poste.numero ?? poste.id}`,
+        'data-foco': `m2:${poste.id}`,
         onchange: (e) => aoMudarM2(poste.id, (e.target as HTMLInputElement).value),
       }), ' m²'))),
     h('p', { class: 'nota' }, 'Use o nome exatamente assim no memorial.'));
@@ -246,6 +247,8 @@ export interface ExtensaoPainel {
   feito?(id: string, r: Retrato): boolean | null;
   /** Avisa, depois de cada desenho, quais passos estão abertos (o mapa mostra as folhas da planta só com o 6b aberto). */
   aoDesenhar?(abertos: string[]): void;
+  /** Em abas: a pessoa vai abrir a aba `id` (clique, teclado ou aviso). Serve para desligar um clique no mapa que só vale em outra aba. */
+  aoTrocarAba?(id: string): void;
 }
 
 export interface OpcoesPainel {
@@ -259,10 +262,12 @@ export interface OpcoesPainel {
   mostrar?: (id: string) => boolean;
   /** Com ela verdadeira, os passos montados viram abas (uma aberta por vez) em vez de uma lista de details. */
   abas?: () => boolean;
+  /** Em abas: leva a pessoa a um passo de outra fase (a casca troca de fase e abre a aba). */
+  irPara?: (passo: string) => void;
 }
 
-/** Rótulo de cada aba da fase Obra; os outros passos usam o próprio título. */
-export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores' };
+/** Rótulo de cada aba das fases Obra e Caso; os outros passos usam o próprio título. */
+export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores', '5': 'Áreas e avisos', '5a': 'UC', '5b': 'Dados da obra' };
 
 export function salvarNoNavegador(nome: string, conteudo: Uint8Array | string, tipo: string): void {
   const url = URL.createObjectURL(new Blob([conteudo as BlobPart], { type: tipo }));
@@ -296,6 +301,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   let ultimoProjeto: Retrato['projeto'] = null;
   let erroBaixar: string | null = null;
   let copia: 'nao' | 'copiado' | 'falhou' = 'nao';
+  let resumoAberto = false; // aba Áreas e avisos: a pessoa abriu "Ver o texto" à mão; sobrevive ao redesenho
   let conferencia: { arquivo: string; itens: ItemConferencia[] } | null = null;
   let erroConferir: string | null = null;
   let zipLido: { bytes: Uint8Array; nome: string } | null = null;
@@ -559,7 +565,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
           h('div', { class: 'campos' }, h('button', { type: 'button', class: 'botao mini', onclick: () => estado.removerLimpeza(i) }, 'Tirar'))))),
       ...r.avisosArvores.map(blocoAviso),
       h('p', { class: 'ajuda' }, 'Poda drástica não existe: vira supressão. Com mais de 20 árvores, desenhe a área de limpeza de faixa.'),
-      h('button', { type: 'button', class: 'botao forte', onclick: () => { estado.cancelarModo(); avanco = '5'; desenhar(); } }, 'Seguir para o caso'),
+      h('button', { type: 'button', class: 'botao forte', onclick: () => { estado.cancelarModo(); seguirDe('4'); } }, 'Seguir para o caso'),
     ];
     return [h('section', { class: 'bloco bloco-arvores' }, cabecalho, ...corpo)];
   }
@@ -596,7 +602,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
       a.erro ? h('p', { class: 'erro', role: 'alert' }, a.erro) : null,
       h('div', { class: 'acoes' },
         h('button', { type: 'button', class: 'botao mini forte', onclick: () => estado.confirmarApp(i, largura()) }, 'Confirmar APP'),
-        h('label', { class: 'larg' }, 'Largura ', campo, ' m'),
+        opcoes.abas?.() ? h('label', { class: 'larg' }, h('span', { class: 'rot' }, 'Largura'), campo, ' m') : h('label', { class: 'larg' }, 'Largura ', campo, ' m'),
         h('button', { type: 'button', class: 'botao mini', onclick: () => estado.refazerApp(i, largura()) }, 'Ver no mapa'),
         h('button', { type: 'button', class: 'botao mini', onclick: () => estado.recusarApp(i) }, 'Não é APP')));
   }
@@ -612,6 +618,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   }
 
   function passo5(r: Retrato, caso: Caso): Filho[] {
+    const emAbas = opcoes.abas?.() ?? false;
     // o cartão de APP faz o papel do aviso APP_POSSIVEL da sua água (o aviso fala "de <nome da água>")
     const nomesComCartao = r.apps.map((a) => a.proposta.agua.nome);
     const cobertoPorCartao = (a: Aviso): boolean =>
@@ -622,25 +629,61 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const linhaDasArvores = linhaArvores(r.arvores, r.limpeza);
     const texto = resumoTexto(caso, r.projeto?.os ?? '', [...(linhaDasArvores ? [linhaDasArvores] : []), ...[...daArvore, ...r.avisosEmArea, ...r.avisosFaixa].map((a) => `Aviso: ${a.texto}`)]);
     const paraConferir = outros.length + r.appsPendentes;
+    const mudarM2 = (id: string, t: string) => {
+      const n = Number(t.trim().replace(',', '.'));
+      if (t.trim() === '' || !Number.isFinite(n) || n < 0) { erroM2 = ERRO_M2_TELA; desenhar(); return; }
+      erroM2 = null;
+      estado.mudarM2Poste(id, n);
+    };
+    const mensagensCopia = [
+      copia === 'copiado' ? h('p', { class: 'ok', role: 'status' }, 'Resumo copiado.') : null,
+      copia === 'falhou' ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Não consegui copiar sozinho. O texto abaixo está selecionado: use Ctrl+C.') : null,
+    ];
+    if (emAbas) {
+      // os avisos da rede saem daqui: a coluna e a aba Rede já os mostram (o Baixar continua travado por eles)
+      const daRede = outros.filter((a) => AVISOS_DA_REDE.has(a.codigo));
+      const doCaso = outros.filter((a) => !AVISOS_DA_REDE.has(a.codigo));
+      const nAreas = caso.intervencoes.length;
+      const nRede = daRede.length;
+      const contaCaso = doCaso.length + r.appsPendentes;
+      const resumo = h('details', { class: 'resumo', ontoggle: (e: Event) => { resumoAberto = (e.target as HTMLDetailsElement).open; } },
+        h('summary', {}, 'Ver o texto'),
+        h('pre', { class: 'resumo-txt' }, texto));
+      if (resumoAberto || copia === 'falhou') resumo.setAttribute('open', '');
+      return [
+        h('section', { class: 'bloco bloco-areas' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Áreas cruzadas'), h('span', { class: 'contagem' }, nAreas === 0 ? 'nenhuma área' : nAreas === 1 ? '1 área' : `${nAreas} áreas`)),
+          caso.municipio ? h('p', { class: 'ajuda' }, 'Município: ', h('strong', {}, caso.municipio)) : null,
+          erroM2 ? h('p', { class: 'erro', role: 'alert' }, erroM2) : null,
+          ...caso.intervencoes.map((iv) => linhaIntervencao(iv, mudarM2, true))),
+        h('section', { class: 'bloco bloco-avisos' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Avisos do caso'), h('span', { class: 'contagem' }, `${contaCaso} para conferir`)),
+          ...r.apps.map(cartaoApp),
+          ...doCaso.map(blocoAviso),
+          nRede > 0
+            ? h('button', { type: 'button', class: 'link', onclick: () => opcoes.irPara?.('3') },
+              nRede === 1 ? '1 aviso da rede: resolver na fase Obra' : `${nRede} avisos da rede: resolver na fase Obra`)
+            : null),
+        h('section', { class: 'bloco bloco-resumo' },
+          h('div', {}, h('button', { type: 'button', class: 'botao', onclick: () => void copiarResumo(texto) }, 'Copiar resumo')),
+          ...mensagensCopia,
+          resumo),
+        h('button', { type: 'button', class: 'botao forte', onclick: () => seguirDe('5') }, ext ? ext.seguirDo5 : 'Seguir para baixar'),
+      ];
+    }
     return [
       h('div', { class: 'resumo-topo' },
         h('span', { class: 'pilula' }, `${caso.intervencoes.length} áreas cruzadas`),
         h('span', { class: paraConferir ? 'pilula am' : 'pilula' }, `${paraConferir} avisos para conferir`)),
       caso.municipio ? h('p', { class: 'ajuda' }, 'Município: ', h('strong', {}, caso.municipio)) : null,
       erroM2 ? h('p', { class: 'erro', role: 'alert' }, erroM2) : null,
-      ...caso.intervencoes.map((iv) => linhaIntervencao(iv, (id, t) => {
-        const n = Number(t.trim().replace(',', '.'));
-        if (t.trim() === '' || !Number.isFinite(n) || n < 0) { erroM2 = ERRO_M2_TELA; desenhar(); return; }
-        erroM2 = null;
-        estado.mudarM2Poste(id, n);
-      })),
+      ...caso.intervencoes.map((iv) => linhaIntervencao(iv, mudarM2)),
       ...r.apps.map(cartaoApp),
       ...outros.map(blocoAviso),
       h('button', { type: 'button', class: 'botao', onclick: () => void copiarResumo(texto) }, 'Copiar resumo'),
-      copia === 'copiado' ? h('p', { class: 'ok', role: 'status' }, 'Resumo copiado.') : null,
-      copia === 'falhou' ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Não consegui copiar sozinho. O texto abaixo está selecionado: use Ctrl+C.') : null,
+      ...mensagensCopia,
       h('pre', { class: 'resumo-txt' }, texto),
-      h('button', { type: 'button', class: 'botao forte', onclick: () => { avanco = seguinte('5'); desenhar(); } }, ext ? ext.seguirDo5 : 'Seguir para baixar'),
+      h('button', { type: 'button', class: 'botao forte', onclick: () => seguirDe('5') }, ext ? ext.seguirDo5 : 'Seguir para baixar'),
     ];
   }
 
@@ -725,7 +768,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     if (n === 4) return !r.caso ? 'depois da rede' : (feito ?? 'se houver');
     if (n === 2 && !r.base) return 'abra o KMZ primeiro';
     if (n === 3 && !r.rede) return 'depois do projeto';
-    if (n === 5) return r.bloqueio ? 'resolva o aviso vermelho do passo 3' : !r.caso ? 'depois da rede' : (feito ?? '');
+    if (n === 5) return r.bloqueio ? 'resolva o aviso vermelho da rede' : !r.caso ? 'depois da rede' : (feito ?? '');
     if (n === 6) return !r.caso ? 'depois do caso' : (feito ?? '');
     if (n === 7) return feito ?? 'antes de mandar ao órgão';
     return feito ?? (n === 3 ? 'quais vãos são rede nova' : '');
@@ -754,7 +797,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const atual = passoAtual(r);
     if (pos(atual) < pos('3')) avanco = '';
     // outro KMZ ou outro projeto: o que estava escrito nos campos de largura é de outra obra
-    if (r.base !== ultimaBase || r.projeto !== ultimoProjeto) { larguras.clear(); fixados.clear(); mostrarFora = false; ultimaBase = r.base; ultimoProjeto = r.projeto; }
+    if (r.base !== ultimaBase || r.projeto !== ultimoProjeto) { larguras.clear(); fixados.clear(); mostrarFora = false; resumoAberto = false; ultimaBase = r.base; ultimoProjeto = r.projeto; }
     if (atual !== atualAnterior) { abertura.clear(); atualAnterior = atual; }
 
     // foco e rolagem sobrevivem ao redesenho (a tabela muda a cada clique; os campos do 5b, a cada letra)
@@ -773,7 +816,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const emAbas = opcoes.abas?.() ?? false;
     raiz.classList.toggle('painel-abas', emAbas);
     const corpoDe = (id: string): Filho[] =>
-      daExtensao(id) ? ext!.corpo(id, r, { seguir: () => { avanco = seguinte(id); desenhar(); }, desenhar }) : corpoDoPasso(Number(id), r);
+      daExtensao(id) ? ext!.corpo(id, r, { seguir: () => seguirDe(id), desenhar }) : corpoDoPasso(Number(id), r);
     const legendaDe = (id: string): string => (daExtensao(id) ? ext!.legenda(id, r) : legendaDoPasso(Number(id), r));
 
     let filhos: HTMLElement[];
@@ -891,11 +934,25 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     }));
   }
 
+  // "Seguir": o passo seguinte vira o atual; em abas, se ele é uma das abas da fase, abre-a (senão a aba aberta ficaria onde estava)
+  function seguirDe(id: string) {
+    avanco = seguinte(id);
+    const prox = avanco;
+    const emAbas = opcoes.abas?.() ?? false;
+    if (emAbas && prox !== id && (opcoes.mostrar?.(prox) ?? true) && !travado(prox, estado.ler())) abrirAba(prox);
+    else {
+      desenhar();
+      // o seguinte é de outra fase: a casca troca de fase, abre o passo e põe o foco
+      if (emAbas && prox !== id && !(opcoes.mostrar?.(prox) ?? true)) opcoes.irPara?.(prox);
+    }
+  }
+
   // única porta de troca de aba (clique e abrir()): sair da aba Árvores desliga o clique no mapa, como "Seguir para o caso"
   function abrirAba(id: string) {
     abertura.clear(); // em abas só uma fica aberta
     abertura.set(id, true);
     if (id !== '4' && estado.ler().modoMapa) estado.cancelarModo();
+    ext?.aoTrocarAba?.(id);
     desenhar();
   }
 

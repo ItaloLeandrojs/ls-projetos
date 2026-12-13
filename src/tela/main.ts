@@ -76,12 +76,14 @@ const mapa = criarMapa(document.getElementById('palco')!, {
   fecharLimpeza: () => estado.fecharLimpeza(),
 }, (p: Pt | null) => barra.cursor(p));
 let plantaAberta = false; // passo 6b aberto: o mapa mostra o quadro de cada folha
+let irAoPasso: ((passo: string) => void) | null = null; // ligado quando a casca nasce (o painel é criado antes dela)
 let faseAtual: Fase = 'obra'; // o painel mostra só os passos da fase atual (a casca troca)
 const painelKit = criarPainelKit(document.getElementById('passos')!, kit, estado, {
   topo: document.getElementById('caso-salvo'),
   aoPlantaAberta: (aberta) => { plantaAberta = aberta; mapa.atualizar(entradaDoMapa()); },
   mostrar: (id) => faseDoPasso(id) === faseAtual,
-  abas: () => faseAtual === 'obra',
+  abas: () => faseAtual === 'obra' || faseAtual === 'caso',
+  irPara: (passo) => irAoPasso?.(passo),
 });
 document.getElementById('ajustar')!.addEventListener('click', () => mapa.ajustar());
 ligarLegenda(document.getElementById('legenda-bt') as HTMLButtonElement, document.getElementById('legenda')!, (q) => window.matchMedia(q));
@@ -164,7 +166,7 @@ function montarCasca(): void {
     painel: {
       situacao: () => painelKit.situacao(),
       abrir: (id) => painelKit.abrir(id),
-      mostrarFase: (f) => { faseAtual = f; painelKit.desenhar(); guia.mostrar(f); },
+      mostrarFase: (f) => { if (f !== faseAtual && kit.ler().escolhendoUc) kit.cancelarUc(); faseAtual = f; painelKit.desenhar(); guia.mostrar(f); },
     },
     avisosSop: () => [], // Parte 1: os avisos da SOP ficam dentro do bloco da SOP, em Documentos
     local,
@@ -172,5 +174,6 @@ function montarCasca(): void {
     abrirBases: () => bases.abrir(),
     aoMostrarEntrada: () => entrada.desenhar(),
   });
+  irAoPasso = (passo) => casca.irParaPasso(passo);
   estado.aoMudar(() => { if (!document.getElementById('entrada')!.hidden) entrada.desenhar(); });
 }

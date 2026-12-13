@@ -215,7 +215,7 @@ export const TEXTOS_CASO_SALVO = {
   // brief da Tarefa 17: hash do projeto diferente do salvo
   outroProjeto: 'este caso foi salvo com outro arquivo de projeto; confira a rede',
   outroProjetoComo: 'O projeto aberto não é o mesmo arquivo de quando o caso foi salvo. Confira no mapa as marcas da rede, as APPs e as árvores antes de baixar.',
-  semProjeto: 'Abra o KMZ e o projeto da obra (passos 1 e 2) antes de abrir o caso salvo.',
+  semProjeto: 'Abra o KMZ (em Bases do computador) e o projeto da obra (fase Obra) antes de abrir o caso salvo.',
   naoBate: 'Este caso salvo não bate com o projeto aberto: ele inclui camadas que este desenho não tem. Abra o projeto com que o caso foi salvo.',
 };
 
@@ -228,8 +228,8 @@ export const TEXTOS_ESTADO_KIT = {
   comoPapelFaltando: 'Escolha na lista o que é cada um desses arquivos (ART, CVT, CAD, planta...) e monte o kit de novo.',
   semRegional: 'Escolha a regional da pasta antes de montar o kit',
   porqueSemRegional: 'O nome da pasta do kit termina com a regional (FORTALEZA, NORTE, SUL...).',
-  comoSemRegional: 'Escolha a regional nos dados da obra (passo 5b).',
-  vermelhoAntesDoKit: 'Resolva os avisos vermelhos do caso e dos dados da obra (passo 5b) antes de montar o kit',
+  comoSemRegional: 'Escolha a regional na fase Caso, aba Dados da obra.',
+  vermelhoAntesDoKit: 'Resolva os avisos vermelhos do caso e dos dados da obra (fase Caso) antes de montar o kit',
   naoMontou: 'O kit não foi montado',
   comoNaoMontou: 'Corrija o que a mensagem diz e monte o kit de novo.',
   conferenciaFalhou: 'Não consegui conferir este zip: a conferência deu erro.',
@@ -245,10 +245,10 @@ export const TEXTOS_PAINEL_KIT = {
   porqueCasoOutroProjeto: 'Se o desenho mudou depois que o caso foi salvo, as marcas da rede podem não bater mais, e os metros do kit saem errados.',
   naoAssinado: 'Há {n}: {lista}',
   porqueNaoAssinado: 'O site só põe a assinatura do responsável técnico quando nada está vermelho, e o kit não monta enquanto houver vermelho. A planilha sai sem a assinatura, e o memorial com a nota em amarelo "{nota}"',
-  comoNaoAssinado: 'Corrija os vermelhos (o caso no passo 5, os dados da obra no passo 5b) e baixe o memorial e a planilha de novo.',
+  comoNaoAssinado: 'Corrija os vermelhos (na fase Caso: abas Áreas e avisos e Dados da obra) e baixe o memorial e a planilha de novo.',
   semAssinatura: 'A assinatura do responsável técnico não está guardada neste computador.',
   porqueSemAssinatura: 'Sem a imagem, o memorial e a planilha saem sem a assinatura; o memorial leva a nota em amarelo "{nota}", que a conferência do passo 7 acusa.',
-  comoSemAssinatura: 'Guarde a imagem PNG da assinatura em "Guardado neste computador", no passo 5b.',
+  comoSemAssinatura: 'Guarde a imagem PNG da assinatura em "Guardado neste computador", na fase Caso, aba Dados da obra.',
   assinados: 'Nenhum vermelho: o memorial e a planilha saem assinados por {rt}.',
   figuraSemImagem: 'sem imagem: o memorial baixa mesmo assim, com a marca amarela "[PREENCHER: solte a imagem da Figura {n} no site]" no lugar',
   travaFiguras: 'Só baixa depois de marcar "Conferi". Olhe a lista: principalmente as imagens achadas "pela ordem".',

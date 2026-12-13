@@ -42,7 +42,7 @@ export const folgaMetros = (esperado: number): number => Math.max(2, 0.03 * espe
 const TEXTO_FOLGA = 'O KML e o CAD costumam diferir um pouco.';
 const TIPOS: TipoRede[] = ['MT', 'BT', 'CONJ'];
 const NOME_TIPO: Record<TipoRede, string> = { MT: 'média tensão', BT: 'baixa tensão', CONJ: 'conjugada' };
-const AVISO_PASSOS = 'Para conferir as áreas e o órgão, faça os passos 1 a 5 com o KML da rede deste zip.'; // desenho §8.1
+const AVISO_PASSOS = 'Para conferir as áreas e o órgão, abra a obra no site com o KML da rede deste zip, até a fase Caso.'; // desenho §8.1
 
 // Uma frase do texto: o original (para citar) e a versão de busca, sem acento e minúscula, com o mesmo comprimento.
 interface Frase { o: string; b: string }
@@ -575,7 +575,7 @@ export function conferirTexto(texto: string, ctx: ContextoTexto): ItemConferenci
   if (os === '') {
     // sem a OS do kit não há o que procurar
     itens.push(item('amarelo', 'OS', 'OS do kit não conferida', 'O site não achou a OS do kit (nem projeto aberto, nem a pasta "<OS>_PROCESSO DOCUMENTAL_..." no zip), então a OS do texto não foi conferida.',
-      'Abra o projeto desta obra nos passos 1 e 2, ou monte o zip com a pasta "<OS>_PROCESSO DOCUMENTAL_<REGIONAL>".'));
+      'Abra o projeto desta obra na fase Obra, ou monte o zip com a pasta "<OS>_PROCESSO DOCUMENTAL_<REGIONAL>".'));
   } else if (citaOs) itens.push(verde('OS', 'OS do kit no texto', `O texto cita a OS ${os}.`));
   else if (outras.length) {
     itens.push(item('vermelho', 'OS', 'O texto cita outra OS',
@@ -956,7 +956,7 @@ export function conferirPlanilha(
   const osCurta = ctx.os.trim().replace(/^0+/, '');
   if (ctx.os.trim() === '') {
     itens.push(item('amarelo', 'PLANILHA_ASSUNTO', 'Assunto da A1 não conferido', 'O site não achou a OS do kit, então a OS e as áreas do assunto da A1 não foram conferidas.',
-      'Abra o projeto desta obra nos passos 1 e 2, ou monte o zip com a pasta "<OS>_PROCESSO DOCUMENTAL_<REGIONAL>".'));
+      'Abra o projeto desta obra na fase Obra, ou monte o zip com a pasta "<OS>_PROCESSO DOCUMENTAL_<REGIONAL>".'));
   } else if (!lido) {
     itens.push(item('amarelo', 'PLANILHA_ASSUNTO', 'Assunto da A1 não lido',
       ctx.assunto?.trim() ? `A linha do assunto ${citaAssunto} não segue o modelo "SOB <OS>_PROCESSO DOCUMENTAL_...".` : 'A célula A1 não tem a linha do assunto "SOB <OS>_PROCESSO DOCUMENTAL_...".',
@@ -987,7 +987,7 @@ export function conferirPlanilha(
         else {
           itens.push(item('amarelo', 'PLANILHA_ASSUNTO', 'Assunto da A1: a posição da UC não foi conferida',
             `A A1 diz ${citaAssunto}; a parte da rede confere, mas a UC não foi marcada no passo 5a, então o site não sabe se o assunto leva a parte da UC.`,
-            'Marque a UC no passo 5a e confira o kit de novo.'));
+            'Marque a UC na fase Caso, aba UC, e confira o kit de novo.'));
         }
       } else {
         itens.push(item('vermelho', 'PLANILHA_ASSUNTO', 'O assunto da A1 não combina com a UC e a rede',

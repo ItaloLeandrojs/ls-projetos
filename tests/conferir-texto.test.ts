@@ -475,13 +475,13 @@ describe('conferirTexto: amarelos', () => {
     }
   });
 
-  it('caso null: amarelo dos passos 1 a 5 e nenhum vermelho de área', () => {
+  it('caso null: amarelo pedindo a obra até a fase Caso e nenhum vermelho de área', () => {
     const { texto, ctx } = montar();
     const semCaso: ContextoTexto = { ...ctx, caso: null, rede: null, nomesDaBase: [], metrosZip: null };
     const t = troca(texto, 'APP DO AÇUDE EXEMPLO', 'APP DA LAGOA EXEMPLO');
     const itens = conferirTexto(t, semCaso);
     expect(codigos(itens, 'vermelho')).toEqual([]);
-    const a = de(itens, 'amarelo').find((i) => i.porque.includes('faça os passos 1 a 5 com o KML da rede deste zip') || i.titulo.includes('faça os passos 1 a 5 com o KML da rede deste zip'));
+    const a = de(itens, 'amarelo').find((i) => i.porque.includes('abra a obra no site com o KML da rede deste zip, até a fase Caso') || i.titulo.includes('abra a obra no site com o KML da rede deste zip, até a fase Caso'));
     expect(a).toBeDefined();
   });
 

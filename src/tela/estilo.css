@@ -48,6 +48,7 @@ body {
 ::-webkit-scrollbar-track { background: transparent; }
 abbr[title] { text-decoration: underline dotted var(--texto-3); text-underline-offset: 3px; cursor: help; }
 code { font-family: var(--fonte-dado); font-size: 12.5px; color: var(--texto-2); }
+.topo code { font-size: 13px; }
 p { margin: 0; }
 
 /* Painel */
@@ -180,7 +181,7 @@ tfoot td { border-bottom: 0; color: var(--texto-2); font-weight: 600; padding-to
 .camadas .l { display: flex; align-items: center; gap: 8px; }
 .camadas .l i { width: 18px; height: 0; border-top-width: 3px; border-top-style: solid; }
 .camadas .l i.area { width: 14px; height: 10px; border-width: 1.5px; border-style: solid; border-radius: 2px; }
-.status { display: flex; align-items: center; gap: 18px; padding: 0 16px; background: var(--painel); border-top: 1px solid var(--linha); font-size: 12px; color: var(--texto-3); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
+.status { display: flex; align-items: center; gap: 18px; padding: 0 16px; background: var(--painel); border-top: 1px solid var(--linha); font-size: 13px; color: var(--texto-3); font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
 .status b { color: var(--texto-2); font-weight: 600; }
 .status .dir { margin-left: auto; }
 
@@ -644,6 +645,33 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 .painel-abas .arvore .t input[type="text"] { box-sizing: border-box; width: min(180px, 100%); height: 36px; padding: 0 8px; font: inherit; font-size: 15px; font-weight: 600; color: var(--tinta); background: var(--painel); border: 1px solid var(--linha-forte); border-radius: var(--raio); }
 .painel-abas .avisos-modo { gap: 8px; }
 
+/* Aba Áreas e avisos (redesign, parte 3): cartões das áreas, avisos do caso e resumo atrás de "Ver o texto" */
+.painel-abas .bloco-areas .cartao { background: var(--papel-3); border: 1px solid var(--linha); border-left: 3px solid var(--verde); padding: 12px 14px; gap: 10px; }
+.painel-abas .bloco-areas .cartao.atencao { border-left-color: var(--amarelo); }
+.painel-abas .cartao h2 { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.painel-abas .cartao .tipo-area, .painel-abas .cartao .orgaos, .painel-abas .cartao .entre { font-size: 13.5px; }
+.painel-abas .cartao .orgaos { background: var(--papel); }
+.painel-abas .cartao .nota { font-size: 13px; }
+.painel-abas .cartao .nums { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.painel-abas .cartao .nums div { background: var(--papel); padding: 8px 4px; }
+.painel-abas .cartao .nums b { font-family: var(--fonte-dado); font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.painel-abas .cartao .nums span { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .cartao .ha { font-size: 15px; }
+.painel-abas .cartao .ha b { font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; }
+.painel-abas .cartao .larg { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 4px 6px; font-size: 13px; }
+.painel-abas .cartao .larg .rot { grid-column: 1 / -1; font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .cartao .larg input { box-sizing: border-box; width: calc(8ch + 24px); max-width: 100%; height: 36px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.painel-abas .bloco-avisos .aviso .larg { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: center; gap: 4px 6px; }
+.painel-abas .bloco-avisos .aviso .larg .rot { grid-column: 1 / -1; font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .bloco-avisos .aviso .larg input { box-sizing: border-box; width: calc(6ch + 24px); max-width: 100%; height: 36px; font-size: 15px; font-variant-numeric: tabular-nums; }
+.painel-abas .bloco-avisos .aviso .acoes { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.painel-abas .bloco-avisos .link { justify-self: start; text-align: left; }
+.painel-abas .bloco-resumo { gap: 8px; }
+.painel-abas .bloco-resumo .botao { min-height: 36px; }
+.painel-abas details.resumo > summary { display: flex; align-items: center; min-height: 36px; padding: 0 2px; font-size: 15px; font-weight: 600; cursor: pointer; }
+.painel-abas details.resumo[open] > summary { margin-bottom: 6px; }
+.painel-abas .resumo-txt { font-size: 13px; overflow-wrap: anywhere; }
+
 /* Legenda "No mapa" fechável (redesign, parte 2): em tela pequena vira o botão "Legenda" ao lado de Ajustar tela */
 .camadas { font-size: 13px; }
 .camadas h2 { font-size: 13px; }
@@ -653,3 +681,55 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 #avisos .erro { font-size: 13px; margin: 0 0 12px; }
 #avisos [data-fixo]:empty { display: none; }
 body[data-fase="documentos"] #legenda-bt, body[data-fase="kit"] #legenda-bt { display: none; }
+
+/* Aba UC (Parte 3): candidatos em linhas de 44 px, cartão da UC marcada */
+.painel-abas .cand { grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: 10px; min-height: 44px; padding: 6px 12px; background: var(--papel-3); border: 1px solid var(--linha); }
+.painel-abas .cand:has(input:checked) { border-color: var(--amarelo-borda); }
+.painel-abas .cand input { width: 18px; height: 18px; margin: 0; }
+.painel-abas .cand .nome { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.painel-abas .cand .det { font-size: 13px; color: var(--tinta-3); font-variant-numeric: tabular-nums; }
+.painel-abas .cand .marca { font-size: 13px; }
+.painel-abas .bloco-uc .acoes-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.painel-abas .bloco-uc .cartao { background: var(--papel-3); border: 1px solid var(--linha); border-left: 3px solid var(--linha-forte); padding: 12px 14px; gap: 10px; }
+.painel-abas .bloco-uc .cartao dl, .painel-abas .bloco-uc .cartao dt, .painel-abas .bloco-uc .cartao dd { font-size: 15px; overflow-wrap: anywhere; }
+.painel-abas .bloco-uc .cartao dt { font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .bloco-uc .cartao dd b { font-family: var(--fonte-dado); font-weight: 600; font-variant-numeric: tabular-nums; }
+.painel-abas .bloco-uc .botao { min-height: 36px; }
+
+/* Aba Dados da obra (Parte 3): seções que abrem e fecham, rótulo em cima, caixas curtas nos números */
+.painel-abas .secao > summary { min-height: 44px; padding: 6px 12px; gap: 10px; font-size: 15px; font-weight: 600; }
+.painel-abas .secao > summary small { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .secao > summary .pilula { font-size: 13px; padding: 1px 10px; }
+.painel-abas .secao .dentro { padding: 12px 12px 14px; gap: 12px; }
+.painel-abas .cx > label, .painel-abas .cx > .rot, .painel-abas fieldset.cx > legend { font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .cx .nota { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .cx .nota .link { font-size: 13px; }
+.painel-abas .cx input[type="text"], .painel-abas .cx input[type="date"], .painel-abas .cx select { height: 36px; font-size: 15px; }
+.painel-abas .cx input.dado { font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; }
+.painel-abas .cx input[type="date"] { width: auto; max-width: 100%; min-width: 0; }
+.painel-abas .cx textarea { font-size: 15px; min-height: 96px; }
+.painel-abas .duas { grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); }
+.painel-abas .opcoes { font-size: 15px; }
+.painel-abas .opcoes label { min-height: 36px; }
+.painel-abas .confirma-solta { min-height: 36px; }
+.painel-abas .cx input[data-foco="interessado.cep"] { box-sizing: border-box; width: calc(9ch + 24px); max-width: 100%; }
+.painel-abas .cx input[data-foco="empresa.cnpj"] { box-sizing: border-box; width: calc(18ch + 24px); max-width: 100%; }
+.painel-abas .cx input[data-foco="rt.rnp"] { box-sizing: border-box; width: calc(12ch + 24px); max-width: 100%; }
+.painel-abas .cx input[data-foco="obra.alimentador"], .painel-abas .cx input[data-foco="obra.csi"] { box-sizing: border-box; width: calc(10ch + 24px); max-width: 100%; }
+.painel-abas .cx input[data-foco^="retirada.metros."] { box-sizing: border-box; width: calc(8ch + 24px); max-width: 100%; }
+.painel-abas .cx input[data-foco="retirada.postes"] { box-sizing: border-box; width: calc(4ch + 24px); max-width: 100%; }
+.painel-abas .postes { border-collapse: collapse; }
+.painel-abas .postes th { font-size: 13px; font-weight: 600; color: var(--tinta-3); }
+.painel-abas .postes td { font-size: 14px; padding: 4px 8px 4px 0; vertical-align: middle; }
+.painel-abas .postes input { box-sizing: border-box; padding: 0 8px; text-align: right; font-variant-numeric: tabular-nums; }
+.painel-abas .postes input[data-foco$=".altura"] { width: calc(5ch + 24px); max-width: 100%; }
+.painel-abas .postes input[data-foco$=".daN"] { width: calc(5ch + 24px); max-width: 100%; }
+.painel-abas .postes input[data-foco$=".quantidade"] { width: calc(4ch + 24px); max-width: 100%; }
+.painel-abas .postes tfoot td { font-size: 14px; font-weight: 600; }
+.painel-abas .postes tfoot td.n { font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; text-align: right; }
+.painel-abas .postes .link { min-height: 36px; }
+.painel-abas .secao .arquivo .det { font-size: 13px; color: var(--tinta-3); overflow-wrap: anywhere; }
+.painel-abas .secao .arquivo code { font-size: 13px; overflow-wrap: anywhere; }
+.painel-abas .secao .acoes { flex-wrap: wrap; }
+.painel-abas .secao .botao.mini { min-height: 36px; }
+.painel-abas .secao .soltar { font-size: 13px; }

@@ -39,6 +39,8 @@ export interface OpcoesPainelKit {
   mostrar?: (id: string) => boolean;
   /** Com ela verdadeira, os passos montados viram abas (a fase Obra). */
   abas?: () => boolean;
+  /** Em abas: leva a um passo de outra fase (a casca liga isto a irParaPasso). */
+  irPara?: (passo: string) => void;
 }
 
 const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -388,7 +390,18 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
         h('div', { class: 'acoes' }, botaoMarcar('botao mini forte'))), clique);
     }
     if (k.uc && trocandoUc) corpo.push(h('div', {}, h('button', { type: 'button', class: 'link', onclick: () => { trocandoUc = false; redesenhar(); } }, 'manter a UC de antes')));
-    corpo.push(h('button', { type: 'button', class: 'botao forte', 'data-foco': 'seguir:5a', onclick: () => { if (k.escolhendoUc) kit.cancelarUc(); ctx.seguir(); } }, 'Seguir para os dados da obra'));
+    const seguir = h('button', { type: 'button', class: 'botao forte', 'data-foco': 'seguir:5a', onclick: () => { if (k.escolhendoUc) kit.cancelarUc(); ctx.seguir(); } }, 'Seguir para os dados da obra');
+    if (opcoes.abas?.()) {
+      const n = k.candidatosUc.length;
+      const contagem = k.uc && !trocandoUc ? 'marcada' : n > 0 ? `${plural(n, 'bloco', 'blocos')} no desenho` : 'falta marcar';
+      return [
+        h('section', { class: 'bloco bloco-uc' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'UC do cliente'), h('span', { class: 'contagem' }, contagem)),
+          ...corpo),
+        seguir,
+      ];
+    }
+    corpo.push(seguir);
     return corpo;
   }
 
@@ -488,7 +501,9 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     const est = estadoDasSecoes(r, k);
     const ids = [...est.keys()];
     const primeira = ids.find((id) => id !== 'gom' && est.get(id)!.pil.classe !== 'ok');
-    const padrao = (id: string) => est.get(id)!.pil.classe === 'verm' || id === primeira || (id === 'gom' && !d.gom);
+    // em abas, "Guardado neste computador" só abre sozinha se faltar a empresa ou o responsável técnico (sem assinatura não basta)
+    const padrao = (id: string) => (id === 'guardado' && opcoes.abas?.() ? !k.empresa || !k.rt
+      : est.get(id)!.pil.classe === 'verm' || id === primeira || (id === 'gom' && !d.gom));
     const avisos = (s: string) => k.avisosDados.filter((a) => SECAO_DO_AVISO[a.codigo] === s).map((a) => avisoKit(a));
     const S = (id: string, titulo: string, dentro: Filho[]) => secao(id, titulo, est.get(id)!.resumo, est.get(id)!.pil, padrao(id), dentro);
     const m = metros(r);
@@ -952,7 +967,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       const a = conferencia8.itens.filter((i) => i.nivel === 'amarelo').length;
       return `${plural(v, 'vermelho', 'vermelhos')} · ${plural(a, 'amarelo', 'amarelos')}`;
     }
-    if (!r.caso) return 'depois do caso';
+    if (!r.caso) return id === '5a' || id === '5b' ? 'depois da rede' : 'depois do caso'; // 5a e 5b são abas do Caso, como o 5
     if (id === '5a') {
       if (k.uc) return `UC em ${coordTexto(k.uc.ponto)}`;
       if (k.escolhendoUc) return 'clique no mapa onde fica a UC';
@@ -993,6 +1008,8 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
   const extensaoKit: ExtensaoPainel = {
     passos: PASSOS_KIT,
     seguirDo5: 'Seguir para a UC',
+    // o clique da UC só vale na aba UC: trocar de aba o desliga, como "Seguir para os dados da obra"
+    aoTrocarAba: (id) => { if (id !== '5a' && kit.ler().escolhendoUc) kit.cancelarUc(); },
     corpo,
     legenda,
     livre: (id) => id === '8',
@@ -1043,7 +1060,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
 
   kit.aoMudar(sincronizar); // antes do painel e do topo: eles desenham já com o que sobrou
   sincronizar();
-  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
+  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, irPara: opcoes.irPara, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
   kit.aoMudar(desenharTopo);
   desenharTopo();
   return { desenhar: () => { redesenhar(); desenharTopo(); }, situacao: () => painel!.situacao(), abrir: (id) => painel!.abrir(id) };

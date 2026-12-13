@@ -30,6 +30,8 @@ export interface DepsCasca {
 
 export interface Casca {
   irPara(f: Fase): void;
+  /** Vai à fase do passo, abre a aba (ou o passo) e põe o foco nela; é o que o clique num aviso da coluna faz. */
+  irParaPasso(passo: string): void;
   fase(): Fase;
   mostrarEntrada(sim: boolean): void;
   /** Processos da obra que vai abrir (caminho "Obra nova"); valem para a próxima OS aberta. */
@@ -112,17 +114,21 @@ export function criarCasca(deps: DepsCasca): Casca {
 
   // ---------- peças ----------
   const etapas = criarEtapas(porId('etapas'), (f) => irPara(f));
+  function irParaPasso(passo: string, daFase: Fase | null = faseDoPasso(passo)): void {
+    if (!daFase) return;
+    irPara(daFase);
+    if (fase === daFase) {
+      painel.abrir(passo); // depois de trocar de fase: o painel só abre o que ele desenhou
+      (document.querySelector<HTMLElement>(`[data-foco="aba:${passo}"]`)
+        ?? document.querySelector<HTMLElement>(`summary[data-foco="passo:${passo}"]`))?.focus();
+    }
+  }
   const coluna = criarColunaAvisos(avisosEl, (x: AvisoNaColuna) => {
     if (x.passo === 'sop') {
       irPara('documentos');
       sopEl.scrollIntoView?.({ block: 'start' });
     } else {
-      irPara(x.fase);
-      if (fase === x.fase) {
-        painel.abrir(x.passo); // depois de trocar de fase: o painel só abre o que ele desenhou
-        (document.querySelector<HTMLElement>(`[data-foco="aba:${x.passo}"]`)
-          ?? document.querySelector<HTMLElement>(`summary[data-foco="passo:${x.passo}"]`))?.focus();
-      }
+      irParaPasso(x.passo, x.fase);
     }
     coluna.abrirPorCima(false);
   });
@@ -269,7 +275,7 @@ export function criarCasca(deps: DepsCasca): Casca {
   mostrarEntrada(!(g.continuando || g.esperandoKmz));
 
   return {
-    irPara, fase: () => fase, mostrarEntrada,
+    irPara, irParaPasso, fase: () => fase, mostrarEntrada,
     definirProcessos(p) { pendentes = [...p]; processos = [...p]; },
     continuar() { pendentes = null; irPara(inicial()); },
     desligar() {

@@ -15,7 +15,7 @@ export const TEXTOS_GUIA: Record<Fase, { titulo: string; texto: string[] }> = {
     texto: [
       'Com a rede pronta, o site cruza o traçado com o mapa de áreas protegidas do Ceará (APP, unidade de conservação, terra indígena, quilombola, assentamento) e com as faixas de domínio das rodovias e da ferrovia.',
       'O resultado é o caso da obra: que órgão analisa, que documentos o kit precisa e quantos metros de rede passam em cada área.',
-      'Os avisos "Pare" precisam ser resolvidos antes de baixar os documentos. Os avisos "Confira" pedem só uma olhada sua. Depois, preencha a UC do cliente e os dados da obra.',
+      'Os avisos "Pare" precisam ser resolvidos antes de baixar os documentos. Os avisos "Confira" pedem só uma olhada sua. Depois, preencha as abas UC e Dados da obra.',
     ],
   },
   documentos: {

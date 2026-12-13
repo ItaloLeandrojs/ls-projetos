@@ -67,6 +67,16 @@ const abrir = (...a: Parameters<typeof montar>) => { const m = montar(...a); atu
 afterEach(() => { atual?.desligar(); atual = null; });
 beforeEach(() => { window.innerWidth = 1280; });
 
+describe('casca: irParaPasso', () => {
+  it('troca para a fase do passo e abre o passo no painel', () => {
+    const m = abrir({ guardado: COM_OS, armazenado: { 'ka-fase': 'obra' } });
+    expect(m.casca.fase()).toBe('obra');
+    m.casca.irParaPasso('6');
+    expect(m.casca.fase()).toBe('documentos');
+    expect(m.painel.abrir).toHaveBeenCalledWith('6');
+  });
+});
+
 describe('casca: entrada ou fase ao carregar', () => {
   it('sem OS guardada mostra a entrada', () => {
     abrir();
@@ -408,6 +418,34 @@ describe('casca: achados da revisão final', () => {
     [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Vão novo sem tipo'))!.click();
     expect(m.painel.abrir).toHaveBeenCalledWith('3');
     expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:3"]'));
+  });
+
+  it('aviso dos dados da obra leva à fase Caso com o foco na aba Dados da obra', () => {
+    const m = abrir({ guardado: COM_OS, r: { caso: { avisos: [] } as never }, k: { avisosDados: [av('vermelho', 'POSTES_NAO_BATEM', 'Postes não batem')] } });
+    m.painel.abrir.mockImplementation((id: string) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('data-foco', `aba:${id}`);
+      document.getElementById('passos')!.append(b);
+    });
+    [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Postes não batem'))!.click();
+    expect(m.casca.fase()).toBe('caso');
+    expect(m.painel.abrir).toHaveBeenCalledWith('5b');
+    expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:5b"]'));
+  });
+
+  it('aviso do caso leva à fase Caso com o foco na aba Áreas e avisos', () => {
+    const m = abrir({ guardado: COM_OS, r: { caso: { avisos: [av('vermelho', 'AREA_X', 'Rede dentro de área X')] } as never } });
+    m.painel.abrir.mockImplementation((id: string) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('data-foco', `aba:${id}`);
+      document.getElementById('passos')!.append(b);
+    });
+    [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Rede dentro de área X'))!.click();
+    expect(m.casca.fase()).toBe('caso');
+    expect(m.painel.abrir).toHaveBeenCalledWith('5');
+    expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:5"]'));
   });
 
   it('ao sair da entrada o foco vai para o botão da fase atual', () => {
