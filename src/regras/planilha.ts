@@ -131,7 +131,7 @@ export const TEXTOS_PLANILHA = {
   escolhaNaLista: 'escolha na lista ao abrir no Excel',
   semAssunto: 'sem área cruzada: confirme com o P&M o assunto do e-mail',
   assuntoSemModelo: 'área sem modelo de assunto na aba "Modelos Assunto E-mail": confirme com o P&M o assunto do e-mail',
-  assuntoSemUc: 'UC não marcada no passo 5a: o assunto da A1 ficou como estava, porque sem a UC o site não sabe se ele leva a parte da UC; o texto curto saiu sem a frase da UC.',
+  assuntoSemUc: 'UC não marcada na fase Caso (aba UC): o assunto da A1 ficou como estava, porque sem a UC o site não sabe se ele leva a parte da UC; o texto curto saiu sem a frase da UC.',
   comoAssuntoSemUc: 'Marque a UC no passo 5a e baixe a planilha de novo.',
   colunaEscolher: 'Coluna {letra} ({cabecalho}): {escolha}.',
   colunaVariasSemSeparador: 'Coluna {letra} ({cabecalho}): a obra pede mais de uma opção ({opcoes}) e esta planilha não junta opções numa célula; {escolha}.',

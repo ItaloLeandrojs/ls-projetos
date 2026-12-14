@@ -34,6 +34,12 @@ describe('textos sem "passo 1/2/3"', () => {
     expect(c).toContain('Marque a UC na fase Caso, aba UC, e confira o kit de novo.');
     expect(c).not.toContain('nos passos 1 e 2');
     expect(c).not.toContain('passo 5a e confira');
+    expect(c).toContain('a UC não foi marcada na fase Caso (aba UC), então');
+    expect(c).not.toContain('marcada no passo 5a');
+  });
+  it('aviso da planilha sem UC aponta para a fase Caso', () => {
+    const p = readFileSync('src/regras/planilha.ts', 'utf8');
+    expect(p).toContain("assuntoSemUc: 'UC não marcada na fase Caso (aba UC): ");
   });
   it('guia do Caso fala em abas UC e Dados da obra', () => {
     const t = JSON.stringify(TEXTOS_GUIA.caso);

@@ -986,7 +986,7 @@ export function conferirPlanilha(
         if (ucSabida) itens.push(verde('PLANILHA_ASSUNTO', 'Assunto da A1 coerente com a UC e a rede', `A A1 diz ${citaAssunto}.`));
         else {
           itens.push(item('amarelo', 'PLANILHA_ASSUNTO', 'Assunto da A1: a posição da UC não foi conferida',
-            `A A1 diz ${citaAssunto}; a parte da rede confere, mas a UC não foi marcada no passo 5a, então o site não sabe se o assunto leva a parte da UC.`,
+            `A A1 diz ${citaAssunto}; a parte da rede confere, mas a UC não foi marcada na fase Caso (aba UC), então o site não sabe se o assunto leva a parte da UC.`,
             'Marque a UC na fase Caso, aba UC, e confira o kit de novo.'));
         }
       } else {
