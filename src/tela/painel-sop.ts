@@ -21,7 +21,7 @@ import type { Regional } from '../nucleo/obra.ts';
 import type { Aviso, Pt, Rede, TipoRede } from '../nucleo/tipos.ts';
 import { LARGURA_SOP, TEXTO_TIPO } from '../regras/sop.ts';
 import { LARGURA_FAIXA } from '../regras/faixas.ts';
-import type { Estado } from './estado.ts';
+import type { Estado, Retrato } from './estado.ts';
 import type { ArquivoGuardado, GuardadosSop } from './guardados-sop.ts';
 import { blocoAviso, botaoTrocar, h, itemConferencia, lerBytes, zonaVarios, type Filho } from './painel.ts';
 import { criarDesenhosSop, type KitParaSop } from './painel-sop-desenhos.ts';
@@ -48,9 +48,25 @@ export interface DepsPainelSop {
   hoje?: () => string;
   /** Lê o texto e a presença de imagem de um PDF (pdf.js, só no navegador); sem ele a conferência pelo conteúdo não roda. */
   lerConteudoPdf?: LerConteudoPdf;
+  /** O processo da SOP (travessia ou paralelismo) está marcado na obra: a aba SOP existe mesmo sem a rede tocar a faixa (D4-1). */
+  processoMarcado?: () => boolean;
 }
 
-export interface PainelSop { el: HTMLElement; atualizar(): void }
+export interface PainelSop {
+  el: HTMLElement;
+  atualizar(): void;
+  /** A aba SOP existe: processo marcado, ou a rede toca a faixa da malha SOP. */
+  existe(): boolean;
+  /** Linha pequena da aba: "1 rodovia", "2 rodovias", "a rede não toca a faixa". */
+  legenda(): string;
+}
+
+const TEXTO_SEM_FAIXA = 'A rede não toca a faixa da SOP: não há ocupação para pedir.';
+const TEXTO_SEM_MALHA = 'Carregue a malha SOP em Bases do computador para ver a ocupação.';
+const TITULO_SECAO: Record<string, string> = {
+  rodovia: 'Rodovia e postes', email: 'E-mail de consulta', travessia: 'Travessia', desenhos: 'Desenhos e memorial',
+  guardado: 'Guardado neste computador', arquivos: 'Arquivos e zip',
+};
 
 const FONTES = ['malha', 'SOP por e-mail'] as const;
 const PAPEL_TEXTO: Record<PapelSop, string> = {
@@ -127,6 +143,8 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
   // conteúdo dos PDFs soltos (croqui, memorial, CAD geral), por nome e tamanho: null = não deu para ler; sem a chave = lendo
   const conteudos = new Map<string, ConteudoPdf | null>();
   let data = (d.hoje ?? hojeIso)();
+  const secoesAbertas = new Map<string, boolean>(); // aberta ou fechada, por seção da aba; só na tela
+  const precisavaAntes = new Map<string, boolean>(); // a seção estava pedindo atenção no desenho anterior
   let escolhida = 0; // ocupação do zip, quando a rede ocupa mais de uma rodovia
   let ocupado = false;
   let erro: string | null = null;
@@ -240,13 +258,9 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
         a ? h('button', { type: 'button', class: 'link', 'aria-label': `apagar ${titulo} guardado`, onclick: () => guardar(k, null) }, 'apagar') : null));
   }
 
-  function cartao(o: OcupacaoSop, rede: Rede): HTMLElement {
+  // o e-mail de consulta de uma rodovia (a seção E-mail de consulta)
+  function emailEl(o: OcupacaoSop): HTMLElement {
     const rod = o.rodovia;
-    const plat = plataformaDe(rod);
-    const { postes, avisos } = postesDe(rede, o);
-    const pelaMalha = !o.pista || avisos.some((a) => a.codigo === 'SOP_PISTA_PELA_MALHA');
-    const km = kmTexto(o.kmIni) === kmTexto(o.kmFim) ? kmTexto(o.kmIni) : `${kmTexto(o.kmIni)} ao ${kmTexto(o.kmFim)}`;
-    const cor = correcoes[rod];
     const p = g.projetista ?? PROJETISTA_VAZIO;
     let email: Filho;
     try {
@@ -257,11 +271,21 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
         h('p', {}, h('strong', {}, 'Assunto: '), e.assunto),
         h('textarea', { readonly: true, rows: 8, 'aria-label': `Texto do e-mail de consulta da ${rod}` }, e.corpo),
         h('div', { class: 'acoes-linha' },
-          h('button', { type: 'button', class: 'botao mini', onclick: () => void copiar(rod, texto) }, 'copiar'),
+          h('button', { type: 'button', class: 'botao mini', 'data-foco': `sop:copiar:${rod}`, onclick: () => void copiar(rod, texto) }, 'copiar'),
           copiado === rod ? h('span', { class: 'ok', role: 'status' }, 'Copiado.') : null));
     } catch (e) {
       email = h('p', { class: 'erro', role: 'alert' }, mensagem(e));
     }
+    return h('div', { class: 'email-rodovia', 'data-rodovia': rod }, h('h3', { class: 'sub' }, rod), email);
+  }
+
+  function cartao(o: OcupacaoSop, rede: Rede): HTMLElement {
+    const rod = o.rodovia;
+    const plat = plataformaDe(rod);
+    const { postes, avisos } = postesDe(rede, o);
+    const pelaMalha = !o.pista || avisos.some((a) => a.codigo === 'SOP_PISTA_PELA_MALHA');
+    const km = kmTexto(o.kmIni) === kmTexto(o.kmFim) ? kmTexto(o.kmIni) : `${kmTexto(o.kmIni)} ao ${kmTexto(o.kmFim)}`;
+    const cor = correcoes[rod];
     return h('article', { class: 'cartao', 'data-rodovia': rod },
       h('h3', { class: 'sub' }, rod),
       h('dl', { class: 'dados-sop' },
@@ -269,7 +293,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
         h('dt', {}, 'km'), h('dd', {}, km, cor?.kmTabela !== undefined ? h('span', { class: 'ajuda' }, ` (tabela: ${kmTexto(cor.kmTabela)})`) : null),
         h('dt', {}, 'Tipo'), h('dd', {}, TEXTO_TIPO[o.tipo], o.angulo !== null ? `, ângulo de ${Math.round(o.angulo)}°` : ''),
         h('dt', {}, 'Rede'), h('dd', {}, `${o.tensao}, ${numeroBr(o.metros)} m na faixa`,
-          h('span', { class: 'ajuda' }, ` (só o que entra na faixa da SOP, ${numeroBr(o.largura).replace(/,00$/, '')} m de cada lado; o aviso da faixa no passo 5 conta até ${LARGURA_FAIXA.SOP} m do eixo e pode dar mais)`)),
+          h('span', { class: 'ajuda' }, ` (só o que entra na faixa da SOP, ${numeroBr(o.largura).replace(/,00$/, '')} m de cada lado; o aviso da faixa na fase Caso conta até ${LARGURA_FAIXA.SOP} m do eixo e pode dar mais)`)),
         h('dt', {}, 'Área'), h('dd', {}, `${numeroBr(o.area)} m²`),
         h('dt', {}, 'Medida'), h('dd', { 'data-medida': '' }, o.medida === 'pista do CAD'
           ? 'pista do CAD (metros e distância ao bordo pela pista desenhada no DXF)'
@@ -319,9 +343,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
             h('td', {}, q.lado),
             h('td', { class: q.distBordo !== null && q.distBordo < 3 ? 'n dist vermelho-txt' : 'n dist' }, q.distBordo === null ? '' : `${numeroBr(q.distBordo)} m`)))))
         : h('p', { class: 'ajuda' }, 'Nenhum poste nas pontas dos vãos da ocupação.'),
-      ...[...o.avisos, ...avisos].map(blocoAviso),
-      h('h3', { class: 'sub' }, 'E-mail de consulta prévia'),
-      email);
+      ...[...o.avisos, ...avisos].map(blocoAviso));
   }
 
   // correção do nome ou da situação de um poste, guardada com as correções da OS (some ao trocar de OS)
@@ -440,7 +462,6 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
         h('input', { type: tipo, value: p[k], 'aria-label': `${rotulo} do projetista`, 'data-foco': `sop:projetista:${k}`,
           onchange: (ev) => guardar('projetista', { ...(g.projetista ?? PROJETISTA_VAZIO), [k]: (ev.target as HTMLInputElement).value.trim() }) }));
     return [
-      h('h3', { class: 'sub' }, 'Guardados neste navegador'),
       h('p', { class: 'ajuda' }, 'Ficam só neste computador: o site não envia para lugar nenhum.'),
       arquivoGuardado('art', 'ART', '.pdf', 'Escolher o PDF da ART', 'Entra no zip como <OS>_ART_CONTRATUAL.pdf. Uma ART solta abaixo vale mais que a guardada.'),
       arquivoGuardado('requerimento', 'Requerimento modelo', '.docx', 'Escolher o Word modelo do requerimento', 'Um requerimento da SOP já enviado (.docx): o site troca data, rodovia, km e projetista.'),
@@ -482,6 +503,38 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       ...vermelhosDaObra,
       ...(rev08Assinada() ? [TEXTOS_PLANILHA.jaAssinada.replace(/\.$/, '')] : []),
     ];
+    // seções que abrem: o estado aberto/fechado fica aqui, na memória da tela (nada no navegador), e sobrevive ao redesenho.
+    // Cada seção nasce aberta só se for a primeira que falta (guardado, rodovia, travessia, arquivos); depois, só abre sozinha
+    // quando passa a faltar de novo (o vermelho da travessia que aparece) e a pessoa fica livre para abrir e fechar.
+    const faltaGuardado = (!g.art && !soltos.some((s) => s.papel === 'art')) || !g.requerimento;
+    const faltaRodovia = !!r.rede && ocs.some((x) => {
+      const pelaMalha = !x.pista || postesDe(r.rede!, x).avisos.some((a) => a.codigo === 'SOP_PISTA_PELA_MALHA');
+      return !!erroLargura[x.rodovia] || (pelaMalha && plataformaDe(x.rodovia) === null);
+    });
+    const partes = desenhos.elemento({
+      os, o, rede: r.rede ?? null, postes: daOcupacao?.postes ?? [], plataforma: o ? plataformaDe(o.rodovia) : null,
+      data: dataValida(data) ? data : null, vermelhosDaObra, croqui: g.croqui, detalhamento: g.detalhamento, rotulos: rotulosDaRede, foto: fotoDoCroqui(),
+    });
+    const vermelhoArquivos = conferencia.some((i) => i.nivel === 'vermelho');
+    const precisa: Record<string, boolean> = {
+      guardado: faltaGuardado, rodovia: faltaRodovia, travessia: partes.travessiaVermelha, arquivos: vermelhoArquivos,
+    };
+    const primeira = ['guardado', 'rodovia', 'travessia', 'arquivos'].find((id) => precisa[id]) ?? null;
+    const secao = (id: string, resumo: string, pil: { classe: 'am' | 'verm'; texto: string } | null, dentro: Filho[]): HTMLElement => {
+      if (!secoesAbertas.has(id)) secoesAbertas.set(id, id === primeira);
+      else if (precisa[id] && !precisavaAntes.get(id)) secoesAbertas.set(id, true);
+      precisavaAntes.set(id, !!precisa[id]);
+      const d = h('details', { class: 'secao secao-sop', 'data-secao': id, ontoggle: (e) => { secoesAbertas.set(id, (e.target as HTMLDetailsElement).open); } },
+        h('summary', { 'data-foco': `sop:secao:${id}` }, h('span', {}, TITULO_SECAO[id], resumo ? h('small', {}, resumo) : null),
+          pil ? h('span', { class: `pilula ${pil.classe}` }, pil.texto) : null),
+        h('div', { class: 'dentro' }, ...dentro));
+      if (secoesAbertas.get(id)) d.setAttribute('open', '');
+      return d;
+    };
+    const guardadosN = [g.art, g.requerimento, g.planilhaRev08].filter(Boolean).length;
+    const vaoTexto = vaoCorte ? `vão de ${numeroBr(vaoCorte, 1)} m` : '';
+    const travessiaNaRede = ocs.some((x) => x.tipo === 'travessia');
+    const pilFalta = { classe: 'am', texto: 'falta preencher' } as const;
     return [
       h('p', { class: 'ajuda' }, 'A rede nova entra na faixa de domínio de rodovia estadual: o processo de permissão da SOP é outro zip, separado do zip ambiental.'),
       semKm ? blocoAviso(semKm) : null,
@@ -491,28 +544,34 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       !semKm && ocs.length === 0 ? h('p', { class: 'amarelo-txt', role: 'status' },
         `A rede passa perto da rodovia (até ${LARGURA_FAIXA.SOP} m do eixo), mas não entra na faixa de domínio da SOP pela malha (${LARGURA_SOP.simples} m de cada lado na pista simples, ${LARGURA_SOP.dupla} m na dupla): não há ocupação para pedir. Se a SOP informar outra largura para o trecho, confira a rede e a malha no mapa.`) : null,
       ocs.length && municipio() === '' ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Falta o município nos dados da obra: o requerimento e o e-mail saem sem ele.') : null,
-      ...(r.rede ? ocs.map((x) => cartao(x, r.rede!)) : []),
-      desenhos.elemento({
-        os, o, rede: r.rede ?? null, postes: daOcupacao?.postes ?? [], plataforma: o ? plataformaDe(o.rodovia) : null,
-        data: dataValida(data) ? data : null, vermelhosDaObra, croqui: g.croqui, detalhamento: g.detalhamento, rotulos: rotulosDaRede, foto: fotoDoCroqui(),
-      }),
-      ...guardadosEl(),
-      h('h3', { class: 'sub' }, 'Arquivos do processo'),
-      zonaVarios('Solte aqui os PDFs, DWGs e JPGs que você fez (memorial, CAD geral, croqui, detalhamento)', '.pdf,.dwg,.jpg,.jpeg,.docx', soltarArquivos, 'Escolher os arquivos do processo da SOP'),
-      soltos.length
-        ? h('ul', { class: 'soltos-sop' }, ...soltos.map((s) => h('li', {},
-          h('code', {}, s.nome), ' ', h('span', { class: s.papel ? 'ajuda' : 'amarelo-txt' }, s.papel ? PAPEL_TEXTO[s.papel] : 'não reconhecido: vai no zip com este nome'), ' ',
-          h('button', { type: 'button', class: 'link', 'aria-label': `tirar ${s.nome}`, onclick: () => { soltos = soltos.filter((x) => x !== s); atualizar(); } }, 'tirar'))))
+      ocs.length && r.rede
+        ? secao('rodovia', ocs.map((x) => x.rodovia).join(', '), faltaRodovia ? pilFalta : null, ocs.map((x) => cartao(x, r.rede!)))
         : null,
-      ...conferencia.map(itemConferencia),
-      ocs.length > 1
-        ? h('div', { class: 'campo' }, h('label', {}, 'Rodovia do zip'),
-          h('select', { 'aria-label': 'Rodovia do zip da SOP', onchange: (ev) => { escolhida = Number((ev.target as HTMLSelectElement).value); atualizar(); } },
-            ...ocs.map((x, i) => h('option', { value: String(i), selected: i === escolhida }, x.rodovia))))
+      ocs.length ? secao('email', ocs.length > 1 ? `${ocs.length} e-mails` : '', null, ocs.map(emailEl)) : null,
+      travessiaNaRede
+        ? secao('travessia', vaoTexto, partes.travessiaVermelha ? { classe: 'verm', texto: 'corrija o vermelho' } : null,
+          [partes.travessia ?? h('p', { class: 'ajuda' }, 'A rodovia escolhida para o zip não é travessia: escolha a travessia em Arquivos e zip.')])
         : null,
-      h('div', { class: 'campo' }, h('label', {}, 'Data do processo'),
-        h('input', { type: 'text', value: data, placeholder: 'AAAA-MM-DD', 'aria-label': 'Data do processo', 'data-foco': 'sop:data',
-          class: dataValida(data) ? undefined : 'invalido', onchange: (ev) => { data = (ev.target as HTMLInputElement).value.trim(); atualizar(); } })),
+      secao('desenhos', '', null, [partes.desenhos]),
+      secao('guardado', `${guardadosN} de 3 arquivos guardados`, faltaGuardado ? pilFalta : null, guardadosEl()),
+      secao('arquivos', soltos.length ? `${soltos.length} ${soltos.length === 1 ? 'arquivo solto' : 'arquivos soltos'}` : '', vermelhoArquivos ? { classe: 'verm', texto: 'faltam arquivos' } : null, [
+        zonaVarios('Solte aqui os PDFs, DWGs e JPGs que você fez (memorial, CAD geral, croqui, detalhamento)', '.pdf,.dwg,.jpg,.jpeg,.docx', soltarArquivos, 'Escolher os arquivos do processo da SOP'),
+        soltos.length
+          ? h('ul', { class: 'soltos-sop' }, ...soltos.map((s) => h('li', {},
+            h('code', {}, s.nome), ' ', h('span', { class: s.papel ? 'ajuda' : 'amarelo-txt' }, s.papel ? PAPEL_TEXTO[s.papel] : 'não reconhecido: vai no zip com este nome'), ' ',
+            h('button', { type: 'button', class: 'link', 'aria-label': `tirar ${s.nome}`, onclick: () => { soltos = soltos.filter((x) => x !== s); atualizar(); } }, 'tirar'))))
+          : null,
+        ...conferencia.map(itemConferencia),
+        ocs.length > 1
+          ? h('div', { class: 'campo' }, h('label', {}, 'Rodovia do zip'),
+            h('select', { 'aria-label': 'Rodovia do zip da SOP', onchange: (ev) => { escolhida = Number((ev.target as HTMLSelectElement).value); atualizar(); } },
+              ...ocs.map((x, i) => h('option', { value: String(i), selected: i === escolhida }, x.rodovia))))
+          : null,
+        h('div', { class: 'campo' }, h('label', {}, 'Data do processo'),
+          h('input', { type: 'text', value: data, placeholder: 'AAAA-MM-DD', 'aria-label': 'Data do processo', 'data-foco': 'sop:data',
+            class: dataValida(data) ? undefined : 'invalido', onchange: (ev) => { data = (ev.target as HTMLInputElement).value.trim(); atualizar(); } })),
+      ]),
+      // fora das seções, sempre à vista no fim da aba: o que falta, os avisos e erros do zip, o botão e o vermelho que trava
       falta.length ? h('p', { class: 'amarelo-txt', role: 'status' }, `${falta.join('. ')}.`) : null,
       !g.planilhaRev08 && !avisosZip.includes(AVISO_SEM_REV08) ? h('p', { class: 'amarelo-txt', role: 'status' }, `${SEM_REV08}.`) : null,
       ...avisosZip.map(blocoAviso),
@@ -561,28 +620,47 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
       for (const k of Object.keys(plataformas)) delete plataformas[k];
       for (const k of Object.keys(erroLargura)) delete erroLargura[k];
       desenhos.limpar();
+      secoesAbertas.clear(); precisavaAntes.clear();
       memoAss = null;
       avisosZip = []; feito = null; erro = null; copiado = null; escolhida = 0;
       vez++;
       data = (d.hoje ?? hojeIso)();
     }
     osAnterior = osAgora;
-    const mostrar = temFaixaSop(r.avisosFaixa) && r.malhas.some((m) => m.tipo === 'SOP');
+    const mostrar = existe();
     el.hidden = !mostrar;
     if (!mostrar) { el.replaceChildren(); return; }
-    // o campo em que a pessoa está digitando volta com o foco e com o que ainda não foi confirmado (mudança vinda de fora)
-    const ativo = document.activeElement instanceof HTMLInputElement && el.contains(document.activeElement) ? document.activeElement : null;
-    const foco = ativo?.dataset.foco ?? null;
-    const digitado = ativo?.value ?? null;
+    // o campo em que a pessoa está digitando (ou o título de seção em foco) volta com o foco e com o que ainda não foi confirmado
+    const ativo = document.activeElement instanceof HTMLElement && el.contains(document.activeElement) ? document.activeElement : null;
+    const foco = ativo && (ativo instanceof HTMLInputElement || ativo.tagName === 'SUMMARY') ? ativo.dataset.foco ?? null : null;
+    const digitado = ativo instanceof HTMLInputElement ? ativo.value : null;
     const rolagem = el.scrollTop;
-    const det = h('div', { class: 'passo', 'data-passo': 'sop' },
-      h('h2', { class: 'titulo-sop' }, h('span', { class: 'num' }, 'S'), h('span', {}, 'Faixa de domínio da SOP', h('small', {}, 'processo de permissão, outro zip'))),
-      h('div', { class: 'corpo' }, ...corpo()));
+    // sem a faixa (processo marcado, mas a rede não toca a SOP ou falta a malha): uma linha só (D4-7)
+    const semFaixa = !faixaSop(r);
+    const det = semFaixa
+      ? h('div', { class: 'corpo' }, h('p', { class: 'ajuda', role: 'status' }, r.malhas.some((m) => m.tipo === 'SOP') ? TEXTO_SEM_FAIXA : TEXTO_SEM_MALHA))
+      : h('div', { class: 'corpo' }, ...corpo());
     el.replaceChildren(det);
     el.scrollTop = rolagem;
-    const alvo = foco ? el.querySelector<HTMLInputElement>(`input[data-foco="${CSS.escape(foco)}"]`) : null;
-    if (alvo) { if (digitado !== null) alvo.value = digitado; alvo.focus({ preventScroll: true }); }
+    const alvo = foco ? el.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`) : null;
+    if (alvo) {
+      if (digitado !== null && alvo instanceof HTMLInputElement) alvo.value = digitado;
+      alvo.focus({ preventScroll: true });
+    }
   }
 
-  return { el, atualizar };
+  // a rede toca a faixa de uma malha SOP carregada
+  const faixaSop = (r: Retrato): boolean => temFaixaSop(r.avisosFaixa) && r.malhas.some((m) => m.tipo === 'SOP');
+  const existe = (): boolean => faixaSop(d.estado.ler()) || (d.processoMarcado?.() ?? false);
+  function legenda(): string {
+    const r = d.estado.ler();
+    const malha = r.malhas.find((m) => m.tipo === 'SOP') ?? null;
+    if (!malha) return 'falta a malha SOP';
+    if (!faixaSop(r)) return 'a rede não toca a faixa';
+    if (avisoMalhaSemKm(malha)) return 'malha sem km';
+    const n = r.rede ? ocupacoes(r.rede, malha).length : 0;
+    return n === 0 ? 'a rede não toca a faixa' : n === 1 ? '1 rodovia' : `${n} rodovias`;
+  }
+
+  return { el, atualizar, existe, legenda };
 }

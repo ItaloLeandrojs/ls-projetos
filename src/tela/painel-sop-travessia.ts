@@ -9,6 +9,7 @@ import { corteDaTravessia, type CorteTravessia, type EntradaTravessia } from '..
 import type { Rede } from '../nucleo/tipos.ts';
 import { caboTravessia } from '../regras/cabos-travessia.ts';
 import { TEMP_PROJETO_CABO } from '../regras/sop.ts';
+import { desenharCorte } from './desenho-corte.ts';
 import { blocoAviso, h } from './painel.ts';
 
 /** O que o projetista digitou para uma rodovia, como texto (vazio = não digitado). */
@@ -78,7 +79,8 @@ export function criarTravessia(atualizar: () => void): Travessia {
     const codigo = codigoDoCabo(e);
     const cabo = caboTravessia(codigo);
     const f = (s: string): string => `sop:travessia:${rod}:${s}`;
-    const saida: HTMLElement[] = [];
+    const saida: HTMLElement[] = []; // o que vem antes do desenho
+    const grade: HTMLElement[] = []; // os campos, em 3 colunas logo abaixo do desenho
 
     // cabo
     if (cabo) {
@@ -86,13 +88,13 @@ export function criarTravessia(atualizar: () => void): Travessia {
     } else {
       saida.push(h('p', { class: 'amarelo-txt', role: 'status' },
         codigo ? `O site não conhece o cabo ${codigo}: digite peso, ruptura e flecha.` : 'O site não achou o cabo no DXF: digite peso, ruptura e flecha.'));
-      saida.push(campo('Peso (kg/m)', d.peso, f('peso'), (t) => { d.peso = t; }));
-      saida.push(campo('Ruptura (kgf)', d.ruptura, f('ruptura'), (t) => { d.ruptura = t; }));
+      grade.push(campo('Peso (kg/m)', d.peso, f('peso'), (t) => { d.peso = t; }));
+      grade.push(campo('Ruptura (kgf)', d.ruptura, f('ruptura'), (t) => { d.ruptura = t; }));
     }
     // com a flecha digitada o aviso do vão fora da tabela some; por isso a pergunta é feita ao vão, não aos avisos
     const foraDaTabela = !!c && vaoForaDaTabela(cabo, c.L);
     if (!cabo || foraDaTabela || d.flecha.trim() !== '') {
-      saida.push(campo('Flecha (m)', d.flecha, f('flecha'), (t) => { d.flecha = t; },
+      grade.push(campo('Flecha (m)', d.flecha, f('flecha'), (t) => { d.flecha = t; },
         !cabo ? 'Sem o cabo do catálogo não há flecha da tabela: informe a flecha calculada pelo projetista.'
           : foraDaTabela ? 'A flecha da tabela não vale para este vão: informe a flecha calculada pelo projetista.'
             : `Em branco vale a flecha da tabela da norma a ${TEMP_PROJETO_CABO} °C; digite outra para trocá-la.`));
@@ -100,28 +102,38 @@ export function criarTravessia(atualizar: () => void): Travessia {
 
     if (!c) {
       saida.push(h('p', { class: 'amarelo-txt', role: 'status' }, 'Para o corte da travessia faltam os postes dos dois lados da rodovia ou a largura da pista.'));
-      return saida;
+      return grade.length ? [...saida, h('div', { class: 'travessia-grade' }, ...grade)] : saida;
     }
 
     // postes
     for (const [i, p] of [c.p1, c.p2].entries()) {
       const n = p.nome;
-      saida.push(campo(`Altura do poste ${n} (m)`, d.alturaPoste[n]?.trim() ? d.alturaPoste[n] : numBr(c.poste[i]), f(`altura:${n}`), (t) => { d.alturaPoste[n] = t; }));
-      saida.push(campo(`Amarração do cabo no poste ${n} (m)`, d.amarracao[n]?.trim() ? d.amarracao[n] : numBr(c.sup[i]), f(`amarracao:${n}`), (t) => { d.amarracao[n] = t; },
+      grade.push(campo(`Altura do poste ${n} (m)`, d.alturaPoste[n]?.trim() ? d.alturaPoste[n] : numBr(c.poste[i]), f(`altura:${n}`), (t) => { d.alturaPoste[n] = t; }));
+      grade.push(campo(`Amarração do cabo no poste ${n} (m)`, d.amarracao[n]?.trim() ? d.amarracao[n] : numBr(c.sup[i]), f(`amarracao:${n}`), (t) => { d.amarracao[n] = t; },
         positivo(d.amarracao[n]) !== undefined ? undefined : 'proposta do site, confira'));
     }
 
     // cotas do terreno (opcional)
-    saida.push(h('p', { class: 'ajuda' }, 'Cotas do terreno (opcional). Sem cotas, tudo plano em 0,00.'));
-    saida.push(campo(`Cota do pé do ${c.p1.nome} (m)`, d.peP1, f('pe1'), (t) => { d.peP1 = t; }));
-    saida.push(campo(`Cota do pé do ${c.p2.nome} (m)`, d.peP2, f('pe2'), (t) => { d.peP2 = t; }));
-    saida.push(campo('Cota da pista (m)', d.pista, f('pista'), (t) => { d.pista = t; }));
+    grade.push(h('p', { class: 'ajuda' }, 'Cotas do terreno (opcional). Sem cotas, tudo plano em 0,00.'));
+    grade.push(campo(`Cota do pé do ${c.p1.nome} (m)`, d.peP1, f('pe1'), (t) => { d.peP1 = t; }));
+    grade.push(campo(`Cota do pé do ${c.p2.nome} (m)`, d.peP2, f('pe2'), (t) => { d.peP2 = t; }));
+    grade.push(campo('Cota da pista (m)', d.pista, f('pista'), (t) => { d.pista = t; }));
 
-    // resultado
+    // o desenho em cima, os campos em 3 colunas e os resultados em números grandes (D4-4)
+    saida.push(h('div', { class: 'desenho-corte-caixa' }, desenharCorte(c)));
+    saida.push(h('div', { class: 'travessia-grade' }, ...grade));
     const ang = e.o.angulo !== null ? `ângulo ${Math.round(e.o.angulo)} graus` : 'ângulo não medido';
     if (c.cat.flecha > 0) {
-      saida.push(h('p', { 'data-travessia-resultado': '', role: 'status' },
-        `Flecha ${numBr(c.cat.flecha)} m (${c.cat.fonte}), tração ${c.cat.tracaoKgf} kgf, H sobre a pista ${numBr(c.hPista)} m (mínimo ${numBr(c.exigido)} m), menor altura no terreno ${numBr(c.hTerreno)} m, ${ang}.`));
+      const abaixo = Math.round(c.hPista * 100) / 100 < c.exigido;
+      const res = (k: string, num: string, un: string, rot: string, cls = ''): HTMLElement =>
+        h('div', { class: `res${cls ? ` ${cls}` : ''}`, 'data-res': k },
+          h('span', { class: 'num' }, num), h('span', { class: 'un' }, un), h('span', { class: 'rot' }, rot));
+      saida.push(h('div', { 'data-travessia-resultado': '', role: 'status' },
+        h('div', { class: 'resultados' },
+          res('h', numBr(c.hPista), 'm', `H sobre a pista (mínimo ${numBr(c.exigido)} m)${abaixo ? ' Pare' : ''}`, abaixo ? 'vermelho' : ''),
+          res('flecha', numBr(c.cat.flecha), 'm', `Flecha (${c.cat.fonte})`),
+          res('tracao', String(c.cat.tracaoKgf), 'kgf', 'tração')),
+        h('p', { class: 'ajuda' }, `menor altura no terreno ${numBr(c.hTerreno)} m, ${ang}.`)));
     }
     for (const a of c.avisos) saida.push(blocoAviso(a));
     return saida;

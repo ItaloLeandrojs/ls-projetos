@@ -17,7 +17,7 @@ export interface DepsCasca {
   estado: Pick<Estado, 'ler' | 'aoMudar' | 'cancelarModo'>;
   kit: Pick<EstadoKit, 'ler' | 'aoMudar'>;
   guardar: GuardarSozinho;
-  painel: { situacao(): SituacaoPasso[]; abrir(id: string): void; mostrarFase(f: Fase): void };
+  painel: { situacao(): SituacaoPasso[]; abrir(id: string): void; mostrarFase(f: Fase): void; /** Redesenha o painel (a aba SOP aparece ou some quando o processo SOP é marcado). */ desenhar?(): void };
   avisosSop: () => Aviso[];
   local: Pick<Storage, 'getItem' | 'setItem'>;
   /** Abre o diálogo das Bases (o botão da barra e o cartão "Primeiro, as Bases" chamam isto). */
@@ -26,6 +26,8 @@ export interface DepsCasca {
   aoMostrarEntrada?: () => void;
   /** Tecla ?: abre ou fecha o guia da fase atual. */
   aoAjuda?: () => void;
+  /** Chamado uma vez, com a casca já desenhada: quem criou os painéis antes dela pode agora perguntar `sopMarcada()` e redesenhar. */
+  aoIniciar?: (c: Pick<Casca, 'sopMarcada'>) => void;
 }
 
 export interface Casca {
@@ -33,6 +35,8 @@ export interface Casca {
   /** Vai à fase do passo, abre a aba (ou o passo) e põe o foco nela; é o que o clique num aviso da coluna faz. */
   irParaPasso(passo: string): void;
   fase(): Fase;
+  /** O processo da SOP (travessia ou paralelismo) está marcado na obra aberta. */
+  sopMarcada(): boolean;
   mostrarEntrada(sim: boolean): void;
   /** Processos da obra que vai abrir (caminho "Obra nova"); valem para a próxima OS aberta. */
   definirProcessos(p: Processo[]): void;
@@ -56,7 +60,6 @@ export function criarCasca(deps: DepsCasca): Casca {
   const ficha = porId('ficha');
   const avisosEl = porId('avisos');
   const passosEl = porId('passos');
-  const sopEl = porId('sop');
   const anuncio = porId('anuncio');
   const botaoBases = porId<HTMLButtonElement>('abrir-bases');
   const caixaBases = porId('bases');
@@ -66,6 +69,7 @@ export function criarCasca(deps: DepsCasca): Casca {
   let processos: Processo[] = ['licenca'];
   let pendentes: Processo[] | null = null; // escolhidos na entrada, esperam o projeto abrir
   let osVista: string | null = null;
+  let sopMarcadaAntes = false;
 
   // a obra nunca fica "travada" por falta de base: ela mostra o cartão das Bases no lugar dos passos
   const passos = (): SituacaoPasso[] => painel.situacao().map((p) => (faseDoPasso(p.id) === 'obra' ? { ...p, travado: false } : p));
@@ -124,12 +128,7 @@ export function criarCasca(deps: DepsCasca): Casca {
     }
   }
   const coluna = criarColunaAvisos(avisosEl, (x: AvisoNaColuna) => {
-    if (x.passo === 'sop') {
-      irPara('documentos');
-      sopEl.scrollIntoView?.({ block: 'start' });
-    } else {
-      irParaPasso(x.passo, x.fase);
-    }
+    irParaPasso(x.passo, x.fase); // o aviso da SOP leva à aba SOP da fase Documentos
     coluna.abrirPorCima(false);
   });
   avisosEl.tabIndex = -1;
@@ -183,7 +182,9 @@ export function criarCasca(deps: DepsCasca): Casca {
     coluna.desenhar(juntarAvisos(r, r.caso ? k : { ...k, avisosDados: [] }, deps.avisosSop()), modo, proximo(),
       avisosDeProcesso(), falhouGuardar() ? 1 : 0);
     desenharCartao();
-    sopEl.hidden = fase !== 'documentos';
+    // marcar ou desmarcar a SOP muda as abas de Documentos: o painel se redesenha só quando isso muda
+    const marcada = sopMarcada();
+    if (marcada !== sopMarcadaAntes) { sopMarcadaAntes = marcada; deps.painel.desenhar?.(); }
   }
 
   function aplicar(f: Fase): void {
@@ -274,8 +275,8 @@ export function criarCasca(deps: DepsCasca): Casca {
   aplicar(inicial());
   mostrarEntrada(!(g.continuando || g.esperandoKmz));
 
-  return {
-    irPara, irParaPasso, fase: () => fase, mostrarEntrada,
+  const api: Casca = {
+    irPara, irParaPasso, fase: () => fase, sopMarcada, mostrarEntrada,
     definirProcessos(p) { pendentes = [...p]; processos = [...p]; },
     continuar() { pendentes = null; irPara(inicial()); },
     desligar() {
@@ -285,4 +286,6 @@ export function criarCasca(deps: DepsCasca): Casca {
       for (const s of soltar) s();
     },
   };
+  deps.aoIniciar?.(api);
+  return api;
 }

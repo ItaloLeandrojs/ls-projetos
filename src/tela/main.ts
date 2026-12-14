@@ -15,7 +15,7 @@ import { criarEstadoKit, type LerModelo } from './estado-kit.ts';
 import { criarMapa, ligarEstradas, type EntradaMapa } from './mapa.ts';
 import { criarStatus, salvarNoNavegador } from './painel.ts';
 import { criarPainelKit } from './painel-kit.ts';
-import { criarPainelSop } from './painel-sop.ts';
+import { criarPainelSop, type PainelSop } from './painel-sop.ts';
 import { guardarSop, lerGuardadosSop } from './guardados-sop.ts';
 import { escalaTexto } from './painel-planta.ts';
 import { lerConteudoNoNavegador, lerItensNoNavegador, lerPdfNoNavegador } from './pdf.ts';
@@ -78,12 +78,20 @@ const mapa = criarMapa(document.getElementById('palco')!, {
 let plantaAberta = false; // passo 6b aberto: o mapa mostra o quadro de cada folha
 let irAoPasso: ((passo: string) => void) | null = null; // ligado quando a casca nasce (o painel é criado antes dela)
 let faseAtual: Fase = 'obra'; // o painel mostra só os passos da fase atual (a casca troca)
+// a aba SOP da fase Documentos: o painel da SOP nasce depois (lê o que está guardado), então a aba recebe um nó fixo
+// (sopAba) e o painel entra nele quando fica pronto; o nó nunca é refeito
+const sopAba = document.createElement('div');
+sopAba.className = 'sop-aba';
+let painelSop: PainelSop | null = null;
+let cascaPronta: Casca | null = null; // a casca nasce depois dos painéis; a SOP pergunta a ela se o processo está marcado
 const painelKit = criarPainelKit(document.getElementById('passos')!, kit, estado, {
   topo: document.getElementById('caso-salvo'),
   aoPlantaAberta: (aberta) => { plantaAberta = aberta; mapa.atualizar(entradaDoMapa()); },
   mostrar: (id) => faseDoPasso(id) === faseAtual,
-  abas: () => faseAtual === 'obra' || faseAtual === 'caso',
+  abas: () => faseAtual === 'obra' || faseAtual === 'caso' || faseAtual === 'documentos',
   irPara: (passo) => irAoPasso?.(passo),
+  abaExterna: { id: 'sop', rotulo: 'SOP', legenda: () => painelSop?.legenda() ?? '', existe: () => painelSop?.existe() ?? false, elemento: sopAba },
+  temAbaSop: () => painelSop?.existe() ?? false,
 });
 document.getElementById('ajustar')!.addEventListener('click', () => mapa.ajustar());
 ligarLegenda(document.getElementById('legenda-bt') as HTMLButtonElement, document.getElementById('legenda')!, (q) => window.matchMedia(q));
@@ -129,10 +137,13 @@ const montarSop = async (): Promise<void> => {
     dxfBytes: () => estado.projetoAberto()?.bytes ?? null,
     kit: () => { const k = kit.ler(); return { dados: k.dados, empresa: k.empresa, rt: k.rt }; },
     lerConteudoPdf: lerConteudoNoNavegador,
+    processoMarcado: () => cascaPronta?.sopMarcada() ?? false,
   });
-  document.getElementById('sop')!.replaceChildren(sop.el);
+  sopAba.replaceChildren(sop.el);
+  painelSop = sop;
   kit.aoMudar(() => sop.atualizar());
   sop.atualizar();
+  painelKit.desenhar(); // a aba SOP só aparece agora
 };
 
 void (async () => {
@@ -166,6 +177,7 @@ function montarCasca(): void {
     painel: {
       situacao: () => painelKit.situacao(),
       abrir: (id) => painelKit.abrir(id),
+      desenhar: () => { painelSop?.atualizar(); painelKit.desenhar(); },
       mostrarFase: (f) => { if (f !== faseAtual && kit.ler().escolhendoUc) kit.cancelarUc(); faseAtual = f; painelKit.desenhar(); guia.mostrar(f); },
     },
     avisosSop: () => [], // Parte 1: os avisos da SOP ficam dentro do bloco da SOP, em Documentos
@@ -173,6 +185,9 @@ function montarCasca(): void {
     aoAjuda: () => guia.alternar(),
     abrirBases: () => bases.abrir(),
     aoMostrarEntrada: () => entrada.desenhar(),
+    // a primeira desenhada da casca roda dentro de criarCasca, antes de ela existir aqui: com a SOP marcada na obra reaberta
+    // a aba nascia vazia. Agora que ela responde, a SOP e o painel se redesenham.
+    aoIniciar: (c) => { cascaPronta = c as Casca; painelSop?.atualizar(); painelKit.desenhar(); },
   });
   irAoPasso = (passo) => casca.irParaPasso(passo);
   estado.aoMudar(() => { if (!document.getElementById('entrada')!.hidden) entrada.desenhar(); });

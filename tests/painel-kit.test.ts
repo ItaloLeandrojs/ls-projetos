@@ -370,7 +370,7 @@ describe('painel da Parte 2: correções da rodada 1', () => {
     botao(abrir('6'), 'Baixar o memorial em Word').click();
     const marca = '[PREENCHER: solte a imagem da Figura 2 no site]';
     expect(textoDoDocx(salvos[0].conteudo as Uint8Array)).toContain(marca);
-    expect(passo('6').textContent).toContain('Ainda sem as imagens: elas entram no passo 6a.');
+    expect(passo('6').textContent).toContain('Ainda sem as imagens: elas entram na aba Figuras.');
     marcarConferi();
     botao(passo('6a'), 'Baixar o memorial com as figuras').click();
     expect(textoDoDocx(salvos[1].conteudo as Uint8Array)).not.toContain(marca);

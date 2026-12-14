@@ -251,6 +251,15 @@ export interface ExtensaoPainel {
   aoTrocarAba?(id: string): void;
 }
 
+/** A aba que não é passo do painel (a SOP): o tabpanel recebe `elemento` com appendChild, o mesmo nó, nunca refeito. */
+export interface AbaExterna {
+  id: 'sop';
+  rotulo: 'SOP';
+  legenda(): string;
+  existe(): boolean;
+  elemento: HTMLElement;
+}
+
 export interface OpcoesPainel {
   /** Entrega um arquivo ao usuário; nos testes é trocada por um espião. */
   salvar?: (nome: string, conteudo: Uint8Array | string, tipo: string) => void;
@@ -264,10 +273,12 @@ export interface OpcoesPainel {
   abas?: () => boolean;
   /** Em abas: leva a pessoa a um passo de outra fase (a casca troca de fase e abre a aba). */
   irPara?: (passo: string) => void;
+  /** Em abas, depois da Planta (6b): a aba SOP, quando `existe()`. O painel da SOP é dono do próprio redesenho. */
+  abaExterna?: AbaExterna;
 }
 
-/** Rótulo de cada aba das fases Obra e Caso; os outros passos usam o próprio título. */
-export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores', '5': 'Áreas e avisos', '5a': 'UC', '5b': 'Dados da obra' };
+/** Rótulo de cada aba das fases Obra, Caso e Documentos; os outros passos usam o próprio título. */
+export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores', '5': 'Áreas e avisos', '5a': 'UC', '5b': 'Dados da obra', '6': 'Baixar', '6a': 'Figuras', '6b': 'Planta' };
 
 export function salvarNoNavegador(nome: string, conteudo: Uint8Array | string, tipo: string): void {
   const url = URL.createObjectURL(new Blob([conteudo as BlobPart], { type: tipo }));
@@ -290,6 +301,11 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   const pos = (id: string): number => LISTA.findIndex((p) => p.id === id);
   const daExtensao = (id: string): boolean => !!ext && pos(id) > pos('5');
   const seguinte = (id: string): string => LISTA[pos(id) + 1]?.id ?? id;
+  // a aba de fora (SOP) vem depois da Planta e só onde a Planta é aba (fase Documentos)
+  const externaViva = (): AbaExterna | null => {
+    const e = opcoes.abaExterna;
+    return e && (opcoes.mostrar?.('6b') ?? true) && pos('6b') >= 0 && e.existe() ? e : null;
+  };
   let os = '';
   let atualAnterior = '';
   let avanco = ''; // '4' em diante: a pessoa já seguiu do passo 3 para as árvores, o caso, o download...
@@ -815,24 +831,29 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const montados = LISTA.filter(({ id }) => opcoes.mostrar?.(id) ?? true);
     const emAbas = opcoes.abas?.() ?? false;
     raiz.classList.toggle('painel-abas', emAbas);
+    const externa = emAbas ? externaViva() : null;
     const corpoDe = (id: string): Filho[] =>
-      daExtensao(id) ? ext!.corpo(id, r, { seguir: () => seguirDe(id), desenhar }) : corpoDoPasso(Number(id), r);
-    const legendaDe = (id: string): string => (daExtensao(id) ? ext!.legenda(id, r) : legendaDoPasso(Number(id), r));
+      externa && id === externa.id ? [externa.elemento]
+        : daExtensao(id) ? ext!.corpo(id, r, { seguir: () => seguirDe(id), desenhar }) : corpoDoPasso(Number(id), r);
+    const legendaDe = (id: string): string =>
+      (externa && id === externa.id ? externa.legenda() : daExtensao(id) ? ext!.legenda(id, r) : legendaDoPasso(Number(id), r));
 
     let filhos: HTMLElement[];
     if (emAbas) {
       // a aba aberta: a que a pessoa escolheu, senão o passo atual, senão a primeira que não está travada
-      const livres = montados.filter(({ id }) => !travado(id, r));
+      const itens = externa ? [...montados, { id: externa.id as string, titulo: externa.rotulo as string }] : montados;
+      const livres = itens.filter(({ id }) => !travado(id, r));
+      const livresDoKit = livres.filter(({ id }) => id !== externa?.id);
       // passo atual depois da última aba (o caso, o download): fica a última aba livre, não a primeira
       const depoisDasAbas = montados.length > 0 && pos(atual) > pos(montados[montados.length - 1].id);
       const aberta = (livres.find(({ id }) => abertura.get(id) === true) ?? livres.find(({ id }) => id === atual)
-        ?? (depoisDasAbas ? livres[livres.length - 1] : livres[0]))?.id;
+        ?? (depoisDasAbas ? livresDoKit[livresDoKit.length - 1] : livres[0]))?.id;
       if (aberta) abertos.push(aberta);
       // o clique no mapa só nasce na aba Árvores: se a aba aberta deixou de ser ela sem a pessoa trocar, desliga
       if (aberta !== '4' && r.modoMapa) queueMicrotask(() => estado.cancelarModo());
       // trocou de aba: os vãos de fora da aba Rede voltam a ficar escondidos
       if (aberta !== '3') { fixados.clear(); mostrarFora = false; }
-      const botoes = montados.map(({ id, titulo }) => {
+      const botoes = itens.map(({ id, titulo }) => {
         const bloqueado = travado(id, r);
         const selecionada = id === aberta;
         const b = h('button', {
@@ -843,22 +864,22 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
           'aria-controls': `painel-${id}`,
           'aria-selected': selecionada ? 'true' : 'false',
           'aria-disabled': bloqueado ? 'true' : undefined,
-          tabindex: selecionada || (!aberta && id === montados[0].id) ? '0' : '-1', // sem aba aberta (tudo travado), a primeira segue no alcance do Tab
+          tabindex: selecionada || (!aberta && id === itens[0].id) ? '0' : '-1', // sem aba aberta (tudo travado), a primeira segue no alcance do Tab
           onclick: () => {
             if (bloqueado) return;
             abrirAba(id);
           },
           onkeydown: (e: Event) => {
             const k = (e as KeyboardEvent).key;
-            const i = montados.findIndex((p) => p.id === id);
-            const alvo = k === 'ArrowRight' ? (i + 1) % montados.length
-              : k === 'ArrowLeft' ? (i - 1 + montados.length) % montados.length
-              : k === 'Home' ? 0 : k === 'End' ? montados.length - 1 : -1;
+            const i = itens.findIndex((p) => p.id === id);
+            const alvo = k === 'ArrowRight' ? (i + 1) % itens.length
+              : k === 'ArrowLeft' ? (i - 1 + itens.length) % itens.length
+              : k === 'Home' ? 0 : k === 'End' ? itens.length - 1 : -1;
             if (alvo < 0) return;
             e.preventDefault();
-            raiz.querySelector<HTMLElement>(`[data-foco="aba:${CSS.escape(montados[alvo].id)}"]`)?.focus();
+            raiz.querySelector<HTMLElement>(`[data-foco="aba:${CSS.escape(itens[alvo].id)}"]`)?.focus();
           },
-        }, ROTULO_ABA[id] ?? titulo, h('small', {}, legendaDe(id)));
+        }, ROTULO_ABA[id] ?? titulo, h('small', { title: legendaDe(id) }, legendaDe(id)));
         return b;
       });
       filhos = [h('div', { class: 'abas', role: 'tablist', 'aria-label': 'Partes da fase' }, ...botoes)];
@@ -936,9 +957,11 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
 
   // "Seguir": o passo seguinte vira o atual; em abas, se ele é uma das abas da fase, abre-a (senão a aba aberta ficaria onde estava)
   function seguirDe(id: string) {
+    const emAbas = opcoes.abas?.() ?? false;
+    // a Planta segue para a aba SOP quando ela existe (o passo atual não muda: a SOP não é passo)
+    if (emAbas && id === '6b' && externaViva()) { abrirAba('sop'); return; }
     avanco = seguinte(id);
     const prox = avanco;
-    const emAbas = opcoes.abas?.() ?? false;
     if (emAbas && prox !== id && (opcoes.mostrar?.(prox) ?? true) && !travado(prox, estado.ler())) abrirAba(prox);
     else {
       desenhar();
@@ -957,6 +980,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   }
 
   function abrir(id: string) {
+    if (id === 'sop') { if (opcoes.abas?.() && externaViva()) abrirAba('sop'); return; }
     if (pos(id) < 0 || travado(id, estado.ler())) return;
     if (opcoes.abas?.()) { abrirAba(id); return; }
     abertura.set(id, true);

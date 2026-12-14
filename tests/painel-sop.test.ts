@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { avisosFaixa, type Malha } from '../src/nucleo/faixa.ts';
 import type { Pt, Rede } from '../src/nucleo/tipos.ts';
 import { abrirZip, montarZip } from '../src/nucleo/zip.ts';
@@ -83,7 +83,15 @@ function montar(o: { guardados?: GuardadosSop; r?: Retrato; deps?: Partial<DepsP
     hoje: () => '2026-12-03',
     ...o.deps,
   });
-  document.body.replaceChildren(painel.el);
+  // como na tela: o painel da SOP é o conteúdo da aba SOP (tabpanel > nó fixo > section.sop), nunca fora dela
+  const aba = document.createElement('div');
+  aba.setAttribute('role', 'tabpanel');
+  aba.id = 'painel-sop';
+  const host = document.createElement('div');
+  host.className = 'sop-aba';
+  host.append(painel.el);
+  aba.append(host);
+  document.body.replaceChildren(aba);
   painel.atualizar();
   return painel;
 }
@@ -371,7 +379,7 @@ describe('painel da SOP', () => {
 
   it('o cartão explica que os metros são só os de dentro da faixa da SOP', () => {
     montar();
-    expect(el().textContent).toContain('o aviso da faixa no passo 5 conta até 35 m do eixo');
+    expect(el().textContent).toContain('o aviso da faixa na fase Caso conta até 35 m do eixo');
   });
 });
 
@@ -518,7 +526,7 @@ describe('desenhos e memorial da SOP', () => {
     expect(t.indexOf('Croqui')).toBeLessThan(t.indexOf('Memorial'));
     const todo = el().textContent!;
     expect(todo.indexOf('Desenhos e memorial')).toBeGreaterThan(todo.indexOf('Medida'));
-    expect(todo.indexOf('Desenhos e memorial')).toBeLessThan(todo.indexOf('Guardados neste navegador'));
+    expect(todo.indexOf('Desenhos e memorial')).toBeLessThan(todo.indexOf('Guardado neste computador'));
   });
 
   it('sem modelo do croqui o botão do croqui fica desligado com "Falta o modelo do croqui"', () => {
@@ -693,7 +701,8 @@ describe('desenhos e memorial da SOP', () => {
   };
   const BLOCO = () => el().querySelector<HTMLElement>('[data-travessia]');
   const RESULTADO = () => el().querySelector<HTMLElement>('[data-travessia-resultado]')?.textContent ?? '';
-  const hMostrado = (): number => Number(/H sobre a pista ([\d,]+) m/.exec(RESULTADO())![1].replace(',', '.'));
+  const NUM = (k: string) => el().querySelector<HTMLElement>(`[data-travessia-resultado] [data-res="${k}"] .num`)?.textContent ?? '';
+  const hMostrado = (): number => Number(NUM('h').replace(',', '.'));
   const ROT_MODELO_DET = 'Escolher o modelo do detalhamento (DXF)';
   // modelo mínimo do detalhamento: marca {{OS}} e os três quadros
   const modeloDetalhamento = (): Uint8Array => {
@@ -721,22 +730,23 @@ describe('desenhos e memorial da SOP', () => {
   };
   const comModeloDet = (): GuardadosSop => ({ ...guardadosVazios(), detalhamento: { nome: 'modelo-det.dxf', bytes: modeloDetalhamento() } });
 
-  it('travessia: o bloco Travessia fica entre o croqui e o memorial; no paralelismo não há bloco nem botão do detalhamento', () => {
+  it('travessia: a seção Travessia vem antes da seção Desenhos e memorial; no paralelismo não há bloco nem botão do detalhamento', () => {
     montar({ deps: comDxf });
     expect(BLOCO()).toBeNull();
     expect(botao('sop:detalhamento-baixar')).toBeNull();
     expect(GRUPO().textContent).not.toContain('Travessia');
     montarTrav();
     expect(BLOCO()).not.toBeNull();
-    const t = GRUPO().textContent!;
-    expect(t.indexOf('Croqui')).toBeLessThan(t.indexOf('Travessia'));
-    expect(t.indexOf('Travessia')).toBeLessThan(t.indexOf('Memorial'));
+    // o bloco saiu do grupo e ganhou a própria seção (D4-2): fica logo antes dos Desenhos e memorial
+    expect(GRUPO().querySelector('[data-travessia]')).toBeNull();
+    expect(BLOCO()!.compareDocumentPosition(GRUPO()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(BLOCO()!.closest('details')!.dataset.secao).toBe('travessia');
   });
 
   it('travessia sem modelo guardado: o botão do detalhamento fica desligado com "Falta o modelo do detalhamento"', () => {
     montarTrav();
     expect(botao('sop:detalhamento-baixar').disabled).toBe(true);
-    expect(GRUPO().textContent).toContain('Falta o modelo do detalhamento');
+    expect(BLOCO()!.textContent).toContain('Falta o modelo do detalhamento');
   });
 
   it('travessia sem a largura da pista: avisa que faltam os postes ou a pista, e os campos do cabo continuam', () => {
@@ -749,7 +759,13 @@ describe('desenhos e memorial da SOP', () => {
   it('o resultado mostra flecha, tração, H, menor altura no terreno e ângulo; a ajuda da amarração diz que é proposta', () => {
     montarTrav();
     const r = RESULTADO();
-    expect(r).toMatch(/Flecha 0,67 m \(.+\), tração \d+ kgf, H sobre a pista [\d,]+ m \(mínimo 9,00 m\), menor altura no terreno [\d,]+ m, ângulo 90 graus\./);
+    expect(NUM('flecha')).toBe('0,67');
+    expect(el().querySelector('[data-res="flecha"] .rot')!.textContent).toMatch(/^Flecha \(.+\)$/);
+    expect(NUM('tracao')).toMatch(/^\d+$/);
+    expect(el().querySelector('[data-res="tracao"] .un')!.textContent).toBe('kgf');
+    expect(NUM('h')).toMatch(/^[\d,]+$/);
+    expect(r).toContain('(mínimo 9,00 m)');
+    expect(r).toMatch(/menor altura no terreno [\d,]+ m, ângulo 90 graus\./);
     expect(BLOCO()!.textContent).toContain('proposta do site, confira');
     expect(entrada('Altura do poste P1 (m)').value).toBe('12,00');
     expect(entrada('Amarração do cabo no poste P1 (m)').value).toBe('9,85');
@@ -769,6 +785,36 @@ describe('desenhos e memorial da SOP', () => {
     expect(hMostrado()).toBe(antes);
   });
 
+  it('resultados em [data-travessia-resultado] com H, flecha e tração em elementos separados', () => {
+    montarTrav();
+    const caixa = el().querySelector<HTMLElement>('[data-travessia-resultado]')!;
+    for (const k of ['h', 'flecha', 'tracao']) {
+      const item = caixa.querySelector<HTMLElement>(`[data-res="${k}"]`)!;
+      expect(item).not.toBeNull();
+      expect(item.querySelector('.num')!.textContent!.length).toBeGreaterThan(0);
+    }
+    expect(caixa.querySelectorAll('.num').length).toBe(3);
+  });
+
+  it('digitar a altura de um poste refaz o desenho e o foco fica no campo', () => {
+    montarTrav();
+    const svg = () => el().querySelector<SVGSVGElement>('[data-travessia] svg[role="img"]')!;
+    expect(svg()).not.toBeNull();
+    const antes = svg().getAttribute('aria-label');
+    const antigo = svg();
+    const campoAltura = entrada('Altura do poste P1 (m)');
+    campoAltura.focus();
+    expect(document.activeElement).toBe(campoAltura);
+    digitar(campoAltura, '14');
+    const novo = entrada('Altura do poste P1 (m)');
+    expect(document.activeElement).toBe(novo);
+    expect(novo.value).toBe('14');
+    expect(svg()).not.toBe(antigo);
+    expect(svg().getAttribute('aria-label')).toMatch(/^Corte da travessia: vão /);
+    // a amarração proposta sobe com o poste: o H muda e o desenho acompanha
+    expect(svg().getAttribute('aria-label')).not.toBe(antes);
+  });
+
   it('as cotas do terreno entram no corte só quando digitadas', () => {
     montarTrav();
     expect(BLOCO()!.textContent).toContain('Sem cotas, tudo plano em 0,00.');
@@ -783,7 +829,8 @@ describe('desenhos e memorial da SOP', () => {
     digitar(entrada('Peso (kg/m)'), '0,7');
     digitar(entrada('Ruptura (kgf)'), '1500');
     digitar(entrada('Flecha (m)'), '0,5');
-    expect(RESULTADO()).toContain('Flecha 0,50 m (flecha informada)');
+    expect(NUM('flecha')).toBe('0,50');
+    expect(el().querySelector('[data-res="flecha"] .rot')!.textContent).toBe('Flecha (flecha informada)');
   });
 
   it('cabo conhecido: mostra material, formação e peso e não pede peso nem ruptura', () => {
@@ -838,7 +885,7 @@ describe('desenhos e memorial da SOP', () => {
     digitar(entrada('Amarração do cabo no poste P1 (m)'), '5');
     digitar(entrada('Amarração do cabo no poste P2 (m)'), '5');
     expect(botao('sop:detalhamento-baixar').disabled).toBe(true);
-    expect(GRUPO().textContent).toContain('Corrija o vermelho da travessia acima');
+    expect(BLOCO()!.textContent).toContain('Corrija o vermelho da travessia acima');
     expect(BLOCO()!.textContent).toContain('SOP_ALTURA_PISTA');
   });
 
@@ -976,7 +1023,7 @@ describe('desenhos e memorial da SOP', () => {
 
   it('memorial da travessia com corte limpo: "foi respeitado", com os números do corte, e assinado', async () => {
     montarTrav();
-    const h = RESULTADO().match(/H sobre a pista ([\d,]+) m/)![1];
+    const h = NUM('h');
     botao('sop:memorial-baixar').click();
     await esperar();
     const t = textoDoDocx(baixados[0].bytes);
@@ -1010,6 +1057,93 @@ describe('desenhos e memorial da SOP', () => {
     expect(el().textContent).not.toContain('não bate com o caso');
   });
 
+  // ---------- aba SOP e seções que abrem (Parte 4, Tarefa 3) ----------
+  const secoes = () => [...el().querySelectorAll<HTMLDetailsElement>('details.secao-sop')];
+  const secao = (id: string) => el().querySelector<HTMLDetailsElement>(`details.secao-sop[data-secao="${id}"]`)!;
+  const abertas = () => secoes().filter((d) => d.hasAttribute('open')).map((d) => d.dataset.secao);
+
+  it('aba SOP só existe com o processo marcado ou com a faixa', () => {
+    expect(montar({ r: retrato({ semFaixa: true }) }).existe()).toBe(false);
+    expect(montar({ r: retrato({ semFaixa: true }), deps: { processoMarcado: () => true } }).existe()).toBe(true);
+    const comFaixa = montar();
+    expect(comFaixa.existe()).toBe(true);
+    expect(comFaixa.legenda()).toBe('1 rodovia');
+  });
+
+  it('SOP marcada sem faixa: a aba diz "A rede não toca a faixa da SOP: não há ocupação para pedir."', () => {
+    const p = montar({ r: retrato({ semFaixa: true }), deps: { processoMarcado: () => true } });
+    expect(p.el.hidden).toBe(false);
+    expect(p.el.textContent).toBe('A rede não toca a faixa da SOP: não há ocupação para pedir.');
+    expect(secoes()).toHaveLength(0);
+    expect(p.legenda()).toBe('a rede não toca a faixa');
+  });
+
+  it('SOP marcada sem a malha SOP carregada: pede a malha em Bases do computador', () => {
+    const semMalha = { ...retrato({ semFaixa: true }), malhas: [] } as unknown as Retrato;
+    const p = montar({ r: semMalha, deps: { processoMarcado: () => true } });
+    expect(p.el.textContent).toBe('Carregue a malha SOP em Bases do computador para ver a ocupação.');
+    expect(secoes()).toHaveLength(0);
+  });
+
+  it('seis seções na ordem do D4-2; a Travessia só com ocupação de travessia', () => {
+    montar();
+    expect(secoes().map((d) => d.dataset.secao)).toEqual(['rodovia', 'email', 'desenhos', 'guardado', 'arquivos']);
+    montarTrav();
+    expect(secoes().map((d) => d.dataset.secao)).toEqual(['rodovia', 'email', 'travessia', 'desenhos', 'guardado', 'arquivos']);
+    expect(secoes().map((d) => d.querySelector('summary')!.firstElementChild!.firstChild!.textContent)).toEqual([
+      'Rodovia e postes', 'E-mail de consulta', 'Travessia', 'Desenhos e memorial', 'Guardado neste computador', 'Arquivos e zip']);
+    expect(el().querySelector('h2.titulo-sop')).toBeNull();
+  });
+
+  it('sem a ART guardada, abre sozinha a seção Guardado neste computador', () => {
+    montar();
+    expect(abertas()).toEqual(['guardado']);
+  });
+
+  it('com tudo guardado e sem plataforma digitada, abre sozinha a Rodovia e postes', () => {
+    montar({ guardados: tudoGuardado() });
+    expect(abertas()).toEqual(['rodovia']);
+  });
+
+  it('o estado aberto e fechado fica na tela e sobrevive ao redesenho', () => {
+    const p = montar({ guardados: tudoGuardado() });
+    const abrirFechar = (id: string, abrir: boolean) => { const d = secao(id); d.open = abrir; d.dispatchEvent(new Event('toggle')); };
+    abrirFechar('desenhos', true);
+    abrirFechar('rodovia', false);
+    p.atualizar();
+    expect(abertas()).toEqual(['desenhos']);
+    digitar(campo('Largura da plataforma da CE-999, em metros'), '6');
+    expect(abertas()).toEqual(['desenhos']);
+  });
+
+  it('o botão Baixar zip da SOP e a linha do que trava ficam fora das seções, mesmo com tudo fechado', () => {
+    montarTrav({ guardados: comModeloDet() });
+    for (const d of secoes()) { d.open = false; d.dispatchEvent(new Event('toggle')); }
+    digitar(entrada('Amarração do cabo no poste P1 (m)'), '5');
+    digitar(entrada('Amarração do cabo no poste P2 (m)'), '5');
+    expect(botaoZip().closest('details')).toBeNull();
+    const linha = el().querySelector<HTMLElement>('[data-bloqueio]')!;
+    expect(linha.textContent).toContain('O zip não sai enquanto houver item vermelho');
+    expect(linha.closest('details')).toBeNull();
+    // o vermelho da travessia abre a seção sozinho, depois de a pessoa a ter fechado
+    expect(secao('travessia').hasAttribute('open')).toBe(true);
+  });
+
+  it('digitar a largura da faixa e clicar direto em "copiar" o e-mail gera o clique, com o painel dentro da aba', async () => {
+    const escrito = vi.fn(async (_t: string) => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: escrito }, configurable: true });
+    montar({ guardados: tudoGuardado() });
+    const copiar = [...el().querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === 'copiar')!;
+    const r = await cliqueRapido(campo('Largura da faixa da CE-999, em metros'), '25', copiar);
+    expect(r.noDocumentoNoClick).toBe(true);
+    await esperar();
+    expect(escrito).toHaveBeenCalledTimes(1);
+    expect(escrito.mock.calls[0][0]).toContain('CE-999');
+    await new Promise((res) => setTimeout(res, 5));
+    expect(el().textContent).toContain('Copiado.');
+    expect(campo('Largura da faixa da CE-999, em metros').value).toBe('25');
+  });
+
   // o painel passou de 340 para 440 px de propósito na Parte 1 do redesign
   it('440 px: o CSS do grupo limita a largura e quebra botões e nomes; nenhum elemento novo tem largura fixa acima de 440 px', () => {
     const css = readFileSync('src/tela/estilo.css', 'utf8');
@@ -1019,7 +1153,7 @@ describe('desenhos e memorial da SOP', () => {
     expect(regra('.sop .desenhos code')).toMatch(/overflow-wrap:\s*anywhere/);
     montarTrav({ guardados: { ...comModeloDet(), croqui: { nome: 'modelo-com-nome-muito-comprido-para-testar.dxf', bytes: modeloCroqui() } }, deps: comDxf });
     expect(BLOCO()).not.toBeNull();
-    for (const x of GRUPO().querySelectorAll<HTMLElement>('[style]')) {
+    for (const x of [...GRUPO().querySelectorAll<HTMLElement>('[style]'), ...BLOCO()!.querySelectorAll<HTMLElement>('[style]')]) {
       const m = /(?:^|[;\s])(?:min-|max-)?width:\s*(\d+)px/.exec(x.getAttribute('style') ?? '');
       if (m) expect(Number(m[1])).toBeLessThanOrEqual(440);
     }

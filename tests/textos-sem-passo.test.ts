@@ -51,4 +51,25 @@ describe('textos sem "passo 1/2/3"', () => {
     expect(p).toContain('resolva o aviso vermelho da rede');
     expect(p).not.toContain('resolva o aviso vermelho do passo 3');
   });
+  it('textos dos passos 5 a 7 apontam para a fase Caso, as abas de Documentos e a fase Kit', () => {
+    expect(TEXTOS_PLANTA.semLogoEnelComo).toBe('Escolha a imagem do logo da Enel na aba Planta e gere a planta de novo.');
+    const m = readFileSync('src/regras/textos-memorial.ts', 'utf8');
+    expect(m).toContain('preenchida pelo site na fase Documentos, aba Baixar.');
+    expect(m).toContain('que a conferência da fase Kit acusa.');
+    expect(m).not.toContain('pelo site no passo 6.');
+    expect(m).not.toContain('conferência do passo 7 acusa');
+    const c = readFileSync('src/nucleo/conferir.ts', 'utf8');
+    expect(c).toContain('como o site grava na fase Documentos, aba Baixar.');
+    expect(c).not.toContain('como o site grava no passo 6.');
+    const k = readFileSync('src/tela/painel-kit.ts', 'utf8');
+    expect(k).toContain('Ainda sem as imagens: elas entram na aba Figuras.');
+    const s = readFileSync('src/tela/painel-sop.ts', 'utf8');
+    expect(s).toContain('o aviso da faixa na fase Caso conta até');
+  });
+  it('guia dos Documentos fala nas quatro abas e nas duas vezes do memorial', () => {
+    const t = JSON.stringify(TEXTOS_GUIA.documentos);
+    for (const aba of ['Baixar', 'Figuras', 'Planta', 'SOP']) expect(t).toContain(aba);
+    expect(t).toContain('duas vezes');
+    expect(t).not.toMatch(/passo \d|—/);
+  });
 });

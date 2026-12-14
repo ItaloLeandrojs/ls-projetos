@@ -114,14 +114,16 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
   };
   const aplicar = () => {
     svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.w * aspecto()}`);
-    // o rótulo da folha tem sempre 12 px na tela, qualquer que seja o zoom
-    const px = metrosPorPx() * 12;
+    // o rótulo da folha tem sempre 13 px na tela, qualquer que seja o zoom
+    const px = metrosPorPx() * 13;
     for (const t of gFolhas.querySelectorAll('text')) {
       const topo = Number(t.getAttribute('data-topo'));
       t.setAttribute('font-size', px.toFixed(3));
       t.setAttribute('y', (topo + px * 1.3).toFixed(2));
     }
   };
+  // o svg muda de tamanho sem o zoom mudar (janela, painel): o rótulo é refeito para continuar com 13 px
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => aplicar()).observe(svg);
   const metrosPorPx = (): number => {
     const r = svg.getBoundingClientRect();
     return r.width > 0 ? vb.w / r.width : 1;

@@ -21,9 +21,9 @@ export const TEXTOS_GUIA: Record<Fase, { titulo: string; texto: string[] }> = {
   documentos: {
     titulo: 'Fase 3: os documentos',
     texto: [
-      'Aqui saem os arquivos do processo: memorial descritivo, planilha padrão de entrega, KML e SHP da rede, figuras e planta.',
+      'Cada aba entrega uma parte do processo. Baixar: o memorial descritivo, a planilha padrão, o KML e o SHP da rede e as figuras para o Google Earth (com o atalho Abrir no Google Earth). Figuras: as imagens que entram no memorial. Planta: a planta da obra. SOP: os documentos da travessia ou do paralelismo, quando o processo SOP está marcado ou a rede toca a faixa de uma rodovia estadual.',
+      'O memorial é baixado duas vezes. A primeira, na aba Baixar, sai sem as figuras. Depois de conferir as imagens na aba Figuras, baixe de novo: a segunda vez já leva as figuras.',
       'O que estiver marcado [PREENCHER] no Word é o que o site não tem como saber: complete antes de enviar.',
-      'Se a rede cruza ou acompanha uma rodovia estadual, aparece também o bloco da SOP, com os documentos da travessia ou do paralelismo.',
     ],
   },
   kit: {

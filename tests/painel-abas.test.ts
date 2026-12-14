@@ -4,6 +4,9 @@ import { criarEstado, type Estado } from '../src/tela/estado.ts';
 import { criarPainel } from '../src/tela/painel.ts';
 import { criarEstadoKit, type EstadoKit } from '../src/tela/estado-kit.ts';
 import { criarPainelKit } from '../src/tela/painel-kit.ts';
+import { criarPainelSop } from '../src/tela/painel-sop.ts';
+import { avisosFaixa } from '../src/nucleo/faixa.ts';
+import { guardadosVazios } from '../src/tela/guardados-sop.ts';
 import { lerItensNoNode, lerPdfNoNode } from './ajuda/pdf-simples.ts';
 import type { AreaProtegida, BaseAreas } from '../src/nucleo/areas.ts';
 import type { Pt } from '../src/nucleo/tipos.ts';
@@ -60,6 +63,8 @@ describe('painel em abas', () => {
     expect(aba('3').getAttribute('aria-disabled')).toBe('true');
     expect(aba('4').getAttribute('aria-disabled')).toBe('true');
     expect(aba('3').querySelector('small')!.textContent).toBe('depois do projeto');
+    for (const b of abas()) expect(b.querySelector('small')!.getAttribute('title')).toBe(b.querySelector('small')!.textContent); // a legenda cortada em 3 linhas continua inteira no title
+    expect(readFileSync('src/tela/estilo.css', 'utf8')).toMatch(/\.abas \[role="tab"\] small \{[^}]*-webkit-line-clamp: 3/);
     expect(painelAberto().map((p) => p.id)).toEqual(['painel-2']);
   });
 
@@ -557,6 +562,13 @@ describe('painel em abas: aba Áreas e avisos (5)', () => {
     expect(css).toMatch(/\.painel-abas \.bloco-avisos \.aviso \.larg input \{[^}]*width: calc\(6ch \+ 24px\)/);
   });
 
+  it('dentro do painel das abas, os nomes de arquivo (code) têm 13 px ou mais', () => {
+    const css = readFileSync('src/tela/estilo.css', 'utf8');
+    const m = css.match(/^\.painel-abas code \{[^}]*font-size: (\d+(?:\.\d+)?)px/m);
+    expect(m).not.toBeNull();
+    expect(Number(m![1])).toBeGreaterThanOrEqual(13);
+  });
+
   it('VAO_SEM_TIPO não vira cartão; há a linha "1 aviso da rede: resolver na fase Obra" e ela chama irPara("3")', async () => {
     await montar5({ semTipo: true });
     expect([...corpo().querySelectorAll('.aviso .cod')].map((c) => c.textContent)).not.toContain('VAO_SEM_TIPO');
@@ -834,5 +846,290 @@ describe('painel em abas: aba Dados da obra (5b)', () => {
     await new Promise((r) => setTimeout(r, 5));
     expect(antes.isConnected).toBe(false);
     expect(porFoco('obra.dataSob').value).toBe('2026-11-03');
+  });
+});
+
+describe('painel em abas: fase Documentos (6, 6a, 6b)', () => {
+  let kit: EstadoKit;
+  let avisosPlanta: boolean[];
+  let irParaChamado: string[];
+  let temSop = false;
+  const OUTRO = new TextEncoder().encode(texto([
+    [0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1027'], [0, 'ENDSEC'], [0, 'SECTION'], [2, 'ENTITIES'],
+    [0, 'LINE'], [8, 'LINHAMT'], [10, 500010], [20, 9500050], [11, 500050], [21, 9500050],
+    [0, 'TEXT'], [8, 'ETIQ'], [10, 500030], [20, 9500052], [1, '(1)2AN00438'],
+    [0, 'ENDSEC'], [0, 'EOF'],
+  ]));
+  const PNG1 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0]);
+  const montarDocs = async (opAbas: () => boolean = () => true, comCaso = true) => {
+    avisosPlanta = []; irParaChamado = [];
+    estado = criarEstado({ lerAreas: async () => base });
+    kit = criarEstadoKit(estado, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode });
+    criarPainelKit(raiz, kit, estado, {
+      mostrar: (id) => ['6', '6a', '6b'].includes(id), abas: opAbas, salvar: () => {},
+      aoPlantaAberta: (a) => { avisosPlanta.push(a); }, irPara: (p) => { irParaChamado.push(p); }, temAbaSop: () => temSop,
+    });
+    await estado.carregarKmz(new Uint8Array([1]), 'Areas.kmz');
+    if (comCaso) await estado.carregarProjeto(OUTRO, 'obra.dxf', '0000000001');
+  };
+  const corpoAberto = () => raiz.querySelector<HTMLElement>('[role="tabpanel"]')!;
+  const botaoPor = (foco: string) => raiz.querySelector<HTMLButtonElement>(`[data-foco="${foco}"]`)!;
+
+  it('sem caso: as três abas com aria-disabled e a legenda de hoje', async () => {
+    await montarDocs(() => true, false);
+    expect(abas().map((b) => b.firstChild!.textContent)).toEqual(['Baixar', 'Figuras', 'Planta']);
+    for (const id of ['6', '6a', '6b']) expect(aba(id).getAttribute('aria-disabled')).toBe('true');
+    expect(aba('6b').querySelector('small')!.textContent).toBe('depois do caso');
+  });
+
+  it('com caso: abre a aba Baixar e há um só tabpanel', async () => {
+    await montarDocs();
+    expect(abas().map((b) => b.firstChild!.textContent)).toEqual(['Baixar', 'Figuras', 'Planta']);
+    expect(aba('6').getAttribute('aria-selected')).toBe('true');
+    expect(painelAberto()).toHaveLength(1);
+    expect(painelAberto()[0].id).toBe('painel-6');
+    expect(raiz.querySelector('details.passo')).toBeNull();
+  });
+
+  it('Seguir para as figuras abre Figuras; Seguir para a planta abre Planta', async () => {
+    await montarDocs();
+    expect(botaoPor('seguir:6').textContent).toBe('Seguir para as figuras');
+    clicar(botaoPor('seguir:6'));
+    expect(aba('6a').getAttribute('aria-selected')).toBe('true');
+    expect(botaoPor('seguir:6a').textContent).toBe('Seguir para a planta');
+    clicar(botaoPor('seguir:6a'));
+    expect(aba('6b').getAttribute('aria-selected')).toBe('true');
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-6b']);
+  });
+
+  it('sem SOP, a Planta mostra "Seguir para montar o kit" e ele leva à fase Kit', async () => {
+    temSop = false;
+    await montarDocs();
+    clicar(aba('6b'));
+    expect(botaoPor('seguir:6b').textContent).toBe('Seguir para montar o kit');
+    clicar(botaoPor('seguir:6b'));
+    expect(irParaChamado).toEqual(['7']);
+  });
+
+  it('com a aba SOP, a Planta mostra "Seguir para a SOP"', async () => {
+    temSop = true;
+    try {
+      await montarDocs();
+      clicar(aba('6b'));
+      expect(botaoPor('seguir:6b').textContent).toBe('Seguir para a SOP');
+    } finally { temSop = false; }
+  });
+
+  it('abrir a aba Planta avisa o mapa (aoAbrirPlanta true) e sair dela avisa false', async () => {
+    await montarDocs();
+    expect(avisosPlanta).toEqual([]);
+    clicar(aba('6b'));
+    expect(avisosPlanta).toEqual([true]);
+    clicar(aba('6a'));
+    expect(avisosPlanta).toEqual([true, false]);
+  });
+
+  it('marcar Conferi e trocar a imagem de uma figura mantém o foco no select', async () => {
+    await montarDocs();
+    clicar(aba('6a'));
+    const entrada = corpoAberto().querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(entrada, 'files', { value: [new File([PNG1 as BlobPart], 'Figura 1.png'), new File([PNG1 as BlobPart], 'Figura 2.png')], configurable: true });
+    entrada.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 8; i++) await new Promise((r) => setTimeout(r, 0));
+    const conferi = () => raiz.querySelector<HTMLInputElement>('[data-foco="conferi-figuras"]')!;
+    conferi().focus();
+    conferi().checked = true;
+    conferi().dispatchEvent(new Event('change', { bubbles: true }));
+    expect(conferi().checked).toBe(true);
+    expect(document.activeElement).toBe(conferi());
+    const sel = raiz.querySelector<HTMLSelectElement>('select[data-foco^="figura."]')!;
+    sel.focus();
+    sel.value = [...sel.options].find((o) => o.value !== sel.value)!.value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    const depois = raiz.querySelector<HTMLSelectElement>(`select[data-foco="${sel.getAttribute('data-foco')}"]`)!;
+    expect(document.activeElement).toBe(depois);
+  });
+
+  it('aba Baixar: cada linha com nome, botão Baixar e o nome do arquivo num code', async () => {
+    await montarDocs();
+    const corpo = corpoAberto();
+    expect(corpo.querySelectorAll('.bloco').length).toBeGreaterThanOrEqual(2);
+    expect(corpo.querySelector('.bloco .bloco-cab h2')).not.toBeNull();
+    const linhas = [...corpo.querySelectorAll<HTMLElement>('.bloco .baixa')];
+    expect(linhas.map((l) => l.querySelector('.nome')!.textContent)).toEqual(['KML e SHP', 'Memorial em Word', 'Figuras para o Google Earth', 'Planilha Padrão preenchida']);
+    for (const l of linhas) {
+      expect(l.querySelector('button')!.textContent).toBe('Baixar');
+      expect(l.querySelector('code')!.textContent!.length).toBeGreaterThan(0);
+    }
+    expect(linhas[0].querySelector('code')!.textContent).toBe('kit-0000000001-espacial.zip');
+    // a Planilha Padrão fica acima das linhas de download
+    const planilha = corpo.querySelector('.bloco .soltar, .bloco .arquivo')!;
+    expect(planilha.compareDocumentPosition(linhas[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('aba Baixar com vermelho no caso: o erro aparece e o botão do KML e SHP fica desabilitado', async () => {
+    await montarDocs();
+    estado.marcarVao(estado.ler().rede!.vaos[0].id, { situacao: 'existente' });
+    expect(estado.ler().caso!.avisos.some((a) => a.nivel === 'vermelho')).toBe(true);
+    const corpo = corpoAberto();
+    expect(corpo.querySelector('.erro[role="alert"]')!.textContent).toContain('Resolva os avisos vermelhos do caso antes de baixar');
+    expect(corpo.querySelector<HTMLButtonElement>('.baixa button')!.disabled).toBe(true);
+    expect(corpo.querySelector<HTMLButtonElement>('.baixa .link')!.disabled).toBe(true);
+  });
+
+  it('aba Figuras: "N de M com imagem" no cabeçalho e o botão do memorial travado sem o Conferi', async () => {
+    await montarDocs();
+    clicar(aba('6a'));
+    const corpo = corpoAberto();
+    const bloco = corpo.querySelector('.bloco')!;
+    expect(bloco.querySelector('.bloco-cab .contagem')!.textContent).toMatch(/^\d+ de \d+ com imagem$/);
+    expect(bloco.querySelectorAll('.fig').length).toBeGreaterThan(0);
+    expect(botaoPor('baixar-figuras').disabled).toBe(true);
+    const conferi = raiz.querySelector<HTMLInputElement>('[data-foco="conferi-figuras"]')!;
+    conferi.checked = true;
+    conferi.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(botaoPor('baixar-figuras').disabled).toBe(false);
+  });
+
+  it('aba Planta: o pacote da planta baixa como hoje', async () => {
+    await montarDocs();
+    const espia = vi.spyOn(kit, 'baixarPlanta').mockResolvedValue({ nome: '0000000001 PLANTA.zip', bytes: new Uint8Array([1]), avisos: [] } as never);
+    // fixture: uma folha calculada, para o botão do pacote ficar habilitado
+    const lerReal = kit.ler.bind(kit);
+    vi.spyOn(kit, 'ler').mockImplementation(() => ({ ...lerReal(), planta: { folhas: [{ numero: 1, escala: 5000, caixa: [0, 0, 1, 1], grade: 100, detalhe: false, interferencias: [], continuacao: false }], avisos: [], interferencias: 0 } }));
+    clicar(aba('6b'));
+    const corpo = corpoAberto();
+    expect(corpo.querySelector('.bloco .bloco-cab h2')).not.toBeNull();
+    expect(corpo.querySelector('.bloco .baixa code')!.textContent).toBe('0000000001 PLANTA.zip');
+    const b = botaoPor('planta:baixar') as HTMLButtonElement;
+    expect(b.disabled).toBe(false);
+    clicar(b);
+    expect(espia).toHaveBeenCalledTimes(1);
+    expect(botaoPor('seguir:6b')).not.toBeNull();
+  });
+
+  it('sem abas(): os passos 6, 6a e 6b continuam como details.passo', async () => {
+    await montarDocs(() => false);
+    expect(raiz.classList.contains('painel-abas')).toBe(false);
+    expect([...raiz.querySelectorAll('details.passo')].map((d) => d.getAttribute('data-passo'))).toEqual(['6', '6a', '6b']);
+    expect(raiz.querySelector('[role="tablist"]')).toBeNull();
+  });
+});
+
+describe('painel em abas: aba SOP (fase Documentos)', () => {
+  let kit: EstadoKit;
+  let avisosPlanta: boolean[];
+  let irParaChamado: string[];
+  let temSop: boolean;
+  const OUTRO = new TextEncoder().encode(texto([
+    [0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1027'], [0, 'ENDSEC'], [0, 'SECTION'], [2, 'ENTITIES'],
+    [0, 'LINE'], [8, 'LINHAMT'], [10, 500010], [20, 9500050], [11, 500050], [21, 9500050],
+    [0, 'TEXT'], [8, 'ETIQ'], [10, 500030], [20, 9500052], [1, '(1)2AN00438'],
+    [0, 'ENDSEC'], [0, 'EOF'],
+  ]));
+  // tudo inventado: rodovia reta no eixo X, rede BT paralela a 8 m do eixo (como em tests/painel-sop.test.ts)
+  const MALHA_SOP: Malha = {
+    tipo: 'SOP', nome: 'SOP.kml',
+    linhas: [{ nome: 'CE-999', pts: [[0, 0], [3000, 0]], trecho: { kmIni: 10, kmFim: 13, situacao: 'SIMPLES', pavimento: 'PAV' } }],
+  };
+  const REDE_SOP = {
+    origem: 'dxf',
+    vaos: [{ id: 'v1', pts: [[263, 8], [324, 8]], camada: 'BT', tipo: 'BT', situacao: 'novo', motivo: '' }],
+    postes: [{ id: 'P1', ponto: [263, 8], numero: 'P1', novo: true, coordEscrita: null, etiqueta: null }, { id: 'P2', ponto: [324, 8], numero: 'P2', novo: true, coordEscrita: null, etiqueta: null }],
+  } as never;
+  const montarSop = async () => {
+    avisosPlanta = []; irParaChamado = [];
+    const sop = criarPainelSop({
+      estado: { ler: () => ({ rede: REDE_SOP, malhas: [MALHA_SOP], avisosFaixa: avisosFaixa(REDE_SOP, [MALHA_SOP]), projeto: { nome: 'obra.dxf', os: '0000000999', detalhe: '' } }) as never },
+      guardados: guardadosVazios(), aoGuardar: async () => {}, baixar: () => {}, hoje: () => '2026-12-03',
+    });
+    sop.atualizar();
+    estado = criarEstado({ lerAreas: async () => base });
+    kit = criarEstadoKit(estado, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode });
+    const host = document.createElement('div');
+    host.append(sop.el);
+    criarPainelKit(raiz, kit, estado, {
+      mostrar: (id) => ['6', '6a', '6b'].includes(id), abas: () => true, salvar: () => {},
+      aoPlantaAberta: (a) => { avisosPlanta.push(a); }, irPara: (p) => { irParaChamado.push(p); },
+      abaExterna: { id: 'sop', rotulo: 'SOP', legenda: () => sop.legenda(), existe: () => temSop && sop.existe(), elemento: host },
+      temAbaSop: () => temSop && sop.existe(),
+    });
+    await estado.carregarKmz(new Uint8Array([1]), 'Areas.kmz');
+    await estado.carregarProjeto(OUTRO, 'obra.dxf', '0000000001');
+    return { sop, host };
+  };
+  const botaoPor = (foco: string) => raiz.querySelector<HTMLButtonElement>(`[data-foco="${foco}"]`)!;
+
+  it('a aba SOP vem depois da Planta, só quando a SOP existe, com a legenda dela', async () => {
+    temSop = false;
+    const { sop } = await montarSop();
+    expect(abas().map((b) => b.firstChild!.textContent)).toEqual(['Baixar', 'Figuras', 'Planta']);
+    temSop = true;
+    sop.atualizar();
+    clicar(aba('6'));
+    expect(abas().map((b) => b.firstChild!.textContent)).toEqual(['Baixar', 'Figuras', 'Planta', 'SOP']);
+    expect(aba('sop').querySelector('small')!.textContent).toBe('1 rodovia');
+    expect(aba('sop').getAttribute('aria-controls')).toBe('painel-sop');
+    expect(aba('sop').getAttribute('data-foco')).toBe('aba:sop');
+  });
+
+  it('trocar para a aba Baixar e voltar devolve o mesmo nó da SOP com o texto digitado na largura', async () => {
+    temSop = true;
+    const { sop } = await montarSop();
+    clicar(aba('sop'));
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-sop']);
+    const largura = () => raiz.querySelector<HTMLInputElement>('input[aria-label="Largura da faixa da CE-999, em metros"]')!;
+    expect(painelAberto()[0].contains(sop.el)).toBe(true);
+    const campo = largura();
+    campo.value = '27';
+    clicar(aba('6'));
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-6']);
+    expect(sop.el.isConnected).toBe(false);
+    clicar(aba('sop'));
+    expect(painelAberto()[0].contains(sop.el)).toBe(true);
+    expect(largura()).toBe(campo);
+    expect(largura().value).toBe('27');
+  });
+
+  it('setas e End chegam à aba SOP', async () => {
+    temSop = true;
+    await montarSop();
+    aba('6b').focus();
+    tecla(aba('6b'), 'ArrowRight');
+    expect(document.activeElement).toBe(aba('sop'));
+    tecla(aba('sop'), 'ArrowRight');
+    expect(document.activeElement).toBe(aba('6'));
+  });
+
+  it('Planta com SOP: Seguir para a SOP abre a aba SOP e sai da Planta avisando o mapa', async () => {
+    temSop = true;
+    await montarSop();
+    clicar(aba('6b'));
+    expect(botaoPor('seguir:6b').textContent).toBe('Seguir para a SOP');
+    clicar(botaoPor('seguir:6b'));
+    expect(aba('sop').getAttribute('aria-selected')).toBe('true');
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-sop']);
+    expect(irParaChamado).toEqual([]);
+    expect(avisosPlanta).toEqual([true, false]);
+  });
+
+  it('sem a aba SOP, Seguir da Planta continua levando à fase Kit', async () => {
+    temSop = false;
+    await montarSop();
+    clicar(aba('6b'));
+    clicar(botaoPor('seguir:6b'));
+    expect(irParaChamado).toEqual(['7']);
+  });
+
+  it('a aba SOP também não aparece fora do modo abas nem fora da fase Documentos', async () => {
+    temSop = true;
+    const { sop } = await montarSop();
+    expect(sop.existe()).toBe(true);
+    raiz.replaceChildren();
+    criarPainelKit(raiz, kit, estado, {
+      mostrar: (id) => ['2', '3', '4'].includes(id), abas: () => true, salvar: () => {},
+      abaExterna: { id: 'sop', rotulo: 'SOP', legenda: () => '', existe: () => true, elemento: document.createElement('div') },
+    });
+    expect(abas().map((b) => b.id)).not.toContain('aba-sop');
   });
 });

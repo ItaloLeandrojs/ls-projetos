@@ -5,7 +5,7 @@ export const TEXTOS_PLANTA = {
   quadroTexto: 'O quadro de medidas não coube numa folha, mesmo com letra pequena. As linhas que sobraram foram para folhas de continuação, no fim da planta.',
   quadroComo: 'Confira as folhas de continuação. Se preferir, junte trechos menores ou tire áreas que não precisam aparecer.',
   semLogoEnelTexto: 'A planta saiu sem o logo da Enel no carimbo.',
-  semLogoEnelComo: 'Escolha a imagem do logo da Enel no passo 6b (Planta) e gere a planta de novo.',
+  semLogoEnelComo: 'Escolha a imagem do logo da Enel na aba Planta e gere a planta de novo.',
   semUcTexto: 'A planta saiu sem a UC, porque o ponto da unidade consumidora não foi marcado.',
   semUcComo: 'Marque a UC na fase Caso, aba UC, e gere a planta de novo.',
   semInicioFimTexto: 'A planta saiu sem as etiquetas de início e fim da rede, porque os postes novos não têm número.',

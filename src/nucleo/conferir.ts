@@ -322,7 +322,7 @@ export function conferirZip(bytes: Uint8Array, dxf?: Uint8Array): ItemConferenci
   if (separadas.size === 0) {
     itens.push(item('vermelho', 'SEPARADOS', 'Faltam as camadas separadas',
       'O órgão pede, além do UNIFICADO, uma camada por coisa (rede, postes, área, APP), em KML e em shapefile. Só com o unificado ele não confere cada camada.',
-      'Junte ao zip as camadas separadas (KML e shapefile de cada uma), como o site grava no passo 6.'));
+      'Junte ao zip as camadas separadas (KML e shapefile de cada uma), como o site grava na fase Documentos, aba Baixar.'));
   } else {
     itens.push(verde('SEPARADOS', 'Camadas separadas', `Além do unificado, o zip tem ${separadas.size} ${separadas.size === 1 ? 'camada' : 'camadas'}.`));
     // sem camada da rede, em KML ou shapefile: pode ser obra só de poste (kit aprovado assim), então não trava

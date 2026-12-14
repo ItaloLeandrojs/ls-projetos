@@ -32,7 +32,7 @@ const TODOS_LIVRES = ['1', '2', '3', '4', '5', '5a', '5b', '6', '6a', '6b', '7',
 
 function montar(o: {
   guardado?: RetratoGuardar; r?: Partial<Retrato>; k?: Partial<RetratoKit>; passos?: SituacaoPasso[];
-  armazenado?: Record<string, string>; sop?: Aviso[]; aoAjuda?: () => void;
+  armazenado?: Record<string, string>; sop?: Aviso[]; aoAjuda?: () => void; aoIniciar?: (c: { sopMarcada(): boolean }) => void;
 } = {}) {
   const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8');
   document.body.innerHTML = html.slice(html.indexOf('<body'), html.indexOf('</body>')).replace(/<body[^>]*>/, '').replace(/<script[\s\S]*?<\/script>/g, '');
@@ -51,10 +51,10 @@ function montar(o: {
     iniciar: async () => {}, ler: () => guardado, aoMudar: (f: () => void) => { ouvGuardar.add(f); return () => ouvGuardar.delete(f); },
     comecarOutra: vi.fn(), trocar: vi.fn(async (_os: string) => {}), apagar: vi.fn(async (_os: string) => {}),
   } satisfies GuardarSozinho;
-  const painel = { situacao: () => o.passos ?? TODOS_LIVRES, abrir: vi.fn<(id: string) => void>(), mostrarFase: vi.fn() };
+  const painel = { situacao: () => o.passos ?? TODOS_LIVRES, abrir: vi.fn<(id: string) => void>(), mostrarFase: vi.fn(), desenhar: vi.fn() };
   const abrirBases = vi.fn();
   const casca = criarCasca({
-    estado: estado as never, kit: kit as never, guardar, painel, avisosSop: () => o.sop ?? [], local, abrirBases, aoAjuda: o.aoAjuda,
+    estado: estado as never, kit: kit as never, guardar, painel, avisosSop: () => o.sop ?? [], local, abrirBases, aoAjuda: o.aoAjuda, aoIniciar: o.aoIniciar,
   });
   return { casca, cancelarModo, local, memoria, painel, abrirBases, mudaGuardado: (n: Partial<RetratoGuardar>) => { guardado = { ...guardado, ...n }; for (const f of [...ouvGuardar]) f(); },
      mudaEstado: (n: Partial<Retrato>) => { r = { ...r, ...n }; for (const f of [...ouvEstado]) f(); } };
@@ -221,11 +221,31 @@ describe('casca: fases e teclas', () => {
     expect(entrada().hidden).toBe(false);
   });
 
-  it('só a fase documentos mostra o bloco da SOP', () => {
+  it('a casca não tem mais o bloco da SOP solto: a SOP mora na aba da fase Documentos', () => {
     abrir({ guardado: COM_OS });
-    expect(document.getElementById('sop')!.hidden).toBe(true);
+    expect(document.getElementById('sop')).toBeNull();
     tecla('3');
-    expect(document.getElementById('sop')!.hidden).toBe(false);
+    expect(document.querySelector('.sop-area')).toBeNull();
+  });
+
+  it('obra reaberta com a SOP marcada: aoIniciar chega com sopMarcada() já verdadeiro (a aba SOP desenha a linha da D4-7)', () => {
+    let marcada: boolean | null = null;
+    abrir({
+      guardado: COM_OS, r: { projeto: { os: '0000000001' } as never, caso: { avisos: [] } as never },
+      armazenado: { 'ka-processos:0000000001': JSON.stringify(['travessia-sop']) },
+      aoIniciar: (c) => { marcada = c.sopMarcada(); },
+    });
+    expect(marcada).toBe(true);
+  });
+
+  it('marcar a SOP no aviso "Incluir" redesenha o painel (a aba SOP aparece) e sopMarcada() passa a valer', () => {
+    const faixa = av('amarelo', 'FAIXA_DOMINIO', 'Rede na faixa', 'Peça a permissão (SOP)');
+    const m = abrir({ guardado: COM_OS, r: { caso: { avisos: [] } as never, avisosFaixa: [faixa] } });
+    expect(m.casca.sopMarcada()).toBe(false);
+    m.painel.desenhar.mockClear();
+    [...document.querySelectorAll<HTMLButtonElement>('.aviso-processo button')].find((b) => b.textContent === 'Incluir')!.click();
+    expect(m.casca.sopMarcada()).toBe(true);
+    expect(m.painel.desenhar).toHaveBeenCalledTimes(1);
   });
 });
 function abrirEntrada() { atual!.mostrarEntrada(true); }
@@ -287,17 +307,21 @@ describe('casca: avisos e Bases', () => {
     expect(m.painel.mostrarFase.mock.invocationCallOrder.at(-1)!).toBeLessThan(m.painel.abrir.mock.invocationCallOrder.at(-1)!);
   });
 
-  it('aviso da SOP não chama abrir: vai para documentos e rola o bloco', () => {
-    const rolou = vi.fn();
+  it('aviso da SOP na coluna leva à fase Documentos com o foco na aba SOP', () => {
     const m = abrir({ guardado: COM_OS, sop: [av('amarelo', 'SOP_X', 'Aviso da SOP')] });
-    document.getElementById('sop')!.scrollIntoView = rolou;
+    // o painel de verdade desenha a aba SOP; aqui um botão no lugar dela
+    m.painel.abrir.mockImplementation((id) => {
+      const b = document.createElement('button');
+      b.setAttribute('data-foco', `aba:${id}`);
+      document.getElementById('passos')!.append(b);
+    });
     tecla('4');
     tecla('a');
     const botao = [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Aviso da SOP'))!;
     botao.click();
     expect(m.casca.fase()).toBe('documentos');
-    expect(m.painel.abrir).not.toHaveBeenCalled();
-    expect(rolou).toHaveBeenCalled();
+    expect(m.painel.abrir).toHaveBeenCalledWith('sop');
+    expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:sop"]'));
   });
 
   it('sem base, a fase obra mostra "Primeiro, as Bases" no lugar dos passos', () => {
@@ -432,6 +456,20 @@ describe('casca: achados da revisão final', () => {
     expect(m.casca.fase()).toBe('caso');
     expect(m.painel.abrir).toHaveBeenCalledWith('5b');
     expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:5b"]'));
+  });
+
+  it('aviso de planta leva à fase Documentos com o foco na aba Planta', () => {
+    const m = abrir({ guardado: COM_OS, r: { caso: { avisos: [] } as never }, k: { planta: { folhas: [], avisos: [av('amarelo', 'PLANTA_X', 'Folha de continuação')] } as never } });
+    m.painel.abrir.mockImplementation((id: string) => {
+      const b = document.createElement('button');
+      b.setAttribute('role', 'tab');
+      b.setAttribute('data-foco', `aba:${id}`);
+      document.getElementById('passos')!.append(b);
+    });
+    [...document.querySelectorAll<HTMLButtonElement>('#avisos .aviso-item')].find((b) => b.textContent?.includes('Folha de continuação'))!.click();
+    expect(m.casca.fase()).toBe('documentos');
+    expect(m.painel.abrir).toHaveBeenCalledWith('6b');
+    expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:6b"]'));
   });
 
   it('aviso do caso leva à fase Caso com o foco na aba Áreas e avisos', () => {

@@ -66,8 +66,11 @@ export interface EntradaDesenhos {
   foto: SoltoSop | null;
 }
 
+/** As duas partes que a aba SOP põe em seções separadas: o grupo Desenhos e memorial e o bloco da Travessia (null fora da travessia). */
+export interface PartesDesenhos { desenhos: HTMLElement; travessia: HTMLElement | null; travessiaVermelha: boolean }
+
 export interface Desenhos {
-  elemento(e: EntradaDesenhos): HTMLElement;
+  elemento(e: EntradaDesenhos): PartesDesenhos;
   /** O vão (c.L) do corte da travessia, o mesmo da prancha; null fora da travessia ou sem corte. */
   vaoDaTravessia(e: Pick<EntradaDesenhos, 'o' | 'rede' | 'postes' | 'plataforma' | 'rotulos'>): number | null;
   limpar(): void;
@@ -232,7 +235,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       feitos[b] ? h('p', { class: 'ok', role: 'status' }, feitos[b]) : null);
   }
 
-  function elemento(e: EntradaDesenhos): HTMLElement {
+  function elemento(e: EntradaDesenhos): PartesDesenhos {
     const faltaBase: string[] = [];
     if (!e.os) faltaBase.push('Falta a OS do projeto');
     if (!e.o) faltaBase.push('Falta a ocupação da rodovia');
@@ -265,8 +268,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
     selectPav.value = pav === true ? 'sim' : pav === false ? 'nao' : 'nao-sei';
     const seletorPav = e.o ? h('div', { class: 'campo' }, h('label', {}, 'Rodovia pavimentada?'), selectPav) : null;
 
-    return h('div', { class: 'desenhos', 'data-desenhos': '' },
-      h('h3', { class: 'sub' }, 'Desenhos e memorial'),
+    const desenhos = h('div', { class: 'desenhos', 'data-desenhos': '' },
       h('p', { class: 'ajuda' }, 'Vale para a rodovia escolhida acima. O que o site não sabe sai como [PREENCHER] em amarelo.'),
 
       h('h4', { class: 'sub-desenho' }, 'CAD geral'),
@@ -285,8 +287,6 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       acao('croqui', 'sop:croqui-baixar', 'Baixar croqui (DXF)', motivo([...(modelo ? [] : ['Falta o modelo do croqui']), ...semData]),
         `Baixa ${e.os ?? '<OS>'}_CROQUI.zip com o DXF e a foto lado a lado (não separe os dois). ${TEXTO_ZWCAD}`, () => baixarCroqui(fresco(e))),
 
-      blocoTravessia,
-
       h('h4', { class: 'sub-desenho' }, 'Memorial'),
       acao('kmz', 'sop:memorial-kmz', 'Baixar KMZ das figuras 1 a 3', motivo(),
         'Abra no Google Earth, vá a cada pasta (Figura 1, 2 e 3), salve a imagem e solte aqui embaixo com o número da figura no nome.', () => baixarKmz(e)),
@@ -299,6 +299,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       seletorPav,
       acao('memorial', 'sop:memorial-baixar', 'Baixar memorial (Word)', motivo(semData),
         `${TEXTO_WORD}${e.vermelhosDaObra.length ? ' Há item vermelho na ocupação: o memorial sai sem a assinatura.' : corteComVermelho(corte) ? ' Há item vermelho na travessia: o memorial sai sem a assinatura.' : ''}`, () => { const f = fresco(e); baixarMemorial(f, corteDe(f)); }));
+    return { desenhos, travessia: blocoTravessia, travessiaVermelha: corteComVermelho(corte) };
   }
 
   function corteDe(e: Pick<EntradaDesenhos, 'o' | 'rede' | 'postes' | 'plataforma' | 'rotulos'>): CorteTravessia | null {
@@ -325,7 +326,6 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       ...(c ? (c.avisos.some((a) => a.nivel === 'vermelho') ? ['Corrija o vermelho da travessia acima'] : []) : ['Falta o corte da travessia']),
     ];
     return h('div', { class: 'travessia-sop', 'data-travessia': '' },
-      h('h4', { class: 'sub-desenho' }, 'Travessia'),
       ...travessia.campos({ o, rede: e.rede, postes: e.postes, plataforma: e.plataforma, pavimentada: pav, rotulos: e.rotulos }, c),
       campoModelo,
       acao('detalhamento', 'sop:detalhamento-baixar', 'Baixar detalhamento (DXF)', faltas.length ? `${faltas.join('. ')}.` : null,

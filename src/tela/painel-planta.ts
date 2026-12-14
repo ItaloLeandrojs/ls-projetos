@@ -37,6 +37,12 @@ export interface DepsPassoPlanta {
   vermelhos(r: Retrato, k: RetratoKit): Aviso[];
   avisoKit(a: Aviso): HTMLElement;
   urlDe(bytes: Uint8Array, tipo: string): string | null;
+  /** O botão "Seguir" do fim da Planta. */
+  seguir(): void;
+  /** "Seguir para a SOP" quando a aba SOP existe, senão "Seguir para montar o kit". */
+  textoSeguir(): string;
+  /** Modo abas (visual novo): a Planta vem em blocos. */
+  abas?(): boolean;
 }
 
 export interface PassoPlanta {
@@ -106,14 +112,21 @@ export function criarPassoPlanta(d: DepsPassoPlanta): PassoPlanta {
       const avisos: Aviso[] = [...(p?.avisos ?? [])];
       if (valido) for (const a of doPacote!.avisos) if (!avisos.some((x) => x.codigo === a.codigo)) avisos.push(a);
       const passos = LEIA_ME_PLANTA.passos.map((t) => t.replaceAll('{os}', os));
-      return [
-        h('h3', { class: 'sub' }, T.folhas),
+      const abas = d.abas?.() ?? false;
+      const titulo = (t: string, contagem?: string): Filho => (abas
+        ? h('div', { class: 'bloco-cab' }, h('h2', {}, t), contagem ? h('span', { class: 'contagem' }, contagem) : null)
+        : h('h3', { class: 'sub' }, t));
+      const nFolhas = p?.folhas.length ?? 0;
+      const folhas: Filho[] = [
+        titulo(T.folhas, abas && p && nFolhas ? `${nFolhas} ${nFolhas === 1 ? 'folha' : 'folhas'}` : undefined),
         p && p.folhas.length
           ? h('ul', { class: 'folhas-lista' }, ...p.folhas.map((f) => h('li', {}, textoDaFolha(f))))
           : h('p', { class: 'amarelo-txt', role: 'status' }, T.semFolhas),
         p && p.folhas.length ? h('p', { class: 'ajuda' }, T.maisFolhas, ' ', T.noMapa) : null,
-        avisos.length ? h('h3', { class: 'sub' }, T.avisos) : null,
+        avisos.length ? titulo(T.avisos) : null,
         ...avisos.map((a) => d.avisoKit(a)),
+      ];
+      const pacote: Filho[] = [
         logo(k),
         erroLogo ? h('p', { class: 'erro', role: 'alert' }, erroLogo) : null,
         vermelho ? h('p', { class: 'amarelo-txt', role: 'status' }, T.semAssinaturaVermelho) : null,
@@ -126,10 +139,22 @@ export function criarPassoPlanta(d: DepsPassoPlanta): PassoPlanta {
             'aria-busy': ocupado ? 'true' : undefined, onclick: () => baixar(k),
           }, ocupado ? T.baixando : T.botao),
           h('code', {}, `${os} PLANTA.zip`)),
-        h('h3', { class: 'sub' }, T.passosTitulo),
+      ];
+      const passosEl: Filho[] = [
+        titulo(T.passosTitulo),
         h('ol', { class: 'passos-planta' }, ...passos.map((t) => h('li', {}, t))),
         h('p', { class: 'ajuda' }, T.campoChave),
       ];
+      const seguir = h('button', { type: 'button', class: 'botao forte', 'data-foco': 'seguir:6b', onclick: () => d.seguir() }, d.textoSeguir());
+      if (abas) {
+        return [
+          h('section', { class: 'bloco bloco-folhas' }, ...folhas),
+          h('section', { class: 'bloco bloco-pacote' }, ...pacote),
+          h('section', { class: 'bloco bloco-passos' }, ...passosEl),
+          seguir,
+        ];
+      }
+      return [...folhas, ...pacote, ...passosEl, seguir];
     },
   };
 }

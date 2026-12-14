@@ -276,6 +276,12 @@ describe('mapa: quadro das folhas da planta (passo 6b)', () => {
     expect(raiz.querySelectorAll('.folha-quadro, .folha-rotulo')).toHaveLength(0);
   });
 
+  it('o rótulo da folha tem 13 px na tela (sem tamanho de tela, 1 metro por px)', () => {
+    const m = criarMapa(raiz, { marcarVao: () => {} });
+    m.atualizar({ base: BASE, rede: REDE, folhas: FOLHAS });
+    for (const t of raiz.querySelectorAll('text.folha-rotulo')) expect(Number(t.getAttribute('font-size'))).toBe(13);
+  });
+
   it('o retângulo fica na caixa da folha (y invertido) e sem a rede some junto', () => {
     const m = criarMapa(raiz, { marcarVao: () => {} });
     m.atualizar({ base: BASE, rede: REDE, folhas: FOLHAS });

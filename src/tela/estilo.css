@@ -405,8 +405,6 @@ svg.mapa .folha-quadro { fill: none; stroke: var(--amarelo); stroke-width: 1.5px
 svg.mapa .folha-rotulo { fill: var(--amarelo); font-family: var(--fonte); font-weight: 700; pointer-events: none; paint-order: stroke; stroke: var(--fundo); stroke-width: 3px; }
 /* Processo da SOP: embaixo dos passos, com rolagem própria; some quando a obra não entra em faixa da SOP */
 .sop:not([hidden]) { padding: 0 20px; border-top: 1px solid var(--linha-forte); }
-.sop .titulo-sop { margin: 0; padding: 14px 0; display: grid; grid-template-columns: 24px 1fr; gap: 10px; align-items: center; font-size: 13.5px; font-weight: 600; }
-.sop .titulo-sop small { display: block; font-weight: 400; color: var(--texto-3); font-size: 12px; }
 .sop .dados-sop { margin: 0; display: grid; grid-template-columns: 64px 1fr; gap: 3px 8px; font-size: 12.5px; }
 .sop .dados-sop dt { color: var(--texto-3); }
 .sop .dados-sop dd { margin: 0; }
@@ -439,6 +437,33 @@ svg.mapa .folha-rotulo { fill: var(--amarelo); font-family: var(--fonte); font-w
 .sop .desenhos .acao-desenho p, .sop .desenhos .sub-desenho { margin: 0; }
 .sop .desenhos .sub-desenho { padding-top: 6px; font-size: 12.5px; font-weight: 600; color: var(--texto-2); }
 .sop .desenhos .arquivo, .sop .desenhos .soltar { min-width: 0; max-width: 100%; }
+
+/* Parte 4 (T4): desenho do corte da travessia, campos em 3 colunas e resultados em números grandes. Só tela. */
+.sop .desenho-corte-caixa { min-width: 0; max-width: 100%; border: 1px solid var(--linha); border-radius: var(--raio); background: var(--superficie); }
+.sop .desenho-corte { display: block; width: 100%; height: auto; max-width: min(100%, 520px); margin-inline: auto; font-family: var(--fonte); fill: var(--texto); }
+.sop .desenho-corte text { fill: var(--texto-2); paint-order: stroke; stroke: var(--superficie); stroke-width: 3px; font-variant-numeric: tabular-nums; }
+.sop .desenho-corte .terreno { stroke: var(--existente); stroke-width: 2; }
+.sop .desenho-corte .pista { stroke: var(--tinta); stroke-width: 4; }
+.sop .desenho-corte .poste { stroke: var(--tinta-2); stroke-width: 5; stroke-linecap: round; }
+.sop .desenho-corte .nome-poste { font-weight: 650; fill: var(--texto); }
+.sop .desenho-corte .cabo { stroke: var(--bt); stroke-width: 2.5; }
+.sop .desenho-corte .amarra { fill: var(--superficie); stroke: var(--tinta); stroke-width: 1.5; }
+.sop .desenho-corte .minimo { stroke: var(--conj); stroke-width: 2; stroke-dasharray: 6 4; }
+.sop .desenho-corte .cota line { stroke: var(--tinta-2); stroke-width: 1.2; }
+.sop .desenho-corte .cota-h.vermelho line { stroke: var(--vermelho); stroke-width: 2; }
+.sop .desenho-corte .cota-h.vermelho text { fill: var(--vermelho); font-weight: 700; }
+.sop .travessia-grade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; min-width: 0; }
+.sop .travessia-grade > p { grid-column: 1 / -1; margin: 0; }
+.sop .travessia-grade .campo { grid-template-columns: minmax(0, 1fr); align-items: start; gap: 4px; min-width: 0; }
+.sop .travessia-grade .campo label { font-size: 13px; overflow-wrap: anywhere; }
+.sop .travessia-grade .campo input { width: 100%; min-width: 0; box-sizing: border-box; }
+.sop [data-travessia-resultado] .resultados { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
+.sop [data-travessia-resultado] .res { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 6px; min-width: 0; }
+.sop [data-travessia-resultado] .num { font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; font-size: 28px; font-weight: 650; line-height: 1.15; color: var(--texto); }
+.sop [data-travessia-resultado] .un { font-size: 13px; color: var(--texto-3); }
+.sop [data-travessia-resultado] .rot { grid-column: 1 / -1; font-size: 13px; color: var(--texto-3); overflow-wrap: anywhere; }
+.sop [data-travessia-resultado] .res.vermelho .num, .sop [data-travessia-resultado] .res.vermelho .rot { color: var(--vermelho); }
+.sop [data-travessia-resultado] .res.vermelho .rot { font-weight: 700; }
 
 /* ===== Casca do redesign (parte 1): barra preta, fases, mesa, avisos, Bases e entrada (rascunho C) ===== */
 .app { position: fixed; inset: 0; display: grid; grid-template-rows: auto auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
@@ -587,7 +612,7 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 /* Fase Obra em abas (Parte 2): Projeto, Rede e Árvores, uma aberta por vez */
 .abas { display: flex; flex-wrap: nowrap; gap: 4px; border-bottom: 1px solid var(--linha-forte); margin-bottom: 6px; }
 .abas [role="tab"] { flex: 1 1 0; min-width: 0; min-height: 42px; padding: 4px 12px; display: grid; align-content: center; justify-items: start; text-align: left; font: inherit; font-size: 15px; font-weight: 600; color: var(--tinta-3); background: none; border: 0; border-bottom: 3px solid transparent; margin-bottom: -1px; cursor: pointer; }
-.abas [role="tab"] small { display: block; max-width: 100%; font-size: 13px; font-weight: 400; color: var(--tinta-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.abas [role="tab"] small { max-width: 100%; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-size: 13px; font-weight: 400; color: var(--tinta-3); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .abas [role="tab"][aria-selected="true"] { color: var(--tinta); border-bottom-color: var(--tinta); }
 .abas [role="tab"][aria-disabled="true"] { cursor: not-allowed; }
 .painel-abas .corpo { padding-left: 0; }
@@ -630,6 +655,7 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 .painel-abas .legenda, .painel-abas .legenda span { font-size: 13px; }
 .painel-abas .camadas-extra .linha { font-size: 13px; }
 .painel-abas .confirma-solta { font-size: 13px; }
+.painel-abas code { font-size: 13px; }
 .painel-abas .camadas-extra code { font-size: 13px; }
 
 /* aba Árvores (Obra em abas): cartões legíveis, alvos de 36 px */
@@ -733,3 +759,72 @@ body[data-fase="documentos"] #legenda-bt, body[data-fase="kit"] #legenda-bt { di
 .painel-abas .secao .acoes { flex-wrap: wrap; }
 .painel-abas .secao .botao.mini { min-height: 36px; }
 .painel-abas .secao .soltar { font-size: 13px; }
+
+/* ---- Documentos em abas (Baixar, Figuras, Planta): visual novo ---- */
+.painel-abas .grupo { gap: 0; }
+.painel-abas .bloco .baixa { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 10px 0; background: transparent; border-radius: 0; border-top: 1px solid var(--linha); }
+.painel-abas .bloco .baixa:first-child { border-top: 0; }
+.painel-abas .baixa .nome { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.painel-abas .baixa .botao { min-height: 36px; }
+.painel-abas .baixa .botao.mini { height: 36px; min-width: 76px; }
+.painel-abas .baixa code { grid-column: 1 / -1; font-size: 13px; font-family: var(--fonte-dado); color: var(--tinta-2); overflow-wrap: anywhere; }
+.painel-abas .baixa .det { grid-column: 1 / -1; }
+.painel-abas .baixa .det, .painel-abas .baixa .det .link { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .baixa .selos { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.painel-abas .baixa .selos .pilula, .painel-abas .fig .pilula { font-size: 13px; padding: 0 10px; }
+.painel-abas .bloco .soltar { min-height: 36px; font-size: 13px; padding: 14px; }
+.painel-abas .bloco-figuras .lista { gap: 10px; }
+.painel-abas .fig { grid-template-columns: 72px minmax(0, 1fr); gap: 12px; padding: 12px; background: var(--papel-3); border: 1px solid var(--linha); border-radius: var(--raio); }
+.painel-abas .fig.falta { border-color: var(--amarelo-borda); background: var(--amarelo-fundo); }
+.painel-abas .fig .foto { width: 72px; height: 72px; }
+.painel-abas .fig .t { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.painel-abas .fig .leg { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .fig .par { font-size: 13px; }
+.painel-abas .fig .de { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-items: start; font-size: 13px; }
+.painel-abas .fig .de label { font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .fig .de select { box-sizing: border-box; width: 100%; max-width: 100%; height: 36px; padding: 0 8px; font-size: 13px; }
+.painel-abas .fig .como-achou { font-size: 13px; color: var(--tinta-3); }
+.painel-abas .recusada { font-size: 13px; }
+.painel-abas .bloco-memorial .confirma-solta { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.painel-abas .bloco-memorial .botao.grande, .painel-abas .bloco-pacote .botao.grande { min-height: 36px; }
+.painel-abas .folhas-lista, .painel-abas .passos-planta { font-size: 15px; }
+.painel-abas .bloco-pacote .baixa { border-top: 0; padding: 0; }
+
+/* ---- Aba SOP (Parte 4): o painel da SOP dentro da aba, em seções que abrem; o zip e o vermelho que trava ficam fora delas ---- */
+.painel-abas .sop-aba { min-width: 0; }
+.painel-abas .sop:not([hidden]) { padding: 0; border-top: 1px solid var(--linha); overflow-x: visible; }
+.painel-abas .sop .corpo { padding: 18px 0 22px; gap: 12px; }
+.painel-abas .sop p, .painel-abas .sop li { font-size: 15px; }
+.painel-abas .sop .ajuda, .painel-abas .sop .amarelo-txt, .painel-abas .sop .ok, .painel-abas .sop .erro, .painel-abas .sop .vermelho-txt { font-size: 13px; }
+.painel-abas .sop p.vermelho-txt { font-size: 15px; }
+.painel-abas .sop .secao { background: var(--papel); }
+.painel-abas .sop .cartao { background: var(--papel-3); border: 1px solid var(--linha); border-left: 3px solid var(--linha-forte); padding: 12px 14px; gap: 10px; min-width: 0; }
+.painel-abas .sop .cartao h3.sub, .painel-abas .sop .email-rodovia h3.sub { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--tinta); overflow-wrap: anywhere; }
+.painel-abas .sop .email-rodovia { display: grid; gap: 8px; min-width: 0; }
+.painel-abas .sop .dados-sop { grid-template-columns: 72px minmax(0, 1fr); font-size: 15px; }
+.painel-abas .sop .dados-sop dt { font-size: 13.5px; color: var(--tinta-3); }
+.painel-abas .sop .dados-sop dd .ajuda { font-size: 13px; }
+.painel-abas .sop select, .painel-abas .sop textarea { font-size: 15px; }
+.painel-abas .sop select { height: 36px; }
+.painel-abas .sop textarea { font-size: 13px; }
+.painel-abas .sop .soltos-sop { font-size: 15px; }
+.painel-abas .sop .soltos-sop li { min-height: 36px; }
+.painel-abas .sop .link { min-height: 36px; }
+.painel-abas .sop .botao.mini { min-height: 36px; font-size: 13px; }
+.painel-abas .sop .acoes-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.painel-abas .sop table { width: 100%; }
+.painel-abas .sop th { font-size: 13px; font-weight: 600; color: var(--tinta-3); text-align: left; }
+.painel-abas .sop td { font-size: 14px; vertical-align: middle; }
+.painel-abas .sop td.n, .painel-abas .sop th.n { text-align: right; font-family: var(--fonte-dado); font-variant-numeric: tabular-nums; }
+.painel-abas .sop td select { height: 36px; font-size: 13px; }
+.painel-abas .sop td .nome-poste { height: 36px; font-size: 14px; }
+.painel-abas .sop .sit-poste { font-size: 13px; }
+.painel-abas .sop .desenhos .sub-desenho { font-size: 15px; }
+.painel-abas .sop .desenhos .botao { min-height: 36px; }
+.painel-abas .sop .campo input { box-sizing: border-box; padding: 0 8px; }
+.painel-abas .sop input[data-foco^="sop:largura:"], .painel-abas .sop input[data-foco^="sop:km:"], .painel-abas .sop input[data-foco^="sop:plataforma:"] { width: calc(8ch + 24px); max-width: 100%; }
+.painel-abas .sop input[data-foco="sop:data"] { width: calc(11ch + 24px); max-width: 100%; }
+.painel-abas .sop .baixa { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0 0; background: transparent; border-top: 1px solid var(--linha); border-radius: 0; }
+.painel-abas .sop .baixa .botao.grande { min-height: 36px; width: 100%; white-space: normal; }
+.painel-abas .sop .baixa code { font-size: 13px; font-family: var(--fonte-dado); color: var(--tinta-2); overflow-wrap: anywhere; }
+.painel-abas .sop .baixa .nome { font-size: 15px; font-weight: 600; }

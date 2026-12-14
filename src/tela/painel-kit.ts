@@ -24,7 +24,7 @@ import type { EstadoKit, RetratoKit } from './estado-kit.ts';
 import type { SituacaoPasso } from './fases.ts';
 import {
   botaoTrocar, criarPainel, h, itemConferencia, lerBytes, salvarNoNavegador, zona, zonaVarios,
-  type ContextoPasso, type ExtensaoPainel, type Filho, type Painel,
+  type AbaExterna, type ContextoPasso, type ExtensaoPainel, type Filho, type Painel,
 } from './painel.ts';
 
 type Salvar = (nome: string, conteudo: Uint8Array | string, tipo: string) => void;
@@ -41,6 +41,10 @@ export interface OpcoesPainelKit {
   abas?: () => boolean;
   /** Em abas: leva a um passo de outra fase (a casca liga isto a irParaPasso). */
   irPara?: (passo: string) => void;
+  /** A fase Documentos tem a aba SOP (a Tarefa 3 liga isto): a Planta então segue para a SOP, senão para montar o kit. */
+  temAbaSop?: () => boolean;
+  /** A aba SOP da fase Documentos (a Tarefa 3): o painel da SOP entra nela com o mesmo nó. */
+  abaExterna?: AbaExterna;
 }
 
 const TIPO_DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -688,18 +692,13 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     const avisosValem = !!avisosPlanilha && avisosPlanilha.dados === k.dados && avisosPlanilha.caso === r.caso && avisosPlanilha.uc === ucChave && avisosPlanilha.planilha === (k.planilha?.nome ?? null);
     const avisosDaPlanilha = avisosValem ? avisosPlanilha!.avisos : [];
     const escolher = avisosDaPlanilha.filter((a) => a.codigo === 'PLANILHA_ESCOLHER').length;
-    return [
-      vermelhoNoCaso ? h('p', { class: 'erro', role: 'alert' }, `${ERRO_AVISO_VERMELHO} o KML e o SHP. O memorial e a planilha baixam, sem assinatura.`) : null,
-      r.appsPendentes > 0 ? h('p', { class: 'amarelo-txt', role: 'status' }, ERRO_APP_PENDENTE) : null,
-      r.arvoresSemPonto > 0 ? h('p', { class: 'erro', role: 'alert' }, ERRO_ARVORE_SEM_PONTO) : null,
-      avisoAssinatura(r, k),
-      erroBaixar ? h('p', { class: 'erro', role: 'alert' }, erroBaixar) : null,
-      k.erroPlanilha ? h('p', { class: 'erro', role: 'alert' }, k.erroPlanilha) : null,
+    const planilhaEl = (): HTMLElement =>
       k.planilha
         ? h('div', { class: 'arquivo' },
           h('div', {}, h('div', { class: 'nome' }, k.planilha.nome), h('div', { class: 'det' }, `Planilha Padrão da Enel · ${k.planilha.revisao} · guardada neste computador`)),
           botaoTrocar('.xlsm,.xlsx', lerPlanilha, 'Escolher outra Planilha Padrão da Enel'))
-        : zona('Arraste aqui a Planilha Padrão de Entrega da Enel (.xlsm), ou clique para escolher. Só na primeira vez: ela fica guardada aqui.', '.xlsm,.xlsx', lerPlanilha, 'Escolher a Planilha Padrão da Enel'),
+        : zona('Arraste aqui a Planilha Padrão de Entrega da Enel (.xlsm), ou clique para escolher. Só na primeira vez: ela fica guardada aqui.', '.xlsm,.xlsx', lerPlanilha, 'Escolher a Planilha Padrão da Enel');
+    const grupoEl = (): HTMLElement =>
       h('div', { class: 'grupo' },
         linhaBaixar('KML e SHP', 'Baixar o KML e o SHP', `kit-${os}-espacial.zip`, 'As camadas da Parte 1, agora com a UC e as árvores.', !pronto || vermelhoNoCaso,
           () => { const p = kit.baixarPacote(); salvar(p.nome, p.bytes, TIPO_ZIP); }, [],
@@ -708,7 +707,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
             onclick: () => baixar(() => { const g = base.baixarGoogleEarth(); salvar(g.nome, g.texto, 'application/vnd.google-earth.kml+xml'); }),
           }, 'Abrir no Google Earth'), ' (só o KML, para ver a rede em cima da imagem de satélite)')),
         linhaBaixar('Memorial em Word', 'Baixar o memorial em Word', `${os} MEMORIAL DESCRITIVO.docx`,
-          `Ainda sem as imagens: elas entram no passo 6a. ${k.dados.gom ? 'A tabela de materiais já vem do orçamento do GOM.' : 'A tabela de materiais sai em amarelo, para colar do orçamento do GOM.'}`, !pronto,
+          `Ainda sem as imagens: elas entram na aba Figuras. ${k.dados.gom ? 'A tabela de materiais já vem do orçamento do GOM.' : 'A tabela de materiais sai em amarelo, para colar do orçamento do GOM.'}`, !pronto,
           () => { const m = kit.baixarMemorial({ semFiguras: true }); salvar(m.nome, m.bytes, TIPO_DOCX); }, [seloAssinatura(false)]),
         linhaBaixar('Figuras para o Google Earth', 'Baixar as figuras para o Google Earth', `${os} FIGURAS.kmz`,
           'Uma pasta por figura, já enquadrada. No Google Earth Pro: dois cliques na pasta, depois Arquivo, Salvar, Salvar imagem.', !pronto,
@@ -716,11 +715,33 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
         linhaBaixar('Planilha Padrão preenchida', 'Baixar a Planilha Padrão preenchida', k.planilha ? nomeDaPlanilha(os, k.planilha.nome) : 'carregue a planilha acima',
           'Só a linha da obra, o assunto e o texto curto. A macro e as listas ficam como estavam.', !pronto || !k.planilha,
           () => { const p = kit.baixarPlanilha(); salvar(p.nome, p.bytes, TIPO_XLSM); avisosPlanilha = { avisos: p.avisos, dados: k.dados, caso: r.caso, uc: ucChave, planilha: k.planilha?.nome ?? null }; },
-          [seloAssinatura(true), escolher ? selo('am', plural(escolher, 'célula para escolher', 'células para escolher')) : null])),
+          [seloAssinatura(true), escolher ? selo('am', plural(escolher, 'célula para escolher', 'células para escolher')) : null]));
+    const alertas: Filho[] = [
+      vermelhoNoCaso ? h('p', { class: 'erro', role: 'alert' }, `${ERRO_AVISO_VERMELHO} o KML e o SHP. O memorial e a planilha baixam, sem assinatura.`) : null,
+      r.appsPendentes > 0 ? h('p', { class: 'amarelo-txt', role: 'status' }, ERRO_APP_PENDENTE) : null,
+      r.arvoresSemPonto > 0 ? h('p', { class: 'erro', role: 'alert' }, ERRO_ARVORE_SEM_PONTO) : null,
+      avisoAssinatura(r, k),
+      erroBaixar ? h('p', { class: 'erro', role: 'alert' }, erroBaixar) : null,
+      k.erroPlanilha ? h('p', { class: 'erro', role: 'alert' }, k.erroPlanilha) : null,
+    ];
+    const fim: Filho[] = [
       ...avisosDaPlanilha.map((a) => avisoKit(a)),
       avisosPlanilha && !avisosValem ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Os dados mudaram depois de baixar a planilha: baixe a planilha de novo para ver os avisos dela.') : null,
       h('button', { type: 'button', class: 'botao forte', 'data-foco': 'seguir:6', onclick: () => ctx.seguir() }, 'Seguir para as figuras'),
     ];
+    if (opcoes.abas?.()) {
+      return [
+        ...alertas,
+        h('section', { class: 'bloco bloco-planilha' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Planilha Padrão'), h('span', { class: 'contagem' }, k.planilha ? 'guardada' : 'falta')),
+          planilhaEl()),
+        h('section', { class: 'bloco bloco-baixar' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Baixar')),
+          grupoEl()),
+        ...fim,
+      ];
+    }
+    return [...alertas, planilhaEl(), grupoEl(), ...fim];
   }
 
   // ---------- 6a figuras ----------
@@ -779,29 +800,53 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     });
     const caixa = h('input', { type: 'checkbox', 'data-foco': 'conferi-figuras', onchange: (e) => { conferi = (e.target as HTMLInputElement).checked; redesenhar(); } });
     caixa.checked = conferi;
+    const zonaEl = zonaVarios(h('span', {}, 'Jogue aqui as imagens salvas do Google Earth (JPG ou PNG).', h('br'), 'Nome com o número ("Figura 3", "fig3") encaixa sozinho.'),
+      '.jpg,.jpeg,.png,image/*', lerImagens, 'Escolher as imagens das figuras');
+    const contagem = `${encaixadas.length} de ${k.figuras.length} com imagem`;
+    const recusadasEl = recusadas.length
+      ? h('div', { class: 'recusada' }, h('strong', {}, 'Não encaixadas'), ...recusadas.map((a) => h('span', {}, h('code', {}, a.arquivo ?? ''), `: ${a.erro}`)))
+      : null;
+    const confere = h('label', { class: 'confirma-solta' }, caixa, 'Conferi: cada imagem está na figura certa');
+    const erroEl = erroBaixar ? h('p', { class: 'erro', role: 'alert' }, erroBaixar) : null;
+    const botaoMemorial = h('button', {
+      type: 'button', class: 'botao forte grande', 'data-foco': 'baixar-figuras', disabled: !conferi || !pronto,
+      onclick: () => baixar(() => { const m = kit.baixarMemorial(); salvar(m.nome, m.bytes, TIPO_DOCX); }),
+    }, 'Baixar o memorial com as figuras');
+    const trava = conferi ? null : h('p', { class: 'ajuda' }, TP.travaFiguras);
+    const sai = h('p', { class: 'ajuda' }, 'Sai o mesmo ', h('code', {}, `${os} MEMORIAL DESCRITIVO.docx`), ', com cada imagem no lugar, na largura da página e com a legenda.');
+    const seguir = h('button', { type: 'button', class: 'botao forte', 'data-foco': 'seguir:6a', onclick: () => ctx.seguir() }, 'Seguir para a planta');
+    if (opcoes.abas?.()) {
+      return [
+        h('section', { class: 'bloco bloco-figuras' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Figuras'), h('span', { class: 'contagem' }, contagem)),
+          zonaEl,
+          h('p', { class: 'ajuda' }, 'Confira cada figura antes de gerar o memorial'),
+          h('div', { class: 'lista' }, ...figuras),
+          recusadasEl),
+        h('section', { class: 'bloco bloco-memorial' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Memorial')),
+          confere, erroEl, botaoMemorial, trava, sai),
+        seguir,
+      ];
+    }
     return [
-      zonaVarios(h('span', {}, 'Jogue aqui as imagens salvas do Google Earth (JPG ou PNG).', h('br'), 'Nome com o número ("Figura 3", "fig3") encaixa sozinho.'),
-        '.jpg,.jpeg,.png,image/*', lerImagens, 'Escolher as imagens das figuras'),
-      h('div', { class: 'cabeca-lista' }, h('span', {}, 'Confira cada figura antes de gerar o memorial'), h('span', {}, `${encaixadas.length} de ${k.figuras.length} com imagem`)),
+      zonaEl,
+      h('div', { class: 'cabeca-lista' }, h('span', {}, 'Confira cada figura antes de gerar o memorial'), h('span', {}, contagem)),
       h('div', { class: 'lista' }, ...figuras),
-      recusadas.length
-        ? h('div', { class: 'recusada' }, h('strong', {}, 'Não encaixadas'), ...recusadas.map((a) => h('span', {}, h('code', {}, a.arquivo ?? ''), `: ${a.erro}`)))
-        : null,
-      h('label', { class: 'confirma-solta' }, caixa, 'Conferi: cada imagem está na figura certa'),
-      erroBaixar ? h('p', { class: 'erro', role: 'alert' }, erroBaixar) : null,
-      h('button', {
-        type: 'button', class: 'botao forte grande', 'data-foco': 'baixar-figuras', disabled: !conferi || !pronto,
-        onclick: () => baixar(() => { const m = kit.baixarMemorial(); salvar(m.nome, m.bytes, TIPO_DOCX); }),
-      }, 'Baixar o memorial com as figuras'),
-      conferi ? null : h('p', { class: 'ajuda' }, TP.travaFiguras),
-      h('p', { class: 'ajuda' }, 'Sai o mesmo ', h('code', {}, `${os} MEMORIAL DESCRITIVO.docx`), ', com cada imagem no lugar, na largura da página e com a legenda.'),
-      h('button', { type: 'button', class: 'botao forte', 'data-foco': 'seguir:6a', onclick: () => ctx.seguir() }, 'Seguir para montar o kit'),
+      recusadasEl, confere, erroEl, botaoMemorial, trava, sai, seguir,
     ];
   }
 
   // ---------- 6b planta (o corpo mora em painel-planta.ts) ----------
 
-  const planta = criarPassoPlanta({ kit, redesenhar, salvar, vermelhos, avisoKit: (a) => avisoKit(a), urlDe });
+  // o "Seguir" da Planta usa o ctx do painel, que só chega no corpo do passo
+  let seguirDaPlanta: () => void = () => {};
+  const planta = criarPassoPlanta({
+    kit, redesenhar, salvar, vermelhos, avisoKit: (a) => avisoKit(a), urlDe,
+    seguir: () => seguirDaPlanta(),
+    abas: () => !!opcoes.abas?.(),
+    textoSeguir: () => ((opcoes.temAbaSop?.() ?? opcoes.abaExterna?.existe() ?? false) ? 'Seguir para a SOP' : 'Seguir para montar o kit'),
+  });
 
   // ---------- 7 montar o kit ----------
 
@@ -1000,7 +1045,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     if (id === '5b') return passo5b(r, k, ctx);
     if (id === '6') return passo6(r, k, ctx);
     if (id === '6a') return passo6a(r, k, ctx);
-    if (id === '6b') return planta.corpo(r, k, r.projeto?.os ?? '');
+    if (id === '6b') { seguirDaPlanta = () => ctx.seguir(); return planta.corpo(r, k, r.projeto?.os ?? ''); }
     if (id === '7') return passo7(r, k);
     return [];
   }
@@ -1060,7 +1105,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
 
   kit.aoMudar(sincronizar); // antes do painel e do topo: eles desenham já com o que sobrou
   sincronizar();
-  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, irPara: opcoes.irPara, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
+  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, irPara: opcoes.irPara, abaExterna: opcoes.abaExterna, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
   kit.aoMudar(desenharTopo);
   desenharTopo();
   return { desenhar: () => { redesenhar(); desenharTopo(); }, situacao: () => painel!.situacao(), abrir: (id) => painel!.abrir(id) };
