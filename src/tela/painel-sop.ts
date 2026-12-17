@@ -2,6 +2,7 @@
 // entra na faixa de uma rodovia da malha SOP. Segue o jeito de painel-planta.ts: a lógica fica no núcleo
 // (sop.ts, requerimento.ts, sop-planilhas.ts, sop-kml.ts, zip-sop.ts); aqui só o desenho e o que é da tela.
 // A obra que também é ambiental continua com o zip ambiental no passo de hoje: são dois zips do mesmo caso (P4).
+import { redeNova } from '../nucleo/rede.ts';
 import {
   avisoCoordenadasDosRotulos, avisoMalhaSemKm, ESTADOS_POSTE, kmTexto, linhasDaPista, metrosDaOcupacao, ocupacoesSop, postesNaFaixa, rotulosDosPostes,
   type Correcao, type EdicaoPoste, type EstadoPoste, type OcupacaoSop, type RotuloPoste,
@@ -116,6 +117,9 @@ export function dataValida(s: string): boolean {
   const d = new Date(Date.UTC(a, mes - 1, dia));
   return d.getUTCFullYear() === a && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
 }
+
+/** Obra sem vão novo: o procedimento da Enel (Rev 02) não trata de poste sozinho; a forma de declarar foi perguntada à Enel. */
+const TEXTO_SO_POSTE = 'A obra só tem poste novo, sem rede nova. Poste dentro da faixa de domínio (20 m de cada lado do eixo na pista simples, 30 m na dupla) também precisa da permissão da SOP, mas o site ainda não monta esse processo: confirme com a Enel como declarar a ocupação e faça os documentos à mão.';
 
 /** O aviso FAIXA_DOMINIO que vem de uma malha da SOP (o órgão vai entre parênteses no "como corrigir"). */
 export const temFaixaSop = (avisos: Aviso[]): boolean => avisos.some((a) => a.codigo === 'FAIXA_DOMINIO' && a.comoCorrigir.includes('(SOP)'));
@@ -534,14 +538,16 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     const guardadosN = [g.art, g.requerimento, g.planilhaRev08].filter(Boolean).length;
     const vaoTexto = vaoCorte ? `vão de ${numeroBr(vaoCorte, 1)} m` : '';
     const travessiaNaRede = ocs.some((x) => x.tipo === 'travessia');
+    const soPoste = !!r.rede && redeNova(r.rede).length === 0;
     const pilFalta = { classe: 'am', texto: 'falta preencher' } as const;
     return [
-      h('p', { class: 'ajuda' }, 'A rede nova entra na faixa de domínio de rodovia estadual: o processo de permissão da SOP é outro zip, separado do zip ambiental.'),
+      h('p', { class: 'ajuda' }, soPoste ? 'Poste novo perto de rodovia estadual: o processo de permissão da SOP é outro zip, separado do zip ambiental.' : 'A rede nova entra na faixa de domínio de rodovia estadual: o processo de permissão da SOP é outro zip, separado do zip ambiental.'),
       semKm ? blocoAviso(semKm) : null,
       o && r.rede && lerRotulosDoDxf(r.rede).aviso ? blocoAviso(lerRotulosDoDxf(r.rede).aviso!) : null,
       // o aviso da faixa (passo 5) olha até LARGURA_FAIXA.SOP (35 m) do eixo; a ocupação usa a largura da faixa da SOP
       // (20 m na pista simples, 30 m na dupla): entre as duas a rede passa perto, mas não entra na faixa
-      !semKm && ocs.length === 0 ? h('p', { class: 'amarelo-txt', role: 'status' },
+      !semKm && ocs.length === 0 && soPoste ? h('p', { class: 'amarelo-txt', role: 'status' }, TEXTO_SO_POSTE)
+      : !semKm && ocs.length === 0 ? h('p', { class: 'amarelo-txt', role: 'status' },
         `A rede passa perto da rodovia (até ${LARGURA_FAIXA.SOP} m do eixo), mas não entra na faixa de domínio da SOP pela malha (${LARGURA_SOP.simples} m de cada lado na pista simples, ${LARGURA_SOP.dupla} m na dupla): não há ocupação para pedir. Se a SOP informar outra largura para o trecho, confira a rede e a malha no mapa.`) : null,
       ocs.length && municipio() === '' ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Falta o município nos dados da obra: o requerimento e o e-mail saem sem ele.') : null,
       ocs.length && r.rede
@@ -659,6 +665,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     if (!faixaSop(r)) return 'a rede não toca a faixa';
     if (avisoMalhaSemKm(malha)) return 'malha sem km';
     const n = r.rede ? ocupacoes(r.rede, malha).length : 0;
+    if (n === 0 && r.rede && redeNova(r.rede).length === 0) return 'só poste novo';
     return n === 0 ? 'a rede não toca a faixa' : n === 1 ? '1 rodovia' : `${n} rodovias`;
   }
 

@@ -113,12 +113,13 @@ const ORDEM: TipoMalha[] = ['DNIT', 'SOP', 'FERROVIA'];
 const numero = (n: number): string => String(n).replace('.', ',');
 
 /**
- * Um aviso amarelo por rodovia (ou ferrovia) cuja faixa a rede nova invade. Malha que falta
+ * Um aviso amarelo por rodovia (ou ferrovia) cuja faixa a rede nova invade, ou onde fica poste novo sem vão novo. Malha que falta
  * (DNIT, SOP ou ferrovia) vira amarelo dizendo que não deu para conferir: faixa de domínio nunca sai verde.
  */
 export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
   const novos = redeNova(rede).filter((v) => v.pts.length >= 2);
-  if (novos.length === 0) return [];
+  const postesNovos = rede.postes.filter((p) => p.novo);
+  if (novos.length === 0 && postesNovos.length === 0) return [];
   const avisos: Aviso[] = [];
   malhas = malhas.filter((m) => m.linhas.length > 0);
   // DNIT e SOP: o texto fixo do desenho; a ferrovia tem o seu amarelo (não há arquivo dela ainda, vem dos e-mails)
@@ -146,6 +147,7 @@ export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
     for (const [x, y] of v.pts) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     return [x0, y0, x1, y1];
   });
+  for (const { ponto: [x, y] } of postesNovos) caixas.push([x, y, x, y]); // depois dos vãos: o índice dos vãos não muda
   for (const malha of [...malhas].sort((a, b) => ORDEM.indexOf(a.tipo) - ORDEM.indexOf(b.tipo))) {
     const largura = LARGURA_FAIXA[malha.tipo];
     const cruza = (x0: number, y0: number, x1: number, y1: number): boolean =>
@@ -196,12 +198,20 @@ export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
         dentro = true;
         metros += G.dentro(v.pts, faixa).reduce((s, p) => s + G.comprimento(G.linha(p)), 0) * fatorDoVao(v);
       });
-      if (!dentro || metros < MIN_DENTRO) continue;
+      let oQue = `${Math.round(metros)} m de rede dentro da faixa de ${numero(largura)} m`;
+      if (!dentro || metros < MIN_DENTRO) {
+        // sem rede nova na faixa: o poste novo sozinho também ocupa a faixa e precisa do processo
+        const ds = postesNovos.map((p) => Math.min(...eixos.map((e) => G.distancia(G.ponto(p.ponto), G.linha(e))))).filter((d) => d <= largura);
+        if (ds.length === 0) continue;
+        const d = `a ${numero(Math.round(Math.min(...ds)))} m do eixo`;
+        oQue = ds.length === 1 ? `1 poste novo dentro da faixa de ${numero(largura)} m (${d})`
+          : `${ds.length} postes novos dentro da faixa de ${numero(largura)} m (o mais perto ${d})`;
+      }
       const orgao = malha.tipo === 'FERROVIA' ? 'ferrovia' : malha.tipo;
       avisos.push({
         nivel: 'amarelo',
         codigo: 'FAIXA_DOMINIO',
-        texto: `${malha.tipo === 'FERROVIA' ? TEXTOS.faixaFerrovia : TEXTOS.faixaDominio}: ${rodovia}, ${Math.round(metros)} m de rede dentro da faixa de ${numero(largura)} m`,
+        texto: `${malha.tipo === 'FERROVIA' ? TEXTOS.faixaFerrovia : TEXTOS.faixaDominio}: ${rodovia}, ${oQue}`,
         comoCorrigir: `Faça o processo no órgão da via (${orgao}): requerimento, projeto, ART, memorial${malha.tipo === 'DNIT' ? ' e cronograma' : ''}. A faixa pode ser mais estreita no trecho: o órgão confirma.`,
       });
     }

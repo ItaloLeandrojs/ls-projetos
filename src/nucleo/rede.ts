@@ -435,20 +435,91 @@ function juntarConjugadas(vaos: Vao[]): Vao[] {
 const NOMES_POSTE = new Set(BLOCOS_POSTE.map(sem));
 const ehBlocoPoste = (b: BlocoDxf): boolean => sem(b.camada).includes('POSTE') || NOMES_POSTE.has(sem(b.nome));
 
+// Etiqueta → poste (17/12/2026): a etiqueta pode ficar mais perto do poste vizinho do que do dela. A seta (LEADER) que sai
+// dela decide; sem seta, a coordenada escrita nela; só depois o símbolo mais perto do texto. Nos DXFs reais a cauda fica a
+// até 3,4 m do texto e a ponta a até 5,2 m do símbolo.
+const RAIO_CAUDA = 5; // m: cauda da seta até a caixa do texto
+const RAIO_PONTA = 6; // m: ponta da seta até o símbolo
+const TOL_COORD_POSTE = 3; // m: coordenada escrita até o símbolo (a mesma folga dos rótulos da SOP)
+const RAIO_COORD_SOLTA = 12; // m: coordenada num texto só dela até a caixa da etiqueta (nos DXFs reais, até 9,9 m)
+const COLUNA_COORD = 3; // m: a coordenada solta fica na mesma coluna da etiqueta
+const RE_TIPO_POSTE = /(?:^|\))\s*\d{3,4}\/\d{1,2}/;
+const ENTRELINHA = 1.67; // altura da linha do MTEXT, em alturas de letra
+
+// distância do ponto à caixa do texto (o ponto do texto é o canto de cima, à esquerda; largura estimada pelas letras)
+function distCaixaTexto(t: DxfGeo['textos'][number], p: Pt): number {
+  const h = t.altura ?? 0;
+  const largura = Math.max(0, ...t.linhas.map((l) => l.length)) * 0.8 * h;
+  const dx = Math.max(t.ponto[0] - p[0], 0, p[0] - t.ponto[0] - largura);
+  const dy = Math.max(t.ponto[1] - t.linhas.length * ENTRELINHA * h - p[1], 0, p[1] - t.ponto[1]);
+  return Math.hypot(dx, dy);
+}
+
+type Etiqueta = DxfGeo['textos'][number];
+interface Pistas { pontas: Pt[]; coord: Pt | null }
+
+// o que cada etiqueta de poste diz do lugar dele: as pontas das setas que saem dela e a coordenada escrita, na própria
+// etiqueta ou num texto só com a coordenada, que é da etiqueta de poste mais perto na mesma coluna
+function pistasDasEtiquetas(d: DxfGeo): Map<Etiqueta, Pistas> {
+  const dePoste = d.textos.filter((t) => t.linhas.some((l) => RE_TIPO_POSTE.test(l)));
+  const r = new Map<Etiqueta, Pistas>(dePoste.map((t) => [t, { pontas: [], coord: coordDaEtiqueta(t.linhas) }]));
+  const donoDaSolta = new Map<Etiqueta, Etiqueta>();
+  for (const c of d.textos) {
+    if (c.linhas.length === 0 || !c.linhas.every((l) => RE_COORD.test(l))) continue;
+    let dono: Etiqueta | null = null, menor = Infinity;
+    for (const t of dePoste) {
+      const dist = distCaixaTexto(t, c.ponto);
+      if (Math.abs(t.ponto[0] - c.ponto[0]) <= COLUNA_COORD && dist <= RAIO_COORD_SOLTA && dist < menor) { dono = t; menor = dist; }
+    }
+    if (!dono) continue;
+    donoDaSolta.set(c, dono);
+    r.get(dono)!.coord ??= coordDaEtiqueta(c.linhas);
+  }
+  // cada seta é do texto mais perto da cauda dela; a da coordenada solta é da etiqueta dona
+  for (const s of d.setas ?? []) {
+    let dono: Etiqueta | null = null, menor = Infinity;
+    for (const t of d.textos) {
+      const dist = distCaixaTexto(t, s.cauda);
+      if (dist <= RAIO_CAUDA && dist < menor) { dono = donoDaSolta.get(t) ?? t; menor = dist; }
+    }
+    if (dono) r.get(dono)?.pontas.push(s.ponta);
+  }
+  return r;
+}
+
+function simboloMaisPerto(postes: Poste[], pontos: Pt[], raio: number): Poste | null {
+  let melhor: Poste | null = null, dmin = Infinity;
+  for (const q of postes) for (const p of pontos) {
+    const dist = distP(q.ponto, p);
+    if (dist <= raio && dist < dmin) { melhor = q; dmin = dist; }
+  }
+  return melhor;
+}
+
+function coordDaEtiqueta(linhas: string[]): Pt | null {
+  for (const l of linhas) {
+    const m = RE_COORD.exec(l);
+    if (m) return [Number(m[1] ?? m[3]), Number(m[2] ?? m[4])];
+  }
+  return null;
+}
+
 function postesDoDxf(d: DxfGeo, ls: Lado[]): Poste[] {
   const postes: Poste[] = d.blocos
     .filter(ehBlocoPoste)
     .map((b, i) => ({ id: `p${i + 1}`, ponto: b.ponto, numero: null, novo: false, coordEscrita: null, etiqueta: null }));
-  const simbolos = postes.length;
-  let n = simbolos;
+  const simbolos = [...postes];
+  const pistas = pistasDasEtiquetas(d);
+  let n = simbolos.length;
   for (const t of d.textos) {
     if (!t.linhas.some((l) => RE_POSTE_NOVO.test(l))) continue;
-    let p: Poste | null = null;
-    let dmin = Infinity;
-    for (const q of postes.slice(0, simbolos)) {
-      const dist = distP(q.ponto, t.ponto);
-      if (dist <= RAIO_TEXTO_POSTE && dist < dmin) { p = q; dmin = dist; }
-    }
+    const { pontas, coord } = pistas.get(t) ?? { pontas: [], coord: null };
+    const naPonta = simbolos.filter((q) => pontas.some((x) => distP(q.ponto, x) <= RAIO_PONTA));
+    // dois símbolos na ponta da seta: a coordenada escrita desempata
+    let p = (coord && simboloMaisPerto(naPonta, [coord], TOL_COORD_POSTE))
+      ?? simboloMaisPerto(naPonta, pontas, RAIO_PONTA)
+      ?? (coord && simboloMaisPerto(simbolos, [coord], TOL_COORD_POSTE))
+      ?? simboloMaisPerto(simbolos, [t.ponto], RAIO_TEXTO_POSTE);
     if (!p) {
       // sem símbolo perto: nasce na ponta mais perto do vão mais perto (até 30 m), senão no ponto do texto
       let ponto: Pt = t.ponto;
@@ -467,10 +538,8 @@ function postesDoDxf(d: DxfGeo, ls: Lado[]): Poste[] {
     p.etiqueta = t.ponto;
     const ultima = /^P?(\d+)$/i.exec((t.linhas[t.linhas.length - 1] ?? '').trim());
     p.numero = ultima ? ultima[1] : null;
-    for (const l of t.linhas) {
-      const m = RE_COORD.exec(l);
-      if (m) { p.coordEscrita = [Number(m[1] ?? m[3]), Number(m[2] ?? m[4])]; break; }
-    }
+    const escrita = coordDaEtiqueta(t.linhas); // só a da própria etiqueta, como sempre foi
+    if (escrita) p.coordEscrita = escrita;
   }
   return postes;
 }

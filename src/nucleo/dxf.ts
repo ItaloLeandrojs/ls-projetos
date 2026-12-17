@@ -7,9 +7,11 @@ import { linhasDoTexto } from './mtext.ts';
 
 export interface LinhaDxf { camada: string; cor: number | null; pts: Pt[] }
 export interface BlocoDxf { camada: string; nome: string; ponto: Pt }
-export interface TextoDxf { camada: string; linhas: string[]; ponto: Pt; cor: number | null }
+export interface TextoDxf { camada: string; linhas: string[]; ponto: Pt; cor: number | null; altura?: number }
+/** Seta (LEADER): ponta = primeiro vértice (no poste), cauda = último (junto do texto). */
+export interface SetaDxf { ponta: Pt; cauda: Pt }
 export interface CotaDxf { camada: string; estilo: string; modelo: string; p1: Pt; p2: Pt; medida: number }
-export interface DxfGeo { versao: string; linhas: LinhaDxf[]; blocos: BlocoDxf[]; textos: TextoDxf[]; cotas: CotaDxf[]; camadas?: Record<string, number> }
+export interface DxfGeo { versao: string; linhas: LinhaDxf[]; blocos: BlocoDxf[]; textos: TextoDxf[]; cotas: CotaDxf[]; camadas?: Record<string, number>; setas?: SetaDxf[] }
 
 const ERRO_DWG = 'Este arquivo é DWG. No CAD, salve como DXF e abra de novo.';
 const ERRO_NAO_DXF = 'Este arquivo não é um DXF';
@@ -49,15 +51,16 @@ interface Entidade {
   x14: number
   y14: number
   fechada: boolean
+  altura: number
   pts: Pt[]
 }
 
 const nova = (tipo: string): Entidade => ({
   tipo, camada: '', cor: null, papel: false, x: 0, y: 0, x2: 0, y2: 0, nome: '', bruto: '', continuacao: '',
-  estilo: '', medida: 0, x13: 0, y13: 0, x14: 0, y14: 0, fechada: false, pts: [],
+  estilo: '', medida: 0, x13: 0, y13: 0, x14: 0, y14: 0, fechada: false, altura: 0, pts: [],
 });
 
-const TIPOS = ['LINE', 'LWPOLYLINE', 'POLYLINE', 'INSERT', 'TEXT', 'MTEXT', 'DIMENSION'];
+const TIPOS = ['LINE', 'LWPOLYLINE', 'POLYLINE', 'INSERT', 'TEXT', 'MTEXT', 'DIMENSION', 'LEADER'];
 
 export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
   if (/^AC1\d{3}/.test(new TextDecoder('latin1').decode(bytes.subarray(0, 6)))) throw new Error(ERRO_DWG);
@@ -68,6 +71,7 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
   const linhas: LinhaDxf[] = [];
   const blocos: BlocoDxf[] = [];
   const textos: TextoDxf[] = [];
+  const setas: SetaDxf[] = [];
   const cotasCruas: Omit<CotaDxf, 'modelo'>[] = [];
   const estilos = new Map<string, string>();
   const camadas: Record<string, number> = {} // tabela LAYER: nome → cor ACI (sempre positiva)
@@ -110,7 +114,10 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
         break;
       case 'TEXT':
       case 'MTEXT':
-        textos.push({ camada: e.camada, linhas: linhasDoTexto(e.continuacao + e.bruto), ponto: [e.x, e.y], cor: e.cor });
+        textos.push({ camada: e.camada, linhas: linhasDoTexto(e.continuacao + e.bruto), ponto: [e.x, e.y], cor: e.cor, ...(e.altura > 0 ? { altura: e.altura } : {}) });
+        break;
+      case 'LEADER':
+        if (e.pts.length >= 2) setas.push({ ponta: e.pts[0], cauda: e.pts[e.pts.length - 1] });
         break;
       case 'DIMENSION':
         cotasCruas.push({ camada: e.camada, estilo: e.estilo, p1: [e.x13, e.y13], p2: [e.x14, e.y14], medida: e.medida });
@@ -171,6 +178,9 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
       if (codigo === '10') ent.pts.push([Number(valor), 0]);
       else if (codigo === '20' && ent.pts.length) ent.pts[ent.pts.length - 1][1] = Number(valor);
       else if (codigo === '70') ent.fechada = (Number(valor) & 1) === 1;
+    } else if (ent.tipo === 'LEADER') {
+      if (codigo === '10') ent.pts.push([Number(valor), 0]);
+      else if (codigo === '20' && ent.pts.length) ent.pts[ent.pts.length - 1][1] = Number(valor);
     } else if (codigo === '70' && ent.tipo === 'POLYLINE') ent.fechada = (Number(valor) & 1) === 1;
     switch (codigo) {
       case '1':
@@ -216,6 +226,9 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
       case '24':
         ent.y14 = Number(valor);
         break;
+      case '40':
+        if (ent.tipo === 'TEXT' || ent.tipo === 'MTEXT') ent.altura = Number(valor);
+        break;
       case '42':
         if (ent.tipo === 'DIMENSION') ent.medida = Number(valor);
         break;
@@ -225,5 +238,5 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
   fecharPoli();
 
   const cotas = cotasCruas.map((c) => ({ ...c, modelo: estilos.get(c.estilo) ?? '' }));
-  return { versao, linhas, blocos, textos, cotas, camadas };
+  return { versao, linhas, blocos, textos, cotas, camadas, setas };
 }

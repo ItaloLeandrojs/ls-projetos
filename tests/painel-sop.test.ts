@@ -135,6 +135,15 @@ describe('painel da SOP', () => {
     expect(t).toContain('esquerdo');
   });
 
+  it('obra só de poste novo: diz que o site não monta esse processo, e não que a rede passa longe da faixa', () => {
+    const p = montar({ r: retrato({ rede: { ...REDE, vaos: [], postes: [poste('P1', [263, 8])] } }) });
+    expect(el().querySelector<HTMLElement>('[data-sop]')!.hidden).toBe(false);
+    const t = el().textContent!;
+    expect(t).toContain('só tem poste novo');
+    expect(t).not.toContain('não entra na faixa');
+    expect(p.legenda()).toBe('só poste novo');
+  });
+
   it('malha SOP sem km: mostra o aviso amarelo', () => {
     montar({ r: retrato({ malha: malhaSop(false) }) });
     expect(el().textContent).toContain('SOP_MALHA_SEM_KM');

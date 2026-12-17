@@ -80,7 +80,7 @@ describe('lerDxfGeometria', () => {
     ]));
     expect(dxf.textos).toEqual([
       { camada: 'ETIQ', linhas: ['(1)AM035T26', 'Segunda linha'], ponto: [7, 8], cor: 1 },
-      { camada: 'ETIQ', linhas: ['PØ12'], ponto: [1, 2], cor: null },
+      { camada: 'ETIQ', linhas: ['PØ12'], ponto: [1, 2], cor: null, altura: 2.5 },
     ]);
   });
 
