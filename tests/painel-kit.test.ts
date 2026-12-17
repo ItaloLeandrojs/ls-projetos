@@ -409,6 +409,62 @@ describe('painel da Parte 2: 7 lista de entrega', { timeout: 30000 }, () => {
     expect([...s[0].bytes]).toEqual([5, 5]);
   });
 
+  const errosDeCima = () => [...passo('7').querySelectorAll('[data-recusa="cima"]')].map((e) => e.textContent);
+
+  it('em cima: mesmo nome com outro conteúdo é recusado com o motivo, e o de antes fica', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'visita.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarEmCima([{ nome: 'VISITA.pdf', bytes: new Uint8Array([2, 2]) }, { nome: 'ART nova.pdf', bytes: new Uint8Array([3]) }]);
+    expect(kit.ler().soltos.map((s) => [s.nome, s.papel, [...s.bytes]])).toEqual([['visita.pdf', 'cvt', [1]], ['ART nova.pdf', 'art', [3]]]);
+    expect(errosDeCima()).toEqual([`VISITA.pdf não entrou: já existe um arquivo com este nome em ${OBRIGATORIOS_KIT.cvt.nome}. Para trocar, solte o novo na linha desse documento. Se for outro documento, mude o nome dele no computador e solte de novo.`]);
+  });
+
+  it('em cima: mesmo nome em documento que aceita vários, ou ainda sem papel, manda mudar o nome', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima([{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }, { nome: 'obra.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarEmCima([{ nome: 'ART.pdf', bytes: new Uint8Array([2]) }, { nome: 'obra.pdf', bytes: new Uint8Array([2]) }]);
+    expect(kit.ler().soltos.map((s) => [...s.bytes])).toEqual([[1], [1]]);
+    expect(errosDeCima()).toEqual([
+      `ART.pdf não entrou: já existe um arquivo com este nome em ${OBRIGATORIOS_KIT.art.nome}. Mude o nome dele no computador e solte de novo.`,
+      'obra.pdf não entrou: já existe um arquivo com este nome em "Falta dizer o que é". Mude o nome dele no computador e solte de novo.',
+    ]);
+  });
+
+  it('em cima: o mesmo arquivo de novo passa sem aviso e guarda o documento que a pessoa escolheu', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'qualquer.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarEmCima([{ nome: 'qualquer.pdf', bytes: new Uint8Array([1]) }]);
+    expect(kit.ler().soltos.map((s) => [s.nome, s.papel])).toEqual([['qualquer.pdf', 'cvt']]);
+    expect(errosDeCima()).toEqual([]);
+  });
+
+  it('em cima: a recusa some quando a próxima soltura dá certo, em cima ou na linha', async () => {
+    await montar();
+    abrir('7');
+    const recusar = () => soltarEmCima([{ nome: 'cvt.pdf', bytes: new Uint8Array([9]) }]);
+    await soltarEmCima([{ nome: 'cvt.pdf', bytes: new Uint8Array([1]) }]);
+    await recusar();
+    expect(errosDeCima()).toHaveLength(1);
+    await soltarEmCima([{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }]);
+    expect(errosDeCima()).toEqual([]);
+    await recusar();
+    expect(errosDeCima()).toHaveLength(1);
+    await soltarNaLinha('cvt', [{ nome: 'cvt.pdf', bytes: new Uint8Array([9]) }]);
+    expect(errosDeCima()).toEqual([]);
+    expect([...kit.ler().soltos.find((s) => s.papel === 'cvt')!.bytes]).toEqual([9]);
+  });
+
+  it('em cima: dois de mesmo nome e conteúdo diferente na mesma soltura, só o primeiro entra', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima([{ nome: 'cvt.pdf', bytes: new Uint8Array([1]) }, { nome: 'CVT.pdf', bytes: new Uint8Array([2]) }]);
+    expect(kit.ler().soltos.map((s) => [s.nome, [...s.bytes]])).toEqual([['cvt.pdf', [1]]]);
+    expect(errosDeCima()).toHaveLength(1);
+  });
+
   it('o botão "Escolher arquivo" da linha solta no documento dela', async () => {
     await montar();
     abrir('7');
@@ -492,7 +548,8 @@ describe('painel da Parte 2: 7 lista de entrega', { timeout: 30000 }, () => {
   it('dois soltos homônimos (só a caixa muda) com bytes diferentes: soltar na linha da ART com os bytes do primeiro recusa, e os dois ficam como estavam', async () => {
     await montar();
     abrir('7');
-    await soltarEmCima([{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }, { nome: 'art.pdf', bytes: new Uint8Array([2]) }]);
+    // a tela já não deixa chegar aqui (a zona de cima recusa); um preenchimento guardado antes disso ainda pode trazer os dois
+    kit.soltarArquivos([{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }, { nome: 'art.pdf', bytes: new Uint8Array([2]) }]);
     expect(kit.ler().soltos.map((x) => [x.nome, x.papel, [...x.bytes]])).toEqual([['ART.pdf', 'art', [1]], ['art.pdf', 'art', [2]]]);
     await soltarNaLinha('art', [{ nome: 'art.pdf', bytes: new Uint8Array([1]) }]);
     expect(erroDa('art')).toBe(`Já existe um arquivo com este nome em ${OBRIGATORIOS_KIT.art.nome}. Mude o nome dele no computador e solte de novo.`);
@@ -981,6 +1038,16 @@ describe('painel da Parte 5: aba Conferir um zip no visual novo', () => {
     expect(aberto().querySelector('label.soltar')).not.toBeNull();
     expect(aberto().textContent).toContain('DXF do projeto (opcional)');
     expect(aberto().querySelector('.resumo-topo')).toBeNull();
+  });
+
+  it('com obra aberta avisa que o zip é comparado com ela; sem obra não avisa', async () => {
+    await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+    irPara('8');
+    const aviso = () => aberto().querySelector('.bloco-zip [data-aviso="outra-obra"]')?.textContent ?? null;
+    expect(aviso()).toBe(`A obra ${OS} está aberta e o zip é comparado com ela. Se o zip for de outra obra, podem sair vermelhos falsos: abra a obra dele antes de conferir.`);
+    base.fecharProjeto();
+    await esperar();
+    expect(aviso()).toBeNull();
   });
 
   it('conferir: vermelhos e amarelos abertos, verdes recolhidos', async () => {

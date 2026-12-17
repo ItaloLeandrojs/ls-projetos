@@ -224,7 +224,12 @@ describe('painel da SOP', () => {
     await esperar();
     expect(botaoZip().disabled).toBe(false);
     digitar(campo('Data do processo'), '2026-13-40');
-    expect(el().textContent).toContain('Data inválida');
+    // a data fica na seção Arquivos e zip: quem lê a falta noutro lugar sabe aonde ir (rodapé da aba e botões dos Desenhos)
+    const faltas = [...el().querySelectorAll('*')].filter((e) => e.children.length === 0 && e.textContent!.includes('Data inválida')).map((e) => e.textContent!);
+    expect(faltas.length).toBeGreaterThan(1);
+    for (const t of faltas) expect(t).toMatch(/Data inválida: escolha a data do processo em Arquivos e zip\.(?!\.)/);
+    expect(el().textContent).toContain('Vale para a rodovia escolhida em Arquivos e zip. O que o site não sabe');
+    expect(el().textContent).not.toContain('escolhida acima');
     expect(botaoZip().disabled).toBe(true);
   });
 

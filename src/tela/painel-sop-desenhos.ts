@@ -243,7 +243,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       const t = [...faltaBase, ...extra];
       return t.length ? `${t.join('. ')}.` : null;
     };
-    const semData = e.data ? [] : ['Data inválida: escolha a data do processo'];
+    const semData = e.data ? [] : ['Data inválida: escolha a data do processo em Arquivos e zip'];
     const temDxf = !!d.dxfBytes?.();
     const { linhas } = classificar();
 
@@ -269,7 +269,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
     const seletorPav = e.o ? h('div', { class: 'campo' }, h('label', {}, 'Rodovia pavimentada?'), selectPav) : null;
 
     const desenhos = h('div', { class: 'desenhos', 'data-desenhos': '' },
-      h('p', { class: 'ajuda' }, 'Vale para a rodovia escolhida acima. O que o site não sabe sai como [PREENCHER] em amarelo.'),
+      h('p', { class: 'ajuda' }, 'Vale para a rodovia escolhida em Arquivos e zip. O que o site não sabe sai como [PREENCHER] em amarelo.'),
 
       h('h4', { class: 'sub-desenho' }, 'CAD geral'),
       acao('cad', 'sop:cad-geral', 'Baixar CAD geral (DXF)', motivo(temDxf ? [] : ['Falta o DXF do projeto (fase Obra, aba Projeto)']),
@@ -322,7 +322,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
     const faltas = [
       ...(e.os ? [] : ['Falta a OS do projeto']), ...(e.o ? [] : ['Falta a ocupação da rodovia']),
       ...(modelo ? [] : ['Falta o modelo do detalhamento']),
-      ...(e.data ? [] : ['Data inválida: escolha a data do processo']),
+      ...(e.data ? [] : ['Data inválida: escolha a data do processo em Arquivos e zip']),
       ...(c ? (c.avisos.some((a) => a.nivel === 'vermelho') ? ['Corrija o vermelho da travessia acima'] : []) : ['Falta o corte da travessia']),
     ];
     return h('div', { class: 'travessia-sop', 'data-travessia': '' },

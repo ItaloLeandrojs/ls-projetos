@@ -564,7 +564,7 @@ body[data-avisos="faixa"] #avisos[data-por-cima] { position: absolute; top: 0; r
 #avisos .faixa-avisos { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 48px; padding: 0; font: inherit; font-size: 13.5px; font-weight: 700; color: var(--tinta); background: none; border: 0; cursor: pointer; }
 #avisos .faixa-avisos .vermelho { color: var(--vermelho); }
 #avisos .faixa-avisos .amarelo { color: var(--amarelo); }
-#avisos:not([data-por-cima]) .faixa-avisos { flex-direction: column; justify-content: flex-start; height: 100%; padding: 14px 0; writing-mode: vertical-rl; }
+#avisos:not([data-por-cima]) .faixa-avisos { flex-direction: row; justify-content: flex-start; height: 100%; padding: 14px 0; writing-mode: vertical-rl; }
 #avisos[data-por-cima] .faixa-avisos { margin: 0 0 4px; }
 
 /* diálogo das Bases */

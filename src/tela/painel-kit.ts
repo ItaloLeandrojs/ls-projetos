@@ -169,6 +169,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
   const trocadasAMao = new Set<string>(); // "figura:arquivo" escolhidos na lista do 6a
   const miniaturas = new Map<string, string>(); // nome da imagem -> endereço local (nada sai do navegador)
   const urlsDeBytes = new WeakMap<Uint8Array, string>();
+  let recusasDeCima: string[] = []; // 7: o que a zona de cima recusou na última soltura
   const recusas = new Map<Papel, string[]>(); // 7: o que a linha recusou na última soltura (some quando a próxima dá certo)
   const certosAbertos = new Map<string, boolean>(); // 7 e 8: "N itens certos" aberto ou fechado, por chave
   let geracao = 0; // cada obra zerada muda a geração: a leitura de arquivos que terminar depois não vale mais
@@ -191,7 +192,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     conferi = false; chaveFiguras = null; trocadasAMao.clear();
     for (const u of miniaturas.values()) { try { URL.revokeObjectURL(u); } catch { /* sem miniatura */ } }
     miniaturas.clear();
-    recusas.clear(); certosAbertos.clear(); geracao++;
+    recusas.clear(); recusasDeCima = []; certosAbertos.clear(); geracao++;
     kitMontado = null; erroMontar = null;
     zip8 = null; dxf8 = null; conferencia8 = null; erroConferir = null;
     secoes.clear(); escritos.clear();
@@ -908,6 +909,8 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       h('span', { class: 'pilula ok' }, plural(itens.length - v - am, 'verde', 'verdes')));
   }
 
+  const iguais = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+
   // soltar numa linha: confere a extensão e o nome, e o arquivo entra já com o papel da linha
   function soltarNaLinha(papel: Papel, arquivos: File[]) {
     const gen = geracao;
@@ -921,7 +924,6 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       const aceitas = extensoesDe(papel);
       const motivos: string[] = [];
       const validos: typeof lidos = [];
-      const iguais = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
       const ja = (n: string) => n.toLowerCase();
       const nomeDaLinha = linha?.nome ?? papel;
       const jaExiste = (nome: string): string => `Já existe um arquivo com este nome em ${nome}. Mude o nome dele no computador e solte de novo.`;
@@ -941,6 +943,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       }
       if (motivos.length) recusas.set(papel, motivos);
       else if (validos.length) recusas.delete(papel);
+      if (validos.length) recusasDeCima = [];
       erroMontar = null;
       if (!validos.length) { redesenhar(); return; }
       const antes = linha?.arquivos ?? [];
@@ -967,9 +970,28 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       void Promise.all(fs.map(async (f) => ({ nome: f.name, bytes: await lerBytes(f) }))).then((lidos) => {
         // outra obra aberta durante a leitura anula a soltura, como na linha
         if (gen !== geracao) return;
-        recusas.clear();
+        recusas.clear(); recusasDeCima = [];
         erroMontar = null;
-        kit.soltarArquivos(lidos);
+        // mesmo nome com outros bytes não troca o de antes calado; o mesmo arquivo de novo fica como está, no documento já escolhido
+        const agora = kit.ler();
+        const linhasAgora = linhasDaEntrega(agora.soltos, agora.conferencia, contextoDaEntrega(base.ler(), agora));
+        const novos: typeof lidos = [];
+        for (const f of lidos) {
+          const mesmoNome = (x: { nome: string }): boolean => x.nome.toLowerCase() === f.nome.toLowerCase();
+          const homonimos = agora.soltos.filter(mesmoNome);
+          const doGrupo = novos.find(mesmoNome);
+          if (homonimos.some((s) => iguais(s.bytes, f.bytes)) || (doGrupo && iguais(doGrupo.bytes, f.bytes))) continue;
+          const mude = 'ude o nome dele no computador e solte de novo.';
+          if (homonimos.length) {
+            const { papel } = homonimos[0];
+            const onde = papel === null ? '"Falta dizer o que é"' : linhasAgora.find((l) => l.papel === papel)?.nome ?? papel;
+            const saida = papel === null || VARIOS_OK.has(papel) ? `M${mude}` : `Para trocar, solte o novo na linha desse documento. Se for outro documento, m${mude}`;
+            recusasDeCima.push(`${f.nome} não entrou: já existe um arquivo com este nome em ${onde}. ${saida}`);
+          } else if (doGrupo) recusasDeCima.push(`${f.nome} não entrou: outro arquivo com este nome veio junto. M${mude}`);
+          else novos.push(f);
+        }
+        if (novos.length) kit.soltarArquivos(novos);
+        else redesenhar();
       });
     };
     const semPapel = k.soltos.filter((s) => s.papel === null);
@@ -991,7 +1013,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     const tirar = (nome: string, foco: string): Filho => h('button', {
       type: 'button', class: 'link', 'aria-label': `Tirar ${nome} do kit`,
       onclick: () => {
-        erroMontar = null; recusas.clear();
+        erroMontar = null; recusas.clear(); recusasDeCima = [];
         raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
         kit.tirarSolto(nome);
       },
@@ -1054,6 +1076,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     const repetidos = linhas.filter((l) => l.repetido).map((l) => l.nome);
     return [
       zonaDeCima,
+      ...recusasDeCima.map((t) => h('p', { class: 'erro', role: 'alert', 'data-recusa': 'cima' }, t)),
       semPapel.length
         ? h('div', { class: 'cabeca-lista' }, h('span', {}, 'Falta dizer o que é'), h('span', {}, plural(semPapel.length, 'arquivo', 'arquivos')))
         : null,
@@ -1139,6 +1162,9 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
           h('div', { class: 'det' }, dxf8 ? 'lido: os metros do zip são conferidos pelo desenho' : 'se tiver, solte também o DXF: os metros são conferidos pelo desenho')),
         botaoTrocar('.dxf', lerDxf, 'Escolher o DXF do projeto'));
     const semCaso = !r.caso ? h('p', { class: 'ajuda' }, h('strong', {}, 'Sem caso aberto'), TP.semCaso8.replace(/^Sem caso aberto/, '')) : null;
+    const outraObra = r.projeto
+      ? h('p', { class: 'amarelo-txt', 'data-aviso': 'outra-obra' }, `A obra ${r.projeto.os} está aberta e o zip é comparado com ela. Se o zip for de outra obra, podem sair vermelhos falsos: abra a obra dele antes de conferir.`)
+      : null;
     const ocupado = k.ocupado ? h('p', { class: 'ajuda', role: 'status' }, 'Conferindo o zip...') : null;
     const soEspacial = semDocumentos ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Este zip só tem a parte espacial (KML e SHP). Junte memorial, ART, CVT, planta e projeto antes de mandar ao órgão.') : null;
     const erro = erroConferir ? h('p', { class: 'erro', role: 'alert' }, erroConferir) : null;
@@ -1148,7 +1174,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       return [
         h('section', { class: 'bloco bloco-zip' },
           h('div', { class: 'bloco-cab' }, h('h2', {}, 'Zip do kit')),
-          zipEl(), dxfEl(), semCaso),
+          outraObra, zipEl(), dxfEl(), semCaso),
         temResultado
           ? h('section', { class: 'bloco bloco-resultado' },
             h('div', { class: 'bloco-cab' }, h('h2', {}, 'Resultado')),
@@ -1158,7 +1184,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
           : null,
       ];
     }
-    return [erro, zipEl(), dxfEl(), semCaso, ocupado, soEspacial, ...itens.map(itemConferencia)];
+    return [erro, outraObra, zipEl(), dxfEl(), semCaso, ocupado, soEspacial, ...itens.map(itemConferencia)];
   }
 
   // ---------- os passos no painel da Parte 1 ----------

@@ -392,7 +392,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
     if (!os) f.push('Falta a OS do projeto');
     if (!o) f.push('Falta a ocupação da rodovia');
     else if (semPostes) f.push('Falta poste nas pontas dos vãos da ocupação: a relação dos postes e o quadro de distribuição precisam do primeiro e do último poste');
-    if (!dataValida(data)) f.push('Data inválida: escolha a data do processo');
+    if (!dataValida(data)) f.push('Data inválida: escolha a data do processo em Arquivos e zip');
     return f;
   }
 

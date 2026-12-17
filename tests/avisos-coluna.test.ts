@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { criarColunaAvisos, juntarAvisos, type AvisoNaColuna } from '../src/tela/avisos-coluna.ts';
 import type { Aviso } from '../src/nucleo/tipos.ts';
@@ -159,5 +160,14 @@ describe('criarColunaAvisos: nó fixo', () => {
     obs.disconnect();
     col.desenhar([], 'faixa', 'x');
     expect(fixo.hidden).toBe(true);
+  });
+});
+
+describe('faixa estreita dos avisos', () => {
+  it('os dois contadores ficam um embaixo do outro: lado a lado não cabem nos 48 px', () => {
+    // com writing-mode vertical, "row" é que empilha; "column" punha os dois lado a lado e cortava o "Confira"
+    const regra = /#avisos:not\(\[data-por-cima\]\) \.faixa-avisos \{([^}]*)\}/.exec(readFileSync('src/tela/estilo.css', 'utf8'))![1];
+    expect(regra).toContain('writing-mode: vertical-rl');
+    expect(regra).toContain('flex-direction: row;');
   });
 });
