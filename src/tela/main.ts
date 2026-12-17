@@ -88,7 +88,7 @@ const painelKit = criarPainelKit(document.getElementById('passos')!, kit, estado
   topo: document.getElementById('caso-salvo'),
   aoPlantaAberta: (aberta) => { plantaAberta = aberta; mapa.atualizar(entradaDoMapa()); },
   mostrar: (id) => faseDoPasso(id) === faseAtual,
-  abas: () => faseAtual === 'obra' || faseAtual === 'caso' || faseAtual === 'documentos',
+  abas: () => true, // as 4 fases (Obra, Caso, Documentos, Kit) são em abas
   irPara: (passo) => irAoPasso?.(passo),
   abaExterna: { id: 'sop', rotulo: 'SOP', legenda: () => painelSop?.legenda() ?? '', existe: () => painelSop?.existe() ?? false, elemento: sopAba },
   temAbaSop: () => painelSop?.existe() ?? false,
@@ -169,7 +169,7 @@ function montarCasca(): void {
     situacaoBases: () => situacaoBases(estado.ler()),
     aoObraNova: (processos) => { casca.definirProcessos(processos); casca.irPara('obra'); },
     aoContinuar: () => casca.continuar(),
-    aoConferir: () => { casca.irPara('kit'); painelKit.abrir('8'); },
+    aoConferir: () => casca.irParaPasso('8'),
     abrirBases: () => bases.abrir(),
   });
   casca = criarCasca({

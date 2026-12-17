@@ -29,9 +29,9 @@ export const TEXTOS_GUIA: Record<Fase, { titulo: string; texto: string[] }> = {
   kit: {
     titulo: 'Fase 4: o kit',
     texto: [
-      'Junte os arquivos baixados com os que vêm de fora (ART, CVT e o PDF do memorial já completo) e monte o zip do kit, com os nomes que o órgão espera.',
-      'Antes de enviar, use "Conferir um zip" para o site procurar os erros que mais fazem um processo voltar: documento faltando, metros que não batem entre memorial, planilha e desenho, área cruzada que o memorial não cita, marca [PREENCHER] esquecida.',
-      'O conferir também serve para um zip montado por outra pessoa.',
+      'Na aba Montar, a lista mostra os documentos que o órgão exige e o que ainda falta. Solte tudo junto em cima, ou cada arquivo na linha dele. O KML e o SHP o site já põe sozinho.',
+      'Depois de conferir, "Pare" trava o baixar e "Confira" pede só uma olhada sua. "Conferido" quer dizer que o site leu o documento e não achou erro. "No kit" quer dizer que o arquivo está lá, mas o site não lê o conteúdo: confira você.',
+      'A aba Conferir um zip serve para um kit que já está pronto, até o montado por outra pessoa.',
     ],
   },
 };

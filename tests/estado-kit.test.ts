@@ -929,3 +929,172 @@ describe('estado: relatório do GOM', { timeout: 30000 }, () => {
     expect(kit2.ler().dados.gom?.os).toBe('0000000001');
   });
 });
+
+// ---------- revisão final da Parte 5: a conferência do kit caduca quando muda o que entrou nele ----------
+
+describe('estado da Parte 2: a conferência do kit caduca (revisão final)', { timeout: 30000 }, () => {
+  const falso = new Uint8Array([1, 2, 3]);
+  const memorial = pdfDeTexto([['Memorial descritivo inventado da OS 0000000001']]);
+  const ARQUIVOS = [
+    { nome: 'memorial descritivo.pdf', bytes: memorial },
+    { nome: 'cvt.pdf', bytes: falso },
+    { nome: 'projeto.dwg', bytes: falso },
+    { nome: 'CAD obra.pdf', bytes: falso },
+    { nome: 'planta georref.dwg', bytes: falso },
+    { nome: 'planta georref.pdf', bytes: falso },
+    { nome: 'SOB 0000000001_Planilha Inventada_REV 09.xlsm', bytes: planilhaInventada({ linhaCabecalho: 4 }) },
+    { nome: 'SOB 0000000001_Planilha Inventada_REV 09.pdf', bytes: falso },
+  ];
+  // o lerPdf espera a porta quando ela está fechada: segura o await do montarKit
+  function porta() {
+    let aberta = true; let abrir: () => void = () => {}; let espera: Promise<void> = Promise.resolve(); let chegou: () => void = () => {};
+    let avisoChegada: Promise<void> = new Promise((r) => { chegou = r; });
+    return {
+      fechar() { aberta = false; espera = new Promise((r) => { abrir = r; }); avisoChegada = new Promise((r) => { chegou = r; }); },
+      abrir() { aberta = true; abrir(); },
+      chegada: () => avisoChegada,
+      lerPdf: async (b: Uint8Array) => { if (!aberta) { chegou(); await espera; } return lerPdfNoNode(b); },
+    };
+  }
+  async function pronto(p = porta()) {
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: p.lerPdf, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.regional = 'LESTE'; d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos(ARQUIVOS);
+    await kit.montarKit();
+    expect(kit.ler().conferencia).not.toBeNull();
+    return { base, kit, p };
+  }
+
+  it('mudar a árvore depois de montar zera a conferência', async () => {
+    const { base, kit } = await pronto();
+    base.adicionarFotos([{ nome: 'arvore.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) }]);
+    expect(kit.ler().conferencia).toBeNull();
+  });
+  it('mudar a UC depois de montar zera a conferência', async () => {
+    const { kit } = await pronto();
+    kit.marcarUcNoMapa(); kit.clicarNoMapa([500060, 9500080]);
+    expect(kit.ler().conferencia).toBeNull();
+  });
+  it('mudar a regional depois de montar zera a conferência', async () => {
+    const { kit } = await pronto();
+    kit.mudarDados((d) => { d.regional = 'NORTE'; });
+    expect(kit.ler().conferencia).toBeNull();
+  });
+  it('mudar o tipo de um vão depois de montar zera a conferência', async () => {
+    const { base, kit } = await pronto();
+    base.marcarVao(base.ler().rede!.vaos[0].id, { tipo: 'BT' });
+    expect(kit.ler().conferencia).toBeNull();
+  });
+  it('a conferência só com item KIT (papel ou regional faltando) caduca quando muda o que a causou', async () => {
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos([{ nome: 'cvt.pdf', bytes: falso }]);
+    await kit.montarKit(); // sem regional
+    expect(kit.ler().conferencia?.[0].codigo).toBe('KIT');
+    kit.mudarDados((d) => { d.regional = 'LESTE'; });
+    expect(kit.ler().conferencia).toBeNull();
+  });
+
+  it('soltar uma ART durante a conferência: o resultado velho não vale e não é erro', async () => {
+    const p = porta();
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: p.lerPdf, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.regional = 'LESTE'; d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos(ARQUIVOS);
+    p.fechar();
+    const rodando = kit.montarKit();
+    await p.chegada();
+    expect(kit.ler().ocupado).toBe(true);
+    kit.soltarArquivos([{ nome: 'ART 1.pdf', bytes: falso }]);
+    p.abrir();
+    expect(await rodando).toBeNull();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(kit.ler().erro).toBeNull();
+    expect(kit.ler().ocupado).toBe(false);
+  });
+  it('trocar a CVT durante a conferência: idem', async () => {
+    const p = porta();
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: p.lerPdf, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.regional = 'LESTE'; d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos(ARQUIVOS);
+    p.fechar();
+    const rodando = kit.montarKit();
+    await p.chegada();
+    kit.soltarArquivos([{ nome: 'cvt.pdf', bytes: new Uint8Array([9, 9, 9]) }]);
+    p.abrir();
+    expect(await rodando).toBeNull();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(kit.ler().erro).toBeNull();
+  });
+  it('tirar um arquivo durante a conferência: idem', async () => {
+    const p = porta();
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: p.lerPdf, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.regional = 'LESTE'; d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos(ARQUIVOS);
+    p.fechar();
+    const rodando = kit.montarKit();
+    await p.chegada();
+    kit.tirarSolto('cvt.pdf');
+    p.abrir();
+    expect(await rodando).toBeNull();
+    expect(kit.ler().conferencia).toBeNull();
+  });
+  it('trocar de obra durante a conferência: nada da anterior na nova', async () => {
+    const p = porta();
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: p.lerPdf, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.regional = 'LESTE'; d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos(ARQUIVOS);
+    p.fechar();
+    const rodando = kit.montarKit();
+    await p.chegada();
+    kit.comecarOutra();
+    p.abrir();
+    expect(await rodando).toBeNull();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(kit.ler().erro).toBeNull();
+    expect(kit.ler().ocupado).toBe(false);
+  });
+  it('abrir caso salvo da mesma obra depois de montar zera a conferência', async () => {
+    const { kit } = await pronto();
+    const salvo = await kit.salvarCaso();
+    await kit.abrirCaso(salvo.texto);
+    expect(kit.ler().erro).toBeNull();
+    expect(kit.ler().conferencia).toBeNull();
+  });
+
+  it('nada mudou: empresa, RT, logo, outro aviso e vários ler() mantêm a conferência', async () => {
+    const { kit } = await pronto();
+    const antes = kit.ler().conferencia;
+    let avisos = 0;
+    kit.aoMudar(() => { avisos++; });
+    await kit.guardarEmpresa(EMPRESA);
+    await kit.guardarLogoEnel(null);
+    kit.mudarDados((d) => { d.regional = 'LESTE'; }); // mesmo valor
+    kit.cancelarUc();
+    kit.ler(); kit.ler();
+    expect(avisos).toBeGreaterThan(0);
+    expect(kit.ler().conferencia).toBe(antes);
+  });
+
+  it('duas chamadas seguidas: a resposta da primeira não vale por cima da segunda', async () => {
+    const p = porta();
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: p.lerPdf, lerItensPdf: lerItensNoNode });
+    kit.mudarDados((d) => { d.regional = 'LESTE'; d.rede.postes = postesCertos(base); });
+    kit.soltarArquivos(ARQUIVOS);
+    p.fechar();
+    const primeira = kit.montarKit();
+    await p.chegada();
+    const segunda = kit.montarKit();
+    p.abrir();
+    expect(await primeira).toBeNull();
+    await segunda;
+    expect(kit.ler().conferencia).not.toBeNull();
+    expect(kit.ler().ocupado).toBe(false);
+  });
+});

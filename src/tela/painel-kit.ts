@@ -19,6 +19,7 @@ import { TEXTOS_PLANILHA } from '../regras/planilha.ts';
 import { PORQUE_AVISO } from '../regras/textos.ts';
 import { TEXTOS_CASO_SALVO, TEXTOS_MEMORIAL, TEXTOS_PAINEL_KIT as TP } from '../regras/textos-memorial.ts';
 import { criarPassoPlanta } from './painel-planta.ts';
+import { linhasDaEntrega, OBRIGATORIOS, papelDoItem, VARIOS_OK, type LinhaEntrega, type SituacaoEntrega } from './entrega.ts';
 import { ERRO_APP_PENDENTE, ERRO_ARVORE_SEM_PONTO, ERRO_AVISO_VERMELHO, type Estado, type Retrato } from './estado.ts';
 import type { EstadoKit, RetratoKit } from './estado-kit.ts';
 import type { SituacaoPasso } from './fases.ts';
@@ -37,7 +38,7 @@ export interface OpcoesPainelKit {
   aoPlantaAberta?(aberta: boolean): void;
   /** Filtro só da montagem (a casca monta um painel por fase). Sem ele, todos os passos. */
   mostrar?: (id: string) => boolean;
-  /** Com ela verdadeira, os passos montados viram abas (a fase Obra). */
+  /** Com ela verdadeira, os passos montados viram abas (todas as fases). */
   abas?: () => boolean;
   /** Em abas: leva a um passo de outra fase (a casca liga isto a irParaPasso). */
   irPara?: (passo: string) => void;
@@ -77,6 +78,15 @@ const PAPEIS: [Papel, string, string][] = [ // papel, nome na tela, extensão de
   ['planilha-xlsm', 'Planilha Padrão (.xlsm)', 'xlsm'], ['planilha-pdf', 'Planilha Padrão em PDF', 'pdf'],
   ['poda', 'Autorização de poda', 'pdf'], ['regularidade', 'Documento de regularidade do cliente', 'pdf'],
 ];
+// planta-imagem aceita qualquer imagem que o DWG possa apontar; os outros papéis, só a extensão de costume da lista PAPEIS
+const EXTENSOES_DA_LINHA: Partial<Record<Papel, string[]>> = { 'planta-imagem': ['png', 'jpg', 'jpeg', 'tif', 'tiff'] };
+const extensoesDe = (papel: Papel): string[] => EXTENSOES_DA_LINHA[papel] ?? [PAPEIS.find(([p]) => p === papel)![2]];
+const listaDeExtensoes = (exts: string[]): string => {
+  const com = exts.map((e) => `.${e}`);
+  return com.length > 1 ? `${com.slice(0, -1).join(', ')} ou ${com[com.length - 1]}` : com[0];
+};
+const TEXTO_DA_SITUACAO: Record<SituacaoEntrega, string> = { falta: 'falta', recebido: 'recebido', pare: 'Pare', confira: 'Confira', conferido: 'conferido', 'no-kit': 'no kit' };
+const DICA_NO_KIT = 'O arquivo está no kit. O site não confere o conteúdo deste documento.';
 const SIM_NAO: [string, string][] = [['SIM', 'SIM'], ['NÃO', 'NÃO']];
 const SIM_NAO_NA: [string, string][] = [...SIM_NAO, ['NÃO SE APLICA', 'NÃO SE APLICA']];
 const TIPOS_REDE: [TipoRede, string][] = [['MT', 'MT'], ['BT', 'BT'], ['CONJ', 'conjugada']];
@@ -137,7 +147,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
   const salvar = opcoes.salvar ?? salvarNoNavegador;
   const topo = opcoes.topo ?? null;
 
-  const secoes = new Map<string, boolean>(); // seções do 5b e do 7 abertas ou fechadas
+  const secoes = new Map<string, boolean>(); // seções do 5b abertas ou fechadas
   const escritos = new Map<string, string>(); // números como a pessoa escreveu (apagar o campo não vira "0")
   let dadosVistos: DadosObra | null = null;
   let mexendo = false; // os dados estão mudando por um campo desta tela
@@ -159,7 +169,9 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
   const trocadasAMao = new Set<string>(); // "figura:arquivo" escolhidos na lista do 6a
   const miniaturas = new Map<string, string>(); // nome da imagem -> endereço local (nada sai do navegador)
   const urlsDeBytes = new WeakMap<Uint8Array, string>();
-  const escolhidosAgora = new Set<string>(); // 7: arquivos que a pessoa acabou de dizer o que são (ficam no alto)
+  const recusas = new Map<Papel, string[]>(); // 7: o que a linha recusou na última soltura (some quando a próxima dá certo)
+  const certosAbertos = new Map<string, boolean>(); // 7 e 8: "N itens certos" aberto ou fechado, por chave
+  let geracao = 0; // cada obra zerada muda a geração: a leitura de arquivos que terminar depois não vale mais
   let kitMontado: { nome: string; bytes: Uint8Array } | null = null;
   let erroMontar: string | null = null;
   let zip8: { bytes: Uint8Array; nome: string } | null = null;
@@ -179,7 +191,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
     conferi = false; chaveFiguras = null; trocadasAMao.clear();
     for (const u of miniaturas.values()) { try { URL.revokeObjectURL(u); } catch { /* sem miniatura */ } }
     miniaturas.clear();
-    escolhidosAgora.clear();
+    recusas.clear(); certosAbertos.clear(); geracao++;
     kitMontado = null; erroMontar = null;
     zip8 = null; dxf8 = null; conferencia8 = null; erroConferir = null;
     secoes.clear(); escritos.clear();
@@ -850,50 +862,139 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
 
   // ---------- 7 montar o kit ----------
 
-  function seletorDePapel(nome: string, papel: Papel | null): HTMLElement[] {
+  function seletorDePapel(nome: string, papel: Papel | null, rotulo = 'É'): HTMLElement[] {
     const e = extensao(nome);
     const doTipo = PAPEIS.filter(([p, , x]) => x === e || p === papel);
     const opcoesPapel = doTipo.length ? doTipo : PAPEIS;
     const chave = `papel:${nome}`;
     const s = h('select', {
-      id: chave, 'data-foco': chave,
+      id: chave, 'data-foco': chave, ...(rotulo === 'trocar' ? { 'aria-label': `trocar o documento de ${nome}` } : {}),
       onchange: (ev) => {
         const v = (ev.target as HTMLSelectElement).value;
-        if (papel === null || escolhidosAgora.has(nome)) escolhidosAgora.add(nome);
+        recusas.clear();
         kit.mudarPapel(nome, (v || null) as Papel | null);
       },
     }, h('option', { value: '' }, 'escolha o que é'), ...opcoesPapel.map(([p, t]) => h('option', { value: p }, t)));
     s.value = papel ?? '';
-    return [h('label', { for: chave }, 'É'), s];
+    return [h('label', { for: chave }, rotulo), s];
   }
+
+  // vermelhos e amarelos sempre à vista; os verdes ficam num recolhido "N itens certos" (aberto ou fechado sobrevive ao redesenho)
+  function itensDaConferencia(itens: ItemConferencia[], chave: string): Filho[] {
+    const doKit = (i: ItemConferencia): HTMLElement => {
+      const e = itemConferencia(i);
+      const papel = papelDoItem(i);
+      // a pílula "Pare" ou "Confira" da linha leva o foco ao primeiro item do documento
+      if (papel) { e.setAttribute('data-papel', papel); e.setAttribute('tabindex', '-1'); }
+      return e;
+    };
+    const verdes = itens.filter((i) => i.nivel === 'verde');
+    const certos = verdes.length
+      ? h('details', { class: 'certos', 'data-certos': chave, ontoggle: (e) => { certosAbertos.set(chave, (e.target as HTMLDetailsElement).open); } },
+        h('summary', { 'data-foco': `certos:${chave}` }, plural(verdes.length, 'item certo', 'itens certos')),
+        ...verdes.map(doKit))
+      : null;
+    if (certos && certosAbertos.get(chave)) certos.setAttribute('open', '');
+    return [...itens.filter((i) => i.nivel === 'vermelho').map(doKit), ...itens.filter((i) => i.nivel === 'amarelo').map(doKit), certos];
+  }
+
+  // as três contagens da conferência, iguais nas abas Montar e Conferir um zip
+  function resumoDaConferencia(itens: ItemConferencia[]): HTMLElement {
+    const v = itens.filter((i) => i.nivel === 'vermelho').length;
+    const am = itens.filter((i) => i.nivel === 'amarelo').length;
+    return h('div', { class: 'resumo-topo' },
+      h('span', { class: 'pilula' }, plural(v, 'vermelho', 'vermelhos')),
+      h('span', { class: am ? 'pilula am' : 'pilula' }, `${plural(am, 'amarelo', 'amarelos')} para conferir`),
+      h('span', { class: 'pilula ok' }, plural(itens.length - v - am, 'verde', 'verdes')));
+  }
+
+  // soltar numa linha: confere a extensão e o nome, e o arquivo entra já com o papel da linha
+  function soltarNaLinha(papel: Papel, arquivos: File[]) {
+    const gen = geracao;
+    void Promise.all(arquivos.map(async (f) => ({ nome: f.name, bytes: await lerBytes(f) }))).then((lidos) => {
+      // a leitura é assíncrona: nome e linha valem pelo estado de agora, e outra obra aberta no meio anula a soltura
+      if (gen !== geracao) return;
+      const r = base.ler();
+      const k = kit.ler();
+      const linhas = linhasDaEntrega(k.soltos, k.conferencia, contextoDaEntrega(r, k));
+      const linha = linhas.find((l) => l.papel === papel);
+      const aceitas = extensoesDe(papel);
+      const motivos: string[] = [];
+      const validos: typeof lidos = [];
+      const iguais = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
+      const ja = (n: string) => n.toLowerCase();
+      const nomeDaLinha = linha?.nome ?? papel;
+      const jaExiste = (nome: string): string => `Já existe um arquivo com este nome em ${nome}. Mude o nome dele no computador e solte de novo.`;
+      for (const f of lidos) {
+        const e = extensao(f.nome);
+        // mesmo nome sem papel, ou na própria linha que acrescenta: só passa se for o mesmo arquivo (os mesmos bytes)
+        // qualquer homônimo com bytes diferentes recusa (a lista pode ter dois que só diferem na caixa)
+        const homonimos = k.soltos.filter((s) => ja(s.nome) === ja(f.nome) && (s.papel === null || (s.papel === papel && VARIOS_OK.has(papel))));
+        const divergente = homonimos.find((s) => !iguais(s.bytes, f.bytes));
+        const doGrupo = validos.find((v) => ja(v.nome) === ja(f.nome));
+        const outro = k.soltos.find((s) => s.papel !== null && s.papel !== papel && s.nome.toLowerCase() === f.nome.toLowerCase());
+        if (!aceitas.includes(e)) motivos.push(`Aqui vai um arquivo ${listaDeExtensoes(aceitas)}. ${e ? `Este é .${e}.` : 'Este não tem extensão.'}`);
+        else if (outro) motivos.push(jaExiste(linhas.find((l) => l.papel === outro.papel)?.nome ?? String(outro.papel)));
+        else if (doGrupo) { if (!iguais(doGrupo.bytes, f.bytes)) motivos.push(jaExiste(nomeDaLinha)); }
+        else if (divergente) motivos.push(jaExiste(divergente.papel === null ? '"Falta dizer o que é"' : nomeDaLinha));
+        else validos.push(f);
+      }
+      if (motivos.length) recusas.set(papel, motivos);
+      else if (validos.length) recusas.delete(papel);
+      erroMontar = null;
+      if (!validos.length) { redesenhar(); return; }
+      const antes = linha?.arquivos ?? [];
+      kit.soltarArquivos(validos);
+      for (const f of validos) kit.mudarPapel(f.nome, papel);
+      // linha de um só: o de antes sai (menos o que a soltura já trocou pelo mesmo nome); nas de vários, só o mesmo nome com outra caixa
+      const exatos = new Set(validos.map((f) => f.nome));
+      const minusculos = new Set(validos.map((f) => f.nome.toLowerCase()));
+      for (const n of antes) if (!exatos.has(n) && (!VARIOS_OK.has(papel) || minusculos.has(n.toLowerCase()))) kit.tirarSolto(n);
+      redesenhar();
+    });
+  }
+
+  // o mesmo critério do estado: poda se alguma árvore tem poda; regularidade se a UC está dentro de área protegida
+  const contextoDaEntrega = (r: Retrato, k: RetratoKit): { temPoda: boolean; ucEmArea: boolean } =>
+    ({ temPoda: !!r.caso && r.arvores.some((a) => a.intervencao === 'poda'), ucEmArea: !!r.caso && (k.uc?.dentro.length ?? 0) > 0 });
 
   function passo7(r: Retrato, k: RetratoKit): Filho[] {
     const os = r.projeto?.os ?? '';
     const pronto = prontoParaBaixar(r);
     if (!k.conferencia) kitMontado = null;
     const lerArquivos = (fs: File[]) => {
+      const gen = geracao;
       void Promise.all(fs.map(async (f) => ({ nome: f.name, bytes: await lerBytes(f) }))).then((lidos) => {
-        escolhidosAgora.clear();
+        // outra obra aberta durante a leitura anula a soltura, como na linha
+        if (gen !== geracao) return;
+        recusas.clear();
         erroMontar = null;
         kit.soltarArquivos(lidos);
       });
     };
-    const noAlto = k.soltos.filter((s) => s.papel === null || escolhidosAgora.has(s.nome));
-    const reconhecidos = k.soltos.filter((s) => !noAlto.includes(s));
     const semPapel = k.soltos.filter((s) => s.papel === null);
+    const linhas = linhasDaEntrega(k.soltos, k.conferencia, contextoDaEntrega(r, k));
+    // "falta" só fica vermelho depois de conferir; antes disso, 9 linhas vermelhas gritariam sem a pessoa ter pedido nada
+    const conferido = !!k.conferencia && !k.conferencia.some((i) => i.codigo === 'KIT');
     const itens = k.conferencia ?? [];
-    const v = itens.filter((i) => i.nivel === 'vermelho').length;
-    const am = itens.filter((i) => i.nivel === 'amarelo').length;
-    const verdes = itens.length - v - am;
     const montar = async () => {
+      const gen = geracao;
       erroMontar = null;
-      kitMontado = await kit.montarKit();
-      erroMontar = kitMontado ? null : kit.ler().erro;
+      const zip = await kit.montarKit();
+      // outra obra aberta no meio: o resultado era da de antes
+      if (gen !== geracao) return;
+      kitMontado = zip;
+      erroMontar = zip ? null : kit.ler().erro;
       redesenhar();
     };
-    const tirar = (nome: string): Filho => h('button', {
+    // o botão "tirar" some no redesenho: o foco vai antes para `foco`, que o redesenho devolve ao mesmo campo
+    const tirar = (nome: string, foco: string): Filho => h('button', {
       type: 'button', class: 'link', 'aria-label': `Tirar ${nome} do kit`,
-      onclick: () => { escolhidosAgora.delete(nome); erroMontar = null; kit.tirarSolto(nome); },
+      onclick: () => {
+        erroMontar = null; recusas.clear();
+        raiz.querySelector<HTMLElement>(`[data-foco="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
+        kit.tirarSolto(nome);
+      },
     }, 'tirar');
     const vaiComo = (papel: Papel, nome: string): Filho => {
       const destino = nomeNoKit(papel, os, nome);
@@ -901,51 +1002,86 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
       if (destino === nome) return h('span', { class: 'vai' }, 'vai com o mesmo nome');
       return h('span', { class: 'vai' }, 'vai como ', h('code', {}, destino));
     };
+    // a pílula da situação: a cor sempre vem com a palavra; Pare e Confira são botões que levam ao primeiro item do documento
+    const pilula = (l: LinhaEntrega): Filho[] => {
+      const texto = TEXTO_DA_SITUACAO[l.situacao];
+      const classe = l.situacao === 'pare' ? 'verm' : l.situacao === 'confira' ? 'am' : l.situacao === 'conferido' ? 'ok'
+        : l.situacao === 'falta' ? (!l.obrigatorio ? 'am' : conferido ? 'verm' : '') : '';
+      if (l.situacao === 'pare' || l.situacao === 'confira') {
+        return [h('button', {
+          type: 'button', class: `pilula ${classe}`, 'aria-label': `${texto}: ver os itens de ${l.nome}`,
+          onclick: () => {
+            // sem rolar no foco: com zoom o navegador alinharia o item pelo pé e as abas presas cobririam o título
+            const item = raiz.querySelector<HTMLElement>(`.item[data-papel="${l.papel}"]`);
+            item?.focus({ preventScroll: true });
+            item?.scrollIntoView({ block: 'start' });
+          },
+        }, texto)];
+      }
+      if (l.situacao === 'no-kit') {
+        return [h('span', { class: 'pilula', title: DICA_NO_KIT, 'aria-describedby': `dica-${l.papel}` }, texto), h('span', { class: 'so-leitor dica', id: `dica-${l.papel}` }, DICA_NO_KIT)];
+      }
+      return [h('span', { class: `pilula ${classe}`.trim() }, texto)];
+    };
+    const linhaDaEntrega = (l: LinhaEntrega): HTMLElement => {
+      // data-foco no botão: depois de escolher o arquivo o redesenho devolve o foco do teclado
+      const escolher = botaoTrocar(extensoesDe(l.papel).map((e) => `.${e}`).join(','), (f) => soltarNaLinha(l.papel, [f]), `Escolher arquivo para ${l.nome}`, 'Escolher arquivo');
+      escolher.querySelector('button')?.setAttribute('data-foco', `escolher:${l.papel}`);
+      const el: HTMLElement = h('div', {
+        class: 'entrega', 'data-papel': l.papel,
+        ondragover: (e) => { e.preventDefault(); el.classList.add('sobre'); },
+        ondragleave: () => el.classList.remove('sobre'),
+        ondrop: (e) => {
+          e.preventDefault();
+          el.classList.remove('sobre');
+          const fs = [...((e as DragEvent).dataTransfer?.files ?? [])];
+          if (fs.length) soltarNaLinha(l.papel, fs);
+        },
+      },
+      // cabeçalho numa linha, na ordem do Tab: nome, escolher arquivo, situação
+      h('div', { class: 'cab' }, h('span', { class: 'nome' }, l.nome), escolher, ...pilula(l)),
+      ...k.soltos.filter((s) => s.papel === l.papel).map((s) => h('div', { class: 'arq' },
+        h('span', { class: 'orig' }, s.nome),
+        vaiComo(l.papel, s.nome),
+        h('div', { class: 'acoes' }, h('span', { class: 'papel' }, ...seletorDePapel(s.nome, l.papel, 'trocar')), tirar(s.nome, `escolher:${l.papel}`)))),
+      l.repetido ? h('p', { class: 'erro', role: 'alert' }, 'Dois arquivos para o mesmo documento: tire um.') : null,
+      ...(recusas.get(l.papel) ?? []).map((t) => h('p', { class: 'erro', role: 'alert' }, t)));
+      return el;
+    };
+    const zonaDeCima = zonaVarios(h('span', {}, 'Jogue aqui a ART, a CVT, o CAD (DWG e PDF), a planta (DWG e PDF), o memorial em PDF assinado e a planilha em PDF assinada. E a autorização de poda, se houver.', h('br'), 'Pode ser do jeito que estiverem: o site renomeia.'),
+      '', lerArquivos, 'Escolher os arquivos do kit');
+    zonaDeCima.querySelector('input')?.setAttribute('data-foco', 'zona-kit');
+    const repetidos = linhas.filter((l) => l.repetido).map((l) => l.nome);
     return [
-      zonaVarios(h('span', {}, 'Jogue aqui a ART, a CVT, o CAD (DWG e PDF), a planta (DWG e PDF), o memorial em PDF assinado e a planilha em PDF assinada. E a autorização de poda, se houver.', h('br'), 'Pode ser do jeito que estiverem: o site renomeia.'),
-        '', lerArquivos, 'Escolher os arquivos do kit'),
-      noAlto.length
-        ? h('div', { class: 'cabeca-lista' },
-          h('span', {}, semPapel.length ? 'Falta dizer o que é' : 'Todos os arquivos têm papel'),
-          h('span', {}, semPapel.length ? plural(semPapel.length, 'arquivo', 'arquivos') : '0 faltando'))
+      zonaDeCima,
+      semPapel.length
+        ? h('div', { class: 'cabeca-lista' }, h('span', {}, 'Falta dizer o que é'), h('span', {}, plural(semPapel.length, 'arquivo', 'arquivos')))
         : null,
-      noAlto.length
-        ? h('div', { class: 'lista' }, ...noAlto.map((s) => h('div', { class: s.papel === null ? 'solto sem-papel' : 'solto' },
+      semPapel.length
+        ? h('div', { class: 'lista' }, ...semPapel.map((s, i) => h('div', { class: 'solto sem-papel' },
           h('span', { class: 'orig' }, s.nome),
-          h('span', { class: 'papel' }, ...seletorDePapel(s.nome, s.papel)),
-          s.papel === null ? h('span', { class: 'aviso-papel' }, TP.semPapel) : vaiComo(s.papel, s.nome),
-          tirar(s.nome))))
+          h('span', { class: 'papel' }, ...seletorDePapel(s.nome, null)),
+          h('span', { class: 'aviso-papel' }, TP.semPapel),
+          // depois de tirar, o foco vai para o próximo sem papel; se não há, para a zona de soltar de cima
+          tirar(s.nome, semPapel[i + 1] ? `papel:${semPapel[i + 1].nome}` : 'zona-kit'))))
         : null,
-      reconhecidos.length
-        ? secao('reconhecidos', plural(reconhecidos.length, 'arquivo reconhecido', 'arquivos reconhecidos'),
-          'o site achou o papel pelo nome; abra para conferir ou trocar', null, false, [
-            h('div', { class: 'cabeca-lista' }, h('span', {}, 'O que cada arquivo é'), h('span', {}, plural(reconhecidos.length, 'arquivo', 'arquivos'))),
-            h('div', { class: 'lista' }, ...reconhecidos.map((s) => h('div', { class: 'solto' },
-              h('span', { class: 'orig' }, s.nome),
-              h('span', { class: 'papel' }, ...seletorDePapel(s.nome, s.papel)),
-              vaiComo(s.papel!, s.nome),
-              tirar(s.nome)))),
-          ])
-        : null,
+      h('div', { class: 'lista entregas' }, ...linhas.map(linhaDaEntrega)),
+      h('p', { class: 'entrega-fixa' }, 'KML e SHP · feitos pelo site'),
       k.dados.regional
         ? h('p', { class: 'ajuda' }, 'Pasta do kit: ', h('code', {}, pastaDoKit(os, k.dados.regional)), ', com as pastas ', h('code', {}, 'MEMORIAL/'), ', ', h('code', {}, 'KML/'), ' e ', h('code', {}, 'SHAPEFILE/'), ' feitas pelo site.')
         : h('p', { class: 'amarelo-txt' }, 'Escolha a regional no passo 5b: ela vai no nome da pasta do kit.'),
       erroMontar ? h('p', { class: 'erro', role: 'alert' }, erroMontar) : null,
       h('button', {
-        type: 'button', class: 'botao forte grande', 'data-foco': 'montar', disabled: semPapel.length > 0 || k.soltos.length === 0 || k.ocupado || !pronto,
+        type: 'button', class: 'botao forte grande', 'data-foco': 'montar', disabled: semPapel.length > 0 || linhas.some((l) => l.repetido) || k.soltos.length === 0 || k.ocupado || !pronto,
         onclick: () => void montar(),
       }, 'Conferir e montar o kit'),
       semPapel.length
         ? h('p', { class: 'ajuda' }, 'Diga o que é ', ...semPapel.flatMap((s, i) => [i ? ', ' : '', h('code', {}, s.nome)]), ' para montar.')
         : k.soltos.length === 0 ? h('p', { class: 'ajuda' }, 'Solte os arquivos do kit para montar.') : null,
+      repetidos.length ? h('p', { class: 'ajuda' }, `Tire um dos arquivos repetidos em ${repetidos.join(', ')} para montar.`) : null,
       k.ocupado ? h('p', { class: 'ajuda', role: 'status' }, 'Conferindo o kit...') : null,
-      itens.length
-        ? h('div', { class: 'resumo-topo' },
-          h('span', { class: 'pilula' }, plural(v, 'vermelho', 'vermelhos')),
-          h('span', { class: am ? 'pilula am' : 'pilula' }, `${plural(am, 'amarelo', 'amarelos')} para conferir`),
-          h('span', { class: 'pilula ok' }, plural(verdes, 'verde', 'verdes')))
-        : null,
-      ...itens.map(itemConferencia),
+      itens.length ? resumoDaConferencia(itens) : null,
+      itens.length ? h('div', { class: 'itens-conferencia' }, ...itensDaConferencia(itens, 'montar')) : null,
       k.conferencia
         ? h('button', {
           type: 'button', class: 'botao forte grande', 'data-foco': 'baixar-kit', disabled: !kitMontado,
@@ -976,30 +1112,53 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
   }
 
   function passo8(r: Retrato, k: RetratoKit): Filho[] {
-    const lerZip = (f: File) => void lerBytes(f).then((bytes) => { zip8 = { bytes, nome: f.name }; return conferirZip(); });
+    const lerZip = (f: File) => void lerBytes(f).then((bytes) => {
+      // outro zip é de outra obra: o DXF opcional de antes sai (acrescentar o DXF depois do zip continua valendo)
+      if (zip8) dxf8 = null;
+      zip8 = { bytes, nome: f.name };
+      return conferirZip();
+    });
     const lerDxf = (f: File) => void lerBytes(f).then((bytes) => { dxf8 = bytes; return conferirZip(); });
     const itens = conferencia8?.itens ?? [];
     const v = itens.filter((i) => i.nivel === 'vermelho').length;
     const a = itens.filter((i) => i.nivel === 'amarelo').length;
-    const docs = itens.filter((i) => i.codigo === 'DOCUMENTOS');
-    const semDocumentos = ['Falta: Memorial descritivo', 'Falta: ART', 'Falta: CVT'].every((t) => docs.some((d) => d.titulo === t));
-    return [
-      erroConferir ? h('p', { class: 'erro', role: 'alert' }, erroConferir) : null,
-      conferencia8
-        ? h('div', { class: 'arquivo' },
-          h('div', {}, h('div', { class: 'nome' }, conferencia8.arquivo),
-            h('div', { class: 'det' }, `${plural(v, 'vermelho', 'vermelhos')} · ${plural(a, 'amarelo', 'amarelos')} · ${plural(itens.length - v - a, 'verde', 'verdes')}`)),
-          botaoTrocar('.zip', lerZip, 'Escolher outro zip do kit'))
-        : zona('Arraste aqui o zip do kit montado. Ele não sai do seu computador.', '.zip', lerZip, 'Escolher o zip do kit'),
+    // "só espacial": os 9 documentos faltam e nenhum outro item aponta para um documento (um memorial só em Word já é documento)
+    const faltam = new Set(itens.filter((i) => i.codigo === 'DOCUMENTOS').map(papelDoItem));
+    const semDocumentos = OBRIGATORIOS.every((p) => faltam.has(p)) && !itens.some((i) => i.codigo !== 'DOCUMENTOS' && papelDoItem(i) !== null);
+    const novo = !!opcoes.abas?.();
+    const zipEl = (): HTMLElement => conferencia8
+      ? h('div', { class: 'arquivo' },
+        h('div', {}, h('div', { class: 'nome' }, conferencia8.arquivo),
+          // no visual novo as contagens ficam no bloco Resultado
+          novo ? null : h('div', { class: 'det' }, `${plural(v, 'vermelho', 'vermelhos')} · ${plural(a, 'amarelo', 'amarelos')} · ${plural(itens.length - v - a, 'verde', 'verdes')}`)),
+        botaoTrocar('.zip', lerZip, 'Escolher outro zip do kit'))
+      : zona('Arraste aqui o zip do kit montado. Ele não sai do seu computador.', '.zip', lerZip, 'Escolher o zip do kit');
+    const dxfEl = (): HTMLElement =>
       h('div', { class: 'arquivo' },
         h('div', {}, h('div', { class: 'nome' }, 'DXF do projeto (opcional)'),
           h('div', { class: 'det' }, dxf8 ? 'lido: os metros do zip são conferidos pelo desenho' : 'se tiver, solte também o DXF: os metros são conferidos pelo desenho')),
-        botaoTrocar('.dxf', lerDxf, 'Escolher o DXF do projeto')),
-      !r.caso ? h('p', { class: 'ajuda' }, h('strong', {}, 'Sem caso aberto'), TP.semCaso8.replace(/^Sem caso aberto/, '')) : null,
-      k.ocupado ? h('p', { class: 'ajuda', role: 'status' }, 'Conferindo o zip...') : null,
-      semDocumentos ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Este zip só tem a parte espacial (KML e SHP). Junte memorial, ART, CVT, planta e projeto antes de mandar ao órgão.') : null,
-      ...itens.map(itemConferencia),
-    ];
+        botaoTrocar('.dxf', lerDxf, 'Escolher o DXF do projeto'));
+    const semCaso = !r.caso ? h('p', { class: 'ajuda' }, h('strong', {}, 'Sem caso aberto'), TP.semCaso8.replace(/^Sem caso aberto/, '')) : null;
+    const ocupado = k.ocupado ? h('p', { class: 'ajuda', role: 'status' }, 'Conferindo o zip...') : null;
+    const soEspacial = semDocumentos ? h('p', { class: 'amarelo-txt', role: 'status' }, 'Este zip só tem a parte espacial (KML e SHP). Junte memorial, ART, CVT, planta e projeto antes de mandar ao órgão.') : null;
+    const erro = erroConferir ? h('p', { class: 'erro', role: 'alert' }, erroConferir) : null;
+    if (novo) {
+      // "Resultado" só existe quando há conferência, aviso de conferindo ou erro
+      const temResultado = !!conferencia8 || !!erro || !!ocupado;
+      return [
+        h('section', { class: 'bloco bloco-zip' },
+          h('div', { class: 'bloco-cab' }, h('h2', {}, 'Zip do kit')),
+          zipEl(), dxfEl(), semCaso),
+        temResultado
+          ? h('section', { class: 'bloco bloco-resultado' },
+            h('div', { class: 'bloco-cab' }, h('h2', {}, 'Resultado')),
+            erro, ocupado, soEspacial,
+            itens.length ? resumoDaConferencia(itens) : null,
+            itens.length ? h('div', { class: 'itens-conferencia' }, ...itensDaConferencia(itens, 'conferir')) : null)
+          : null,
+      ];
+    }
+    return [erro, zipEl(), dxfEl(), semCaso, ocupado, soEspacial, ...itens.map(itemConferencia)];
   }
 
   // ---------- os passos no painel da Parte 1 ----------

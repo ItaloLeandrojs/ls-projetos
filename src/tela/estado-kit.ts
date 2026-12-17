@@ -210,6 +210,16 @@ export type LerModelo = () => Promise<{ modelo: string; estados: unknown }>;
 // a UC como valor: o objeto novo a cada retrato não conta, só o ponto e as áreas em que cai
 const chaveDaUc = (u: SituacaoUc | null): string | null => (u ? JSON.stringify([u.ponto, u.emApp, u.dentro.map((a) => ('id' in a ? [a.id, a.nome] : [a.nome, a.largura]))]) : null);
 
+// o que entrou no kit: a conferência só vale enquanto isto é o mesmo. Objetos do estado por referência (só mudam quando a
+// pessoa muda algo); os dados da obra e a UC pelo conteúdo, porque mudarDados e o retrato refazem o objeto sem mudar o valor
+interface EntradaKit {
+  projeto: Retrato['projeto']; caso: Retrato['caso']; rede: Retrato['rede']; arvores: Retrato['arvores']; limpeza: Retrato['limpeza'];
+  base: Retrato['base']; apps: Retrato['apps']; dados: string; soltos: ArquivoSolto[]; uc: string | null;
+}
+const mesmaEntrada = (a: EntradaKit, b: EntradaKit): boolean =>
+  a.projeto === b.projeto && a.caso === b.caso && a.rede === b.rede && a.arvores === b.arvores && a.limpeza === b.limpeza
+  && a.base === b.base && a.apps === b.apps && a.dados === b.dados && a.soltos === b.soltos && a.uc === b.uc;
+
 export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: LerPdf; lerItensPdf: LerItensPdf; lerModelo?: LerModelo }): EstadoKit {
   const armazem = deps.armazem;
   const ouvintes = new Set<() => void>();
@@ -227,6 +237,9 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
   let escolhas: [number, string][] = []; // trocas de imagem feitas à mão no 6a, na ordem; soltar imagens zera
   let soltos: ArquivoSolto[] = [];
   let conferencia: ItemConferencia[] | null = null;
+  let entradaConferida: EntradaKit | null = null; // a entrada de quando a conferência saiu
+  let corridaKit = 0;                  // cada montarKit tem a sua; a resposta de uma antiga não vale
+  let kitRodando: number | null = null; // a corrida que está com o `ocupado` ligado
   let ocupado = false;
   let erro: string | null = null;
   let avisoCaso: Aviso | null = null; // o amarelo do caso salvo com outro projeto
@@ -305,9 +318,16 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
     try { return montarPlanta(e); } catch { return null; }
   };
 
+  const entradaDe = (r: Retrato, uc: SituacaoUc | null): EntradaKit => ({
+    projeto: r.projeto, caso: r.caso, rede: r.rede, arvores: r.arvores, limpeza: r.limpeza, base: r.base, apps: r.apps,
+    dados: JSON.stringify(dados), soltos, uc: chaveDaUc(uc),
+  });
+
   const montar = (): RetratoKit => {
     const r = base.ler();
     const uc = situacao(r);
+    // mudou o que entrou no kit: a conferência (e o kit montado a partir dela) não vale mais
+    if (conferencia && (!entradaConferida || !mesmaEntrada(entradaConferida, entradaDe(r, uc)))) { conferencia = null; entradaConferida = null; }
     const avisosDados = [
       ...validarDados(dados, { postesNovos: r.rede ? postesNovos(r.rede) : 0, municipioKmz: r.caso?.municipio ?? null, os: r.projeto?.os ?? null }),
       ...(avisoCaso ? [avisoCaso] : []),
@@ -656,8 +676,13 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
     },
 
     async montarKit() {
+      const meu = ++corridaKit;
+      if (kitRodando !== null) { kitRodando = null; ocupado = false; } // a corrida anterior perdeu a vez
       erro = null;
-      conferencia = null;
+      conferencia = null; entradaConferida = null;
+      // antes de qualquer await: é com isto que se vê, depois, se algo mudou no meio
+      const r0 = base.ler();
+      const entrada = entradaDe(r0, situacao(r0));
       let p: ReturnType<typeof pronto>;
       try {
         p = pronto();
@@ -677,24 +702,34 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
           ...(semPapel.length ? [vermelho(TK.papelFaltando, troca(TK.porquePapelFaltando, { lista: semPapel.join(', ') }), TK.comoPapelFaltando, semPapel)] : []),
           ...(regional === null ? [vermelho(TK.semRegional, TK.porqueSemRegional, TK.comoSemRegional)] : []),
         ];
+        entradaConferida = entrada;
         avisar();
         return null;
       }
-      ocupado = true;
+      ocupado = true; kitRodando = meu;
       avisar();
+      // a entrada de agora é a de quando começou? (outra corrida, ou algo mexido no meio, e o resultado é velho)
+      const igualAoComeco = (): boolean => {
+        const r = base.ler();
+        return meu === corridaKit && mesmaEntrada(entrada, entradaDe(r, situacao(r)));
+      };
       try {
         const { r, os, caso, rede, areas } = p;
         const uc = atual.uc;
         const extras = [...camadasArvores(os, r.arvores, r.limpeza), ...(uc ? [camadaUc(os, uc.ponto)] : [])];
         const camadas = montarCamadas(os, caso, rede, extras, areas);
         const zip = montarKitNoNucleo({ os, regional, soltos, camadas });
-        conferencia = await conferirKit(zip.bytes, contexto(os, true));
-        return temVermelho(conferencia) ? null : zip;
+        const itens = await conferirKit(zip.bytes, contexto(os, true));
+        if (!igualAoComeco()) { if (meu === corridaKit) { conferencia = null; entradaConferida = null; } return null; }
+        conferencia = itens; entradaConferida = entrada;
+        return temVermelho(itens) ? null : zip;
       } catch (e) {
+        if (!igualAoComeco()) { if (meu === corridaKit) { conferencia = null; entradaConferida = null; } return null; }
         conferencia = [vermelho(TK.naoMontou, mensagem(e), TK.comoNaoMontou)];
+        entradaConferida = entrada;
         return null;
       } finally {
-        ocupado = false;
+        if (kitRodando === meu) { kitRodando = null; ocupado = false; }
         avisar();
       }
     },

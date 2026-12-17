@@ -3,6 +3,7 @@ import { contagemDaFase, faseDoPasso, faseInicial, faseTravada, FASES, type Situ
 import type { Retrato } from '../src/tela/estado.ts';
 import type { RetratoKit } from '../src/tela/estado-kit.ts';
 import type { Aviso, Nivel, Vao } from '../src/nucleo/tipos.ts';
+import type { Papel } from '../src/nucleo/kit.ts';
 
 const aviso = (nivel: Nivel): Aviso => ({ nivel, codigo: 'X', texto: 't', comoCorrigir: 'c' });
 const vao = (id: string, situacao: Vao['situacao'], tipo: Vao['tipo']): Vao => ({ id, pts: [[0, 0], [1, 1]], camada: 'C', tipo, situacao, motivo: 'm' });
@@ -16,8 +17,8 @@ function retrato(o: { vaos?: Vao[]; caso?: Aviso[] | null; faixa?: Aviso[]; area
     avisosFaixa: o.faixa ?? [], avisosEmArea: o.area ?? [], avisosArvores: o.arvores ?? [],
   } as unknown as Retrato;
 }
-const retratoKit = (o: { dados?: Aviso[]; conf?: Nivel[] | null } = {}): RetratoKit =>
-  ({ avisosDados: o.dados ?? [], conferencia: o.conf ? o.conf.map((nivel) => ({ nivel })) : null }) as unknown as RetratoKit;
+const retratoKit = (o: { dados?: Aviso[]; conf?: Nivel[] | null; soltos?: (Papel | null)[] } = {}): RetratoKit =>
+  ({ avisosDados: o.dados ?? [], conferencia: o.conf ? o.conf.map((nivel) => ({ nivel })) : null, soltos: (o.soltos ?? []).map((papel) => ({ papel })) }) as unknown as RetratoKit;
 
 describe('faseDoPasso', () => {
   it('mapeia os 12 ids', () => {
@@ -89,6 +90,31 @@ describe('contagemDaFase', () => {
     expect(contagemDaFase('kit', retrato(), retratoKit()).texto).toBe('não conferido');
     const conf: Nivel[] = ['verde', 'verde', 'verde', 'verde', 'verde', 'amarelo', 'vermelho'];
     expect(contagemDaFase('kit', retrato(), retratoKit({ conf }))).toEqual({ texto: '5', pequeno: '/7 conferidos', progresso: 5 / 7 });
+  });
+});
+
+describe('contagemDaFase: conferência só com item KIT', () => {
+  const kitPapel = { ...retratoKit({ soltos: ['art', 'cvt'] }), conferencia: [{ nivel: 'vermelho', codigo: 'KIT' }] } as unknown as RetratoKit;
+  it('conta como sem conferência: recebidos quando há arquivo, não conferido quando não há', () => {
+    expect(contagemDaFase('kit', retrato(), kitPapel)).toEqual({ texto: '2', pequeno: '/9 recebidos', progresso: 2 / 9 });
+    const semArquivo = { ...retratoKit(), conferencia: [{ nivel: 'vermelho', codigo: 'KIT' }] } as unknown as RetratoKit;
+    expect(contagemDaFase('kit', retrato(), semArquivo).texto).toBe('não conferido');
+  });
+});
+
+describe('contagemDaFase: kit com arquivos soltos', () => {
+  it('kit com 3 obrigatórios soltos e sem conferência', () => {
+    const k = retratoKit({ soltos: ['memorial-pdf', 'art', 'cvt'] });
+    expect(contagemDaFase('kit', retrato(), k)).toEqual({ texto: '3', pequeno: '/9 recebidos', progresso: 3 / 9 });
+  });
+  it('dois PDFs de CAD contam um só', () => {
+    expect(contagemDaFase('kit', retrato(), retratoKit({ soltos: ['cad-pdf', 'cad-pdf'] }))).toMatchObject({ texto: '1' });
+  });
+  it('solto sem obrigatório reconhecido: 0/9 recebidos', () => {
+    expect(contagemDaFase('kit', retrato(), retratoKit({ soltos: ['poda', null] }))).toEqual({ texto: '0', pequeno: '/9 recebidos', progresso: 0 });
+  });
+  it('com conferência, a conta é a de sempre', () => {
+    expect(contagemDaFase('kit', retrato(), retratoKit({ soltos: ['art'], conf: ['verde', 'amarelo'] }))).toEqual({ texto: '1', pequeno: '/2 conferidos', progresso: 0.5 });
   });
 });
 

@@ -27,6 +27,16 @@ describe('guia da primeira vez', () => {
     expect(botao('Entendi, esconder')).toBeTruthy();
   });
 
+  it('guia do kit tem os três parágrafos', () => {
+    criarGuia(el, local()).mostrar('kit');
+    expect(el.querySelector('h2')!.textContent).toBe('Fase 4: o kit');
+    expect([...caixa()!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      'Na aba Montar, a lista mostra os documentos que o órgão exige e o que ainda falta. Solte tudo junto em cima, ou cada arquivo na linha dele. O KML e o SHP o site já põe sozinho.',
+      'Depois de conferir, "Pare" trava o baixar e "Confira" pede só uma olhada sua. "Conferido" quer dizer que o site leu o documento e não achou erro. "No kit" quer dizer que o arquivo está lá, mas o site não lê o conteúdo: confira você.',
+      'A aba Conferir um zip serve para um kit que já está pronto, até o montado por outra pessoa.',
+    ]);
+  });
+
   it('"Entendi, esconder" grava ka-guia-obra, some a caixa e fica a linha com o "?"', () => {
     criarGuia(el, local()).mostrar('obra');
     botao('Entendi, esconder').click();

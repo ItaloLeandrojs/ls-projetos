@@ -1,18 +1,18 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { criarEstado, type Armazem, type Estado } from '../src/tela/estado.ts';
 import { criarEstadoKit, type EstadoKit } from '../src/tela/estado-kit.ts';
 import { criarPainelKit } from '../src/tela/painel-kit.ts';
 import { postesNovos, type Imagem, type Responsavel } from '../src/nucleo/obra.ts';
 import type { AreaProtegida, BaseAreas } from '../src/nucleo/areas.ts';
 import type { Pt } from '../src/nucleo/tipos.ts';
-import { TEXTOS_ESTADO_KIT } from '../src/regras/textos-memorial.ts';
-import { lerItensNoNode, lerPdfNoNode } from './ajuda/pdf-simples.ts';
+import { OBRIGATORIOS_KIT, TEXTOS_ESTADO_KIT } from '../src/regras/textos-memorial.ts';
+import { lerItensNoNode, lerPdfNoNode, pdfDeTexto } from './ajuda/pdf-simples.ts';
 import { planilhaInventada } from './ajuda/planilha-inventada.ts';
 import { textoDoDocx } from '../src/nucleo/docx.ts';
-import { montarZip } from '../src/nucleo/zip.ts';
+import { abrirZip, montarZip } from '../src/nucleo/zip.ts';
 
 // tudo inventado, perto de (500000, 9500000), como em tests/estado-kit.test.ts
 const retangulo = (x0: number, y0: number, x1: number, y1: number): Pt[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -55,12 +55,12 @@ function armazemEmMemoria(): Armazem {
 }
 
 let painelKit: ReturnType<typeof criarPainelKit>;
-async function montar(arquivo: Uint8Array | null = obra(), armazem?: Armazem, mostrar?: (id: string) => boolean) {
+async function montar(arquivo: Uint8Array | null = obra(), armazem?: Armazem, mostrar?: (id: string) => boolean, abas?: () => boolean) {
   base = criarEstado({ lerAreas: async () => BASE, armazem });
   await base.carregarKmz(bytesDe('x'), 'Areas_Rev1.kmz');
   if (arquivo) await base.carregarProjeto(arquivo, 'obra.dxf', OS);
   kit = criarEstadoKit(base, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode, armazem });
-  painelKit = criarPainelKit(raiz, kit, base, { salvar: (nome, conteudo) => { salvos.push({ nome, conteudo }); }, topo, mostrar });
+  painelKit = criarPainelKit(raiz, kit, base, { salvar: (nome, conteudo) => { salvos.push({ nome, conteudo }); }, topo, mostrar, abas });
 }
 
 const passo = (id: string) => raiz.querySelector<HTMLDetailsElement>(`details.passo[data-passo="${id}"]`)!;
@@ -263,7 +263,8 @@ describe('painel da Parte 2: 7 montar o kit', () => {
     await esperar();
     const q = passo('7');
     expect(q.querySelector('.sem-papel')!.textContent).toContain('desenho final.dwg');
-    expect(q.querySelector('details.secao')!.hasAttribute('open')).toBe(false);
+    // a ART reconhecida pelo nome já está na linha dela, sem seção "reconhecidos"
+    expect(q.querySelector('.entrega[data-papel="art"]')!.textContent).toContain('ART contrato.pdf');
     expect(botao(q, 'Conferir e montar o kit').disabled).toBe(true);
     expect(q.querySelector('summary small')!.textContent).toBe('2 arquivos soltos · 1 sem papel');
     const sel = q.querySelector<HTMLSelectElement>('.sem-papel select')!;
@@ -273,7 +274,8 @@ describe('painel da Parte 2: 7 montar o kit', () => {
     expect(kit.ler().soltos.find((s) => s.nome === 'desenho final.dwg')?.papel).toBe('cad-dwg');
     expect(botao(r, 'Conferir e montar o kit').disabled).toBe(false);
     expect(r.querySelector('summary small')!.textContent).toBe('2 arquivos soltos · 0 sem papel');
-    expect(r.textContent).toContain('Todos os arquivos têm papel');
+    expect(r.querySelector('.sem-papel')).toBeNull();
+    expect(r.querySelector('.entrega[data-papel="cad-dwg"]')!.textContent).toContain('desenho final.dwg');
   });
 
   it('"tirar" tira do kit um arquivo solto por engano, com ou sem papel', async () => {
@@ -292,6 +294,363 @@ describe('painel da Parte 2: 7 montar o kit', () => {
     expect(r.querySelector('summary small')!.textContent).toBe('1 arquivo solto · 0 sem papel');
     r.querySelector<HTMLButtonElement>('button[aria-label="Tirar ART contrato.pdf do kit"]')!.click();
     expect(kit.ler().soltos).toEqual([]);
+  });
+});
+
+describe('painel da Parte 2: 7 lista de entrega', { timeout: 30000 }, () => {
+  const linha = (papel: string) => passo('7').querySelector<HTMLElement>(`.entrega[data-papel="${papel}"]`)!;
+  const arqs = (nomes: string[], b = 1) => nomes.map((nome) => ({ nome, bytes: new Uint8Array([b]) }));
+  // solta na linha como o navegador: o evento drop leva os arquivos em dataTransfer
+  const soltarNaLinha = async (papel: string, arquivos: { nome: string; bytes: Uint8Array }[]) => {
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: arquivos.map((a) => new File([a.bytes as BlobPart], a.nome)) } });
+    linha(papel).dispatchEvent(ev);
+    await esperar();
+  };
+  const soltarEmCima = async (arquivos: { nome: string; bytes: Uint8Array }[]) => {
+    escolherArquivos(passo('7').querySelector<HTMLInputElement>('label.soltar input[type="file"]')!, arquivos);
+    await esperar();
+  };
+  const nomesDe = (papel: string) => kit.ler().soltos.filter((s) => s.papel === papel).map((s) => s.nome);
+  const erroDa = (papel: string) => linha(papel).querySelector('p.erro[role="alert"]')?.textContent ?? null;
+  const montarHabilitado = () => !botao(passo('7'), 'Conferir e montar o kit').disabled;
+
+  it('lista de entrega: 9 linhas em falta antes de soltar', async () => {
+    await montar();
+    abrir('7');
+    const linhas = [...passo('7').querySelectorAll<HTMLElement>('.entrega[data-papel]')];
+    expect(linhas.map((l) => l.getAttribute('data-papel'))).toEqual(['memorial-pdf', 'art', 'cvt', 'cad-dwg', 'cad-pdf', 'planta-dwg', 'planta-pdf', 'planilha-xlsm', 'planilha-pdf']);
+    for (const l of linhas) {
+      expect(l.querySelector('.pilula')!.textContent).toBe('falta');
+      // antes de conferir, "falta" não grita em vermelho
+      expect(l.querySelector('.pilula')!.classList.contains('verm')).toBe(false);
+    }
+    expect(linhas[0].querySelector('.nome')!.textContent).toBe(OBRIGATORIOS_KIT['memorial-pdf'].nome);
+    expect(passo('7').textContent).toContain('KML e SHP · feitos pelo site');
+    expect(passo('7').querySelector('.sem-papel')).toBeNull();
+    expect(passo('7').textContent).not.toContain('Falta dizer o que é');
+  });
+
+  it('soltar na linha da CVT um PDF de nome qualquer já entra como CVT, sem perguntar', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'documento qualquer.pdf', bytes: new Uint8Array([7, 8, 9]) }]);
+    const s = kit.ler().soltos;
+    expect(s).toHaveLength(1);
+    expect(s[0].papel).toBe('cvt');
+    expect([...s[0].bytes]).toEqual([7, 8, 9]);
+    expect(passo('7').querySelector('.sem-papel')).toBeNull();
+    expect(linha('cvt').querySelector('.pilula')!.textContent).toBe('recebido');
+    expect(linha('cvt').textContent).toContain('documento qualquer.pdf');
+    expect(linha('cvt').textContent).toContain('vai como');
+  });
+
+  it('DWG na linha da ART é recusado e a ART de antes fica', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('art', [{ nome: 'ART contrato.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarNaLinha('art', [{ nome: 'desenho.dwg', bytes: new Uint8Array([2]) }]);
+    expect(erroDa('art')).toBe('Aqui vai um arquivo .pdf. Este é .dwg.');
+    expect(kit.ler().soltos.map((s) => s.nome)).toEqual(['ART contrato.pdf']);
+    expect(nomesDe('art')).toEqual(['ART contrato.pdf']);
+  });
+
+  it('arquivo sem extensão na linha: o aviso diz que não tem', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'cvt', bytes: new Uint8Array([1]) }]);
+    expect(erroDa('cvt')).toBe('Aqui vai um arquivo .pdf. Este não tem extensão.');
+    expect(kit.ler().soltos).toEqual([]);
+  });
+
+  it('a linha da imagem da planta aceita png, jpg, jpeg, tif e tiff', async () => {
+    await montar();
+    abrir('7');
+    // a linha só existe com imagem solta: entra pelo nome (PLANTA no nome) e depois outras
+    await soltarEmCima(arqs(['PLANTA folha 1.png']));
+    await soltarNaLinha('planta-imagem', arqs(['folha 2.jpg', 'folha 3.jpeg', 'folha 4.tif', 'folha 5.TIFF']));
+    expect(nomesDe('planta-imagem').sort()).toEqual(['PLANTA folha 1.png', 'folha 2.jpg', 'folha 3.jpeg', 'folha 4.tif', 'folha 5.TIFF']);
+    expect(erroDa('planta-imagem')).toBeNull();
+    await soltarNaLinha('planta-imagem', arqs(['folha.pdf']));
+    expect(erroDa('planta-imagem')).toContain('Este é .pdf.');
+  });
+
+  it('mesmo nome na linha do CAD e da planta: a segunda é recusada e os bytes da primeira não mudam', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cad-dwg', [{ nome: 'desenho.dwg', bytes: new Uint8Array([1, 2, 3]) }]);
+    await soltarNaLinha('planta-dwg', [{ nome: 'DESENHO.dwg', bytes: new Uint8Array([9, 9]) }]);
+    expect(erroDa('planta-dwg')).toBe(`Já existe um arquivo com este nome em ${OBRIGATORIOS_KIT['cad-dwg'].nome}. Mude o nome dele no computador e solte de novo.`);
+    const s = kit.ler().soltos;
+    expect(s.map((x) => [x.nome, x.papel])).toEqual([['desenho.dwg', 'cad-dwg']]);
+    expect([...s[0].bytes]).toEqual([1, 2, 3]);
+  });
+
+  it('soltar outro PDF na linha da CVT troca o arquivo; na da ART acrescenta', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'cvt um.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarNaLinha('cvt', [{ nome: 'cvt dois.pdf', bytes: new Uint8Array([2]) }]);
+    expect(nomesDe('cvt')).toEqual(['cvt dois.pdf']);
+    await soltarNaLinha('art', [{ nome: 'ART um.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarNaLinha('art', [{ nome: 'ART dois.pdf', bytes: new Uint8Array([2]) }]);
+    expect(nomesDe('art').sort()).toEqual(['ART dois.pdf', 'ART um.pdf']);
+    expect(linha('art').querySelector('.pilula')!.textContent).toBe('recebido');
+    expect(linha('art').textContent).not.toContain('Dois arquivos para o mesmo documento');
+  });
+
+  it('soltar na linha um arquivo de mesmo nome do que já estava troca os bytes e não o tira', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'cvt.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarNaLinha('cvt', [{ nome: 'cvt.pdf', bytes: new Uint8Array([5, 5]) }]);
+    const s = kit.ler().soltos;
+    expect(s.map((x) => x.nome)).toEqual(['cvt.pdf']);
+    expect([...s[0].bytes]).toEqual([5, 5]);
+  });
+
+  it('o botão "Escolher arquivo" da linha solta no documento dela', async () => {
+    await montar();
+    abrir('7');
+    escolherArquivos(linha('cvt').querySelector<HTMLInputElement>('input[type="file"]')!, [{ nome: 'qualquer.pdf', bytes: new Uint8Array([4]) }]);
+    await esperar();
+    expect(nomesDe('cvt')).toEqual(['qualquer.pdf']);
+    expect(botao(linha('cvt'), 'Escolher arquivo')).toBeTruthy();
+  });
+
+  it('dois arquivos no mesmo documento: aviso na linha e montar desabilitado', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', [{ nome: 'cvt antiga.pdf', bytes: new Uint8Array([1]) }]);
+    expect(montarHabilitado()).toBe(true);
+    // dois de uma vez numa linha de um só: entram os dois, o de antes sai e nada some calado
+    await soltarNaLinha('cvt', arqs(['cvt nova a.pdf', 'cvt nova b.pdf'], 3));
+    expect(nomesDe('cvt').sort()).toEqual(['cvt nova a.pdf', 'cvt nova b.pdf']);
+    expect(linha('cvt').textContent).toContain('Dois arquivos para o mesmo documento: tire um.');
+    expect(montarHabilitado()).toBe(false);
+    // tirar um resolve
+    botao(linha('cvt'), 'Tirar cvt nova b.pdf do kit').click();
+    expect(linha('cvt').textContent).not.toContain('Dois arquivos para o mesmo documento');
+    expect(montarHabilitado()).toBe(true);
+  });
+
+  it('se um do grupo é recusado, o motivo aparece e os outros válidos entram', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', arqs(['cvt boa.pdf', 'foto.png']));
+    expect(nomesDe('cvt')).toEqual(['cvt boa.pdf']);
+    expect(erroDa('cvt')).toBe('Aqui vai um arquivo .pdf. Este é .png.');
+  });
+
+  it('a recusa some quando a próxima soltura na linha dá certo e quando algo é solto em cima', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', arqs(['x.dwg']));
+    expect(erroDa('cvt')).not.toBeNull();
+    await soltarNaLinha('cvt', arqs(['cvt.pdf']));
+    expect(erroDa('cvt')).toBeNull();
+    await soltarNaLinha('art', arqs(['x.dwg']));
+    expect(erroDa('art')).not.toBeNull();
+    await soltarEmCima(arqs(['outro.dwg']));
+    expect(erroDa('art')).toBeNull();
+  });
+
+  it('arquivo sem papel: o bloco "Falta dizer o que é" lista só ele, e escolhido o papel ele vai para a linha, com o foco', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima(arqs(['desenho final.dwg', 'ART contrato.pdf']));
+    const q = passo('7');
+    expect(q.textContent).toContain('Falta dizer o que é');
+    expect(q.querySelectorAll('.sem-papel')).toHaveLength(1);
+    expect(linha('art').textContent).toContain('ART contrato.pdf');
+    const sel = q.querySelector<HTMLSelectElement>('.sem-papel select')!;
+    expect(sel.getAttribute('data-foco')).toBe('papel:desenho final.dwg');
+    sel.focus();
+    sel.value = 'cad-dwg';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(passo('7').querySelector('.sem-papel')).toBeNull();
+    expect(passo('7').textContent).not.toContain('Falta dizer o que é');
+    expect(linha('cad-dwg').textContent).toContain('desenho final.dwg');
+    const novo = linha('cad-dwg').querySelector<HTMLSelectElement>('select')!;
+    expect(novo.getAttribute('data-foco')).toBe('papel:desenho final.dwg');
+    expect(document.activeElement).toBe(novo);
+  });
+
+  it('mesmo nome sem papel: com outros bytes recusa e o de antes fica; com os mesmos bytes passa', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima([{ nome: 'obra.pdf', bytes: new Uint8Array([1, 1]) }]);
+    expect(kit.ler().soltos[0].papel).toBeNull();
+    await soltarNaLinha('cvt', [{ nome: 'obra.pdf', bytes: new Uint8Array([2, 2]) }]);
+    expect(erroDa('cvt')).toBe('Já existe um arquivo com este nome em "Falta dizer o que é". Mude o nome dele no computador e solte de novo.');
+    expect(kit.ler().soltos.map((x) => [x.nome, x.papel, [...x.bytes]])).toEqual([['obra.pdf', null, [1, 1]]]);
+    await soltarNaLinha('cvt', [{ nome: 'obra.pdf', bytes: new Uint8Array([1, 1]) }]);
+    expect(erroDa('cvt')).toBeNull();
+    expect(kit.ler().soltos.map((x) => [x.nome, x.papel])).toEqual([['obra.pdf', 'cvt']]);
+  });
+
+  it('dois soltos homônimos (só a caixa muda) com bytes diferentes: soltar na linha da ART com os bytes do primeiro recusa, e os dois ficam como estavam', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima([{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }, { nome: 'art.pdf', bytes: new Uint8Array([2]) }]);
+    expect(kit.ler().soltos.map((x) => [x.nome, x.papel, [...x.bytes]])).toEqual([['ART.pdf', 'art', [1]], ['art.pdf', 'art', [2]]]);
+    await soltarNaLinha('art', [{ nome: 'art.pdf', bytes: new Uint8Array([1]) }]);
+    expect(erroDa('art')).toBe(`Já existe um arquivo com este nome em ${OBRIGATORIOS_KIT.art.nome}. Mude o nome dele no computador e solte de novo.`);
+    expect(kit.ler().soltos.map((x) => [x.nome, x.papel, [...x.bytes]])).toEqual([['ART.pdf', 'art', [1]], ['art.pdf', 'art', [2]]]);
+  });
+
+  it('linha que acrescenta: mesmo nome com outros bytes (também com outra caixa) é recusado; com os mesmos bytes passa', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('art', [{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }]);
+    await soltarNaLinha('art', [{ nome: 'ART.pdf', bytes: new Uint8Array([2]) }]);
+    expect(erroDa('art')).toBe(`Já existe um arquivo com este nome em ${OBRIGATORIOS_KIT.art.nome}. Mude o nome dele no computador e solte de novo.`);
+    expect([...kit.ler().soltos[0].bytes]).toEqual([1]);
+    await soltarNaLinha('art', [{ nome: 'art.pdf', bytes: new Uint8Array([3]) }]);
+    expect(erroDa('art')).not.toBeNull();
+    expect(kit.ler().soltos.map((x) => [x.nome, [...x.bytes]])).toEqual([['ART.pdf', [1]]]);
+    await soltarNaLinha('art', [{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }]);
+    expect(erroDa('art')).toBeNull();
+    expect(kit.ler().soltos.map((x) => x.nome)).toEqual(['ART.pdf']);
+  });
+
+  it('dois homônimos no mesmo grupo: o segundo com outros bytes é recusado', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('art', [{ nome: 'ART.pdf', bytes: new Uint8Array([1]) }, { nome: 'art.pdf', bytes: new Uint8Array([2]) }]);
+    expect(erroDa('art')).not.toBeNull();
+    expect(kit.ler().soltos.map((x) => [x.nome, [...x.bytes]])).toEqual([['ART.pdf', [1]]]);
+  });
+
+  it('outra obra aberta durante a leitura anula a soltura', async () => {
+    await montar();
+    abrir('7');
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File([new Uint8Array([1])], 'tarde.pdf')] } });
+    linha('cvt').dispatchEvent(ev);
+    // a obra fecha antes de a leitura terminar (síncrono): a geração muda e a soltura não vale
+    base.fecharProjeto();
+    await esperar();
+    expect(kit.ler().soltos.map((x) => x.nome)).not.toContain('tarde.pdf');
+  });
+
+  it('regularidade acrescenta como a ART', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima(arqs(['regularidade a.pdf']));
+    const sel = passo('7').querySelector<HTMLSelectElement>('.sem-papel select');
+    if (sel) { sel.value = 'regularidade'; sel.dispatchEvent(new Event('change', { bubbles: true })); }
+    expect(nomesDe('regularidade')).toEqual(['regularidade a.pdf']);
+    await soltarNaLinha('regularidade', arqs(['regularidade b.pdf'], 2));
+    expect(nomesDe('regularidade').sort()).toEqual(['regularidade a.pdf', 'regularidade b.pdf']);
+    expect(linha('regularidade').textContent).not.toContain('Dois arquivos');
+  });
+
+  it('o botão "Escolher arquivo" da linha leva data-foco, para o redesenho devolver o foco', async () => {
+    await montar();
+    abrir('7');
+    expect(botao(linha('cvt'), 'Escolher arquivo').getAttribute('data-foco')).toBe('escolher:cvt');
+  });
+
+  it('falta obrigatória só fica vermelha depois de conferir', async () => {
+    await montar();
+    postesCertos();
+    kit.mudarDados((d) => { d.regional = 'LESTE'; });
+    abrir('7');
+    await soltarEmCima(arqs(['ART contrato.pdf']));
+    expect(linha('cvt').querySelector('.pilula')!.classList.contains('verm')).toBe(false);
+    botao(passo('7'), 'Conferir e montar o kit').click();
+    await ate(() => kit.ler().conferencia !== null && !kit.ler().ocupado);
+    await esperar();
+    expect(linha('cvt').querySelector('.pilula')!.textContent).toBe('falta');
+    expect(linha('cvt').querySelector('.pilula')!.classList.contains('verm')).toBe(true);
+  });
+
+  describe('com a conferência feita', () => {
+    const memorial = pdfDeTexto([['Memorial descritivo inventado da OS 0000000001']]);
+    const falso = new Uint8Array([1, 2, 3]);
+    async function kitCompleto() {
+      await montar();
+      postesCertos();
+      kit.mudarDados((d) => { d.regional = 'LESTE'; });
+      abrir('7');
+      await soltarEmCima([
+        // o .docx do site ainda tem as marcas [PREENCHER]: é o texto dele que dá o vermelho do memorial
+        { nome: 'memorial descritivo.pdf', bytes: memorial }, { nome: 'memorial.docx', bytes: kit.baixarMemorial().bytes }, { nome: 'ART contrato.pdf', bytes: falso }, { nome: 'cvt.pdf', bytes: falso },
+        { nome: 'projeto.dwg', bytes: falso }, { nome: 'CAD obra.pdf', bytes: falso },
+        { nome: 'planta georref.dwg', bytes: falso }, { nome: 'planta georref.pdf', bytes: falso },
+        { nome: 'SOB 0000000001_Planilha Inventada_REV 09.xlsm', bytes: planilhaInventada({ linhaCabecalho: 4 }) },
+        { nome: 'SOB 0000000001_Planilha Inventada_REV 09.pdf', bytes: falso },
+      ]);
+      botao(passo('7'), 'Conferir e montar o kit').click();
+      await ate(() => kit.ler().conferencia !== null && !kit.ler().ocupado);
+      await esperar();
+    }
+
+    it('com vermelho do memorial: pílula Pare na linha, o item aberto e Baixar o kit desabilitado', async () => {
+      await kitCompleto();
+      const itens = kit.ler().conferencia!;
+      expect(itens.some((i) => i.nivel === 'vermelho')).toBe(true);
+      const pilula = linha('memorial-pdf').querySelector<HTMLButtonElement>('button.pilula')!;
+      expect(pilula.textContent).toBe('Pare');
+      expect(pilula.classList.contains('verm')).toBe(true);
+      expect(pilula.getAttribute('aria-label')).toContain(OBRIGATORIOS_KIT['memorial-pdf'].nome);
+      // o item vermelho do memorial fica à vista, fora do recolhido, com data-papel e tabindex
+      const item = passo('7').querySelector<HTMLElement>('.item.vermelho[data-papel="memorial-pdf"]')!;
+      expect(item).not.toBeNull();
+      expect(item.closest('details.certos')).toBeNull();
+      expect(item.getAttribute('tabindex')).toBe('-1');
+      pilula.click();
+      expect(document.activeElement).toBe(item);
+      expect(botao(passo('7'), 'Baixar o kit').disabled).toBe(true);
+      // a ART não é conferida: "no kit", neutro, com a dica no title e para o leitor de tela
+      const noKit = linha('art').querySelector<HTMLElement>('.pilula')!;
+      expect(noKit.textContent).toBe('no kit');
+      const dica = 'O arquivo está no kit. O site não confere o conteúdo deste documento.';
+      expect(noKit.getAttribute('title')).toBe(dica);
+      expect(linha('art').querySelector('.dica')!.textContent).toBe(dica);
+    });
+
+    it('com amarelo do documento: pílula Confira (botão) leva ao primeiro item', async () => {
+      await kitCompleto();
+      const pilula = linha('planta-pdf').querySelector<HTMLButtonElement>('button.pilula')!;
+      expect(pilula.textContent).toBe('Confira');
+      expect(pilula.classList.contains('am')).toBe(true);
+      pilula.click();
+      expect(document.activeElement).toBe(passo('7').querySelector('.item.amarelo[data-papel="planta-pdf"]'));
+    });
+
+    it('a pílula põe o foco no item sem rolar sozinha e depois alinha o item no topo', async () => {
+      await kitCompleto();
+      const item = passo('7').querySelector<HTMLElement>('.item[data-papel="planta-pdf"]')!;
+      const foco = vi.spyOn(item, 'focus');
+      const rolar = vi.fn();
+      item.scrollIntoView = rolar;
+      linha('planta-pdf').querySelector<HTMLButtonElement>('button.pilula')!.click();
+      expect(foco).toHaveBeenCalledWith({ preventScroll: true });
+      expect(document.activeElement).toBe(item);
+      expect(rolar).toHaveBeenCalledWith({ block: 'start' });
+    });
+
+    it('verdes recolhidos; abrir "N itens certos" sobrevive ao redesenho', async () => {
+      await kitCompleto();
+      const verdes = kit.ler().conferencia!.filter((i) => i.nivel === 'verde').length;
+      expect(verdes).toBeGreaterThan(0);
+      const certos = () => passo('7').querySelector<HTMLDetailsElement>('details.certos[data-certos="montar"]')!;
+      expect(certos().hasAttribute('open')).toBe(false);
+      expect(certos().querySelector('summary')!.textContent).toBe(verdes === 1 ? '1 item certo' : `${verdes} itens certos`);
+      expect(certos().querySelectorAll('.item.verde')).toHaveLength(verdes);
+      // vermelhos e amarelos nunca ficam dentro do recolhido
+      expect(certos().querySelector('.item.vermelho, .item.amarelo')).toBeNull();
+      certos().open = true;
+      certos().dispatchEvent(new Event('toggle'));
+      painelKit.desenhar();
+      expect(certos().hasAttribute('open')).toBe(true);
+      certos().open = false;
+      certos().dispatchEvent(new Event('toggle'));
+      painelKit.desenhar();
+      expect(certos().hasAttribute('open')).toBe(false);
+    });
   });
 });
 
@@ -413,14 +772,14 @@ describe('painel da Parte 2: correções da rodada 1', () => {
     expect(abrir('8').querySelectorAll('.item')).toHaveLength(0);
   });
 
-  it('outro projeto aberto: avisos da planilha, conferência do passo 8, seções abertas e arquivos escolhidos saem da tela', async () => {
+  it('outro projeto aberto: avisos da planilha, conferência do passo 8, seções abertas e recusas da lista de entrega saem da tela', async () => {
     await montar();
     await kit.carregarPlanilha(planilhaInventada({ linhaCabecalho: 4 }), 'Planilha Inventada_REV 09_20.03.2026.xlsm');
     botao(abrir('6'), 'Baixar a Planilha Padrão preenchida').click();
     // passo 8 com um zip qualquer
     escolherArquivos(abrir('8').querySelector<HTMLInputElement>('input[type="file"]')!, [{ nome: 'kit.zip', bytes: montarZip([{ caminho: 'a.txt', bytes: bytesDe('x') }]) }]);
     await ate(() => passo('8').querySelectorAll('.item').length > 0);
-    // passo 7: um arquivo sem papel escolhido à mão fica no alto; a seção dos reconhecidos aberta
+    // passo 7: um arquivo sem papel escolhido à mão vai para a linha dele; uma recusa na linha da ART fica na tela
     escolherArquivos(abrir('7').querySelector<HTMLInputElement>('input[type="file"]')!, [
       { nome: 'desenho final.dwg', bytes: new Uint8Array([1]) }, { nome: 'ART contrato.pdf', bytes: new Uint8Array([1]) },
     ]);
@@ -428,18 +787,22 @@ describe('painel da Parte 2: correções da rodada 1', () => {
     const sel = passo('7').querySelector<HTMLSelectElement>('.sem-papel select')!;
     sel.value = 'cad-dwg';
     sel.dispatchEvent(new Event('change', { bubbles: true }));
-    const sec = passo('7').querySelector<HTMLDetailsElement>('details.secao[data-secao="reconhecidos"]')!;
-    sec.open = true;
-    sec.dispatchEvent(new Event('toggle'));
-    expect(passo('7').querySelector('.lista > .solto .orig')!.textContent).toBe('desenho final.dwg');
+    const dwgNaArt = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(dwgNaArt, 'dataTransfer', { value: { files: [new File([new Uint8Array([2])], 'errado.dwg')] } });
+    passo('7').querySelector('.entrega[data-papel="art"]')!.dispatchEvent(dwgNaArt);
+    await esperar();
+    expect(passo('7').querySelector('.entrega[data-papel="art"] p.erro')).not.toBeNull();
+    expect(passo('7').querySelector('.entrega[data-papel="cad-dwg"] .orig')!.textContent).toBe('desenho final.dwg');
+    expect(kit.ler().soltos.some((x) => x.nome === 'desenho final.dwg')).toBe(true);
 
     await base.carregarProjeto(obra([[0, 'POINT'], [8, 'NOTA'], [10, 500500], [20, 9500500]]), 'outra.dxf', OS);
     expect([...abrir('6').querySelectorAll('.aviso .cod')].some((c) => c.textContent!.startsWith('PLANILHA_'))).toBe(false);
     expect(abrir('8').querySelectorAll('.item')).toHaveLength(0);
     expect(passo('8').querySelector('summary small')!.textContent).toBe('kit feito fora do site, antes de mandar ao órgão');
     const p7 = abrir('7');
-    expect(p7.querySelector('details.secao[data-secao="reconhecidos"]')!.hasAttribute('open')).toBe(false);
-    expect([...p7.querySelectorAll(':scope .corpo > .lista > .solto .orig')].map((x) => x.textContent)).not.toContain('desenho final.dwg');
+    expect(p7.querySelector('.entrega p.erro')).toBeNull();
+    // mesma OS: os arquivos soltos continuam na linha do CAD (com outra OS o estado os apaga); a recusa da ART, que era da tela, saiu
+    expect(p7.querySelector('.entrega[data-papel="cad-dwg"] .orig')!.textContent).toBe('desenho final.dwg');
   });
 });
 
@@ -593,5 +956,377 @@ describe('painel da Parte 2: filtro por fase (mostrar)', () => {
     await montar(null);
     painelKit.abrir('6');
     expect(passo('6').hasAttribute('open')).toBe(false);
+  });
+});
+
+describe('painel da Parte 5: aba Conferir um zip no visual novo', () => {
+  const ZIP = montarZip([{ caminho: 'a.txt', bytes: bytesDe('x') }]);
+  const item = (nivel: 'vermelho' | 'amarelo' | 'verde', titulo: string) => ({ nivel, codigo: 'TESTE', titulo, porque: 'porque inventado', comoCorrigir: 'como inventado', arquivos: [] as string[] });
+  const aba = (id: string) => raiz.querySelector<HTMLButtonElement>(`#aba-${id}`)!;
+  const aberto = () => raiz.querySelector<HTMLElement>('[role="tabpanel"]')!;
+  const irPara = (id: string) => aba(id).dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+  const conferirCom = async (itens: ReturnType<typeof item>[]) => {
+    await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+    kit.conferirZip = async () => itens;
+    irPara('8');
+    escolherArquivos(aberto().querySelector<HTMLInputElement>('input[type="file"]')!, [{ nome: 'kit.zip', bytes: ZIP }]);
+    await ate(() => aberto().querySelector('.resumo-topo') !== null);
+  };
+  const titulosDosBlocos = () => [...aberto().querySelectorAll('.bloco .bloco-cab h2')].map((e) => e.textContent);
+
+  it('sem zip: só o bloco "Zip do kit", com a zona e o DXF; nada de "Resultado"', async () => {
+    await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+    irPara('8');
+    expect(titulosDosBlocos()).toEqual(['Zip do kit']);
+    expect(aberto().querySelector('label.soltar')).not.toBeNull();
+    expect(aberto().textContent).toContain('DXF do projeto (opcional)');
+    expect(aberto().querySelector('.resumo-topo')).toBeNull();
+  });
+
+  it('conferir: vermelhos e amarelos abertos, verdes recolhidos', async () => {
+    await conferirCom([item('verde', 'Verde um'), item('vermelho', 'Vermelho um'), item('amarelo', 'Amarelo um'), item('verde', 'Verde dois')]);
+    expect(titulosDosBlocos()).toEqual(['Zip do kit', 'Resultado']);
+    expect([...aberto().querySelectorAll('.resumo-topo .pilula')].map((p) => p.textContent)).toEqual(['1 vermelho', '1 amarelo para conferir', '2 verdes']);
+    const certos = aberto().querySelector<HTMLDetailsElement>('details.certos[data-certos="conferir"]')!;
+    expect(certos.hasAttribute('open')).toBe(false);
+    expect(certos.querySelector('summary')!.textContent).toBe('2 itens certos');
+    expect(certos.querySelectorAll('.item.verde')).toHaveLength(2);
+    expect(certos.querySelector('.item.vermelho, .item.amarelo')).toBeNull();
+    const fora = [...aberto().querySelectorAll('.item.vermelho, .item.amarelo')];
+    expect(fora).toHaveLength(2);
+    for (const e of fora) expect(e.closest('details.certos')).toBeNull();
+    // a linha do arquivo lido não repete as contagens, que estão no Resultado
+    expect(aberto().querySelector('.arquivo .nome')!.textContent).toBe('kit.zip');
+    expect(aberto().querySelector('.arquivo .det')!.textContent).not.toMatch(/vermelho|amarelo|verde/);
+  });
+
+  it('zip sem vermelho nem amarelo: os verdes continuam recolhidos e o resumo diz "0 vermelhos"', async () => {
+    await conferirCom([item('verde', 'Verde um'), item('verde', 'Verde dois'), item('verde', 'Verde três')]);
+    expect([...aberto().querySelectorAll('.resumo-topo .pilula')].map((p) => p.textContent)).toEqual(['0 vermelhos', '0 amarelos para conferir', '3 verdes']);
+    expect(aberto().querySelector<HTMLDetailsElement>('details.certos[data-certos="conferir"]')!.hasAttribute('open')).toBe(false);
+    expect(aberto().querySelectorAll('.item.vermelho, .item.amarelo')).toHaveLength(0);
+  });
+
+  it('"N itens certos" aberto em Conferir não abre o de Montar (chaves separadas)', async () => {
+    await conferirCom([item('vermelho', 'Vermelho um'), item('verde', 'Verde um')]);
+    const lerReal = kit.ler;
+    kit.ler = () => ({ ...lerReal(), conferencia: [item('vermelho', 'Vermelho dois'), item('verde', 'Verde dois')] });
+    const certos = () => aberto().querySelector<HTMLDetailsElement>('details.certos')!;
+    certos().open = true;
+    certos().dispatchEvent(new Event('toggle'));
+    painelKit.desenhar();
+    expect(certos().getAttribute('data-certos')).toBe('conferir');
+    expect(certos().hasAttribute('open')).toBe(true);
+    irPara('7');
+    expect(certos().getAttribute('data-certos')).toBe('montar');
+    expect(certos().hasAttribute('open')).toBe(false);
+    irPara('8');
+    expect(certos().getAttribute('data-certos')).toBe('conferir');
+    expect(certos().hasAttribute('open')).toBe(true);
+  });
+
+  it('zip novo atualiza o resultado, e o mesmo zip com o DXF acrescentado também', async () => {
+    await conferirCom([item('vermelho', 'Vermelho um')]);
+    let chamadas = 0;
+    kit.conferirZip = async (_b, dxfBytes) => { chamadas++; return dxfBytes ? [item('verde', 'Verde com DXF')] : [item('amarelo', 'Amarelo novo')]; };
+    escolherArquivos(aberto().querySelector<HTMLInputElement>('.arquivo input[type="file"]')!, [{ nome: 'outro.zip', bytes: ZIP }]);
+    await ate(() => aberto().querySelector('.arquivo .nome')!.textContent === 'outro.zip' && !!aberto().querySelector('.item.amarelo'));
+    expect([...aberto().querySelectorAll('.resumo-topo .pilula')].map((p) => p.textContent)).toEqual(['0 vermelhos', '1 amarelo para conferir', '0 verdes']);
+    const dxfEntrada = [...aberto().querySelectorAll<HTMLInputElement>('input[type="file"]')].find((i) => i.getAttribute('accept') === '.dxf')!;
+    escolherArquivos(dxfEntrada, [{ nome: 'obra.dxf', bytes: obra() }]);
+    await ate(() => !!aberto().querySelector('details.certos'));
+    expect(chamadas).toBe(2);
+    expect([...aberto().querySelectorAll('.resumo-topo .pilula')].map((p) => p.textContent)).toEqual(['0 vermelhos', '0 amarelos para conferir', '1 verde']);
+  });
+
+  it('sem caso aberto: o aviso de hoje continua', async () => {
+    await montar(null, undefined, (id) => id === '8', () => true);
+    expect(aberto().textContent).toContain('Sem caso aberto');
+  });
+
+  it('o nome dos arquivos e os alvos têm regra própria no CSS', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/tela/estilo.css'), 'utf8');
+    expect(css).toMatch(/\.painel-abas \.bloco-zip \.arquivo[^{]*\{[^}]*overflow-wrap: anywhere/);
+    expect(css).toMatch(/\.bloco-resultado \.ajuda[^{]*\{[^}]*font-size: 15px/);
+    expect(css).not.toMatch(/\.item \.titulo/);
+  });
+
+  describe('aviso "só tem a parte espacial", com o conferir de verdade', () => {
+    const AVISO = 'Este zip só tem a parte espacial';
+    const soEspacial = async () => {
+      await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+      irPara('8');
+      return kit.baixarPacote().bytes;
+    };
+    const conferirBytes = async (bytes: Uint8Array) => {
+      escolherArquivos(aberto().querySelector<HTMLInputElement>('input[type="file"]')!, [{ nome: 'kit.zip', bytes }]);
+      await ate(() => aberto().querySelector('.resumo-topo') !== null);
+    };
+    const comExtra = (pacote: Uint8Array, extra: { caminho: string; bytes: Uint8Array }) =>
+      montarZip([...abrirZip(pacote), extra]);
+
+    it('só KML e SHP: a frase aparece em "Resultado"', async () => {
+      await conferirBytes(await soEspacial());
+      const resultado = aberto().querySelector('.bloco-resultado')!;
+      expect(resultado.textContent).toContain(AVISO);
+    });
+
+    it('com um PDF de ART: não aparece', async () => {
+      const pacote = await soEspacial();
+      await conferirBytes(comExtra(pacote, { caminho: `${OS} ART.pdf`, bytes: new Uint8Array([1]) }));
+      expect(aberto().textContent).not.toContain(AVISO);
+    });
+
+    it('com o memorial em Word legível e sem PDF: não aparece', async () => {
+      const pacote = await soEspacial();
+      await conferirBytes(comExtra(pacote, { caminho: `MEMORIAL/${OS} MEMORIAL DESCRITIVO.docx`, bytes: kit.baixarMemorial().bytes }));
+      expect(aberto().textContent).not.toContain(AVISO);
+    });
+  });
+
+  it('"Resultado" só com "Conferindo o zip..." (sem itens)', async () => {
+    await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+    irPara('8');
+    kit.conferirZip = () => new Promise(() => {});
+    escolherArquivos(aberto().querySelector<HTMLInputElement>('input[type="file"]')!, [{ nome: 'kit.zip', bytes: ZIP }]);
+    await esperar();
+    const lerReal = kit.ler;
+    kit.ler = () => ({ ...lerReal(), ocupado: true });
+    painelKit.desenhar();
+    expect(titulosDosBlocos()).toEqual(['Zip do kit', 'Resultado']);
+    expect(aberto().querySelector('.bloco-resultado')!.textContent).toContain('Conferindo o zip...');
+    expect(aberto().querySelector('.resumo-topo')).toBeNull();
+  });
+
+  it('"Resultado" só com erro (a conferência rejeita)', async () => {
+    await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+    irPara('8');
+    kit.conferirZip = async () => { throw new Error('zip quebrado inventado'); };
+    escolherArquivos(aberto().querySelector<HTMLInputElement>('input[type="file"]')!, [{ nome: 'kit.zip', bytes: ZIP }]);
+    await ate(() => aberto().querySelector('.bloco-resultado') !== null);
+    expect(titulosDosBlocos()).toEqual(['Zip do kit', 'Resultado']);
+    expect(aberto().querySelector('.bloco-resultado p.erro')!.textContent).toContain('zip quebrado inventado');
+    expect(aberto().querySelector('.resumo-topo')).toBeNull();
+  });
+});
+
+describe('painel da Parte 2: 7 a conferência caduca (revisão final)', { timeout: 30000 }, () => {
+  const memorial = pdfDeTexto([['Memorial descritivo inventado da OS 0000000001']]);
+  const falso = new Uint8Array([1, 2, 3]);
+  const linha = (papel: string) => passo('7').querySelector<HTMLElement>(`.entrega[data-papel="${papel}"]`)!;
+  const baixar = () => botao(passo('7'), 'Baixar o kit');
+  // o lerPdf espera a porta quando ela está fechada: segura o await do montarKit
+  let aberta = true; let abrirPorta: () => void = () => {}; let espera: Promise<void> = Promise.resolve();
+  let chegou: () => void = () => {}; let chegada: Promise<void> = Promise.resolve();
+  const fechar = () => { aberta = false; espera = new Promise((r) => { abrirPorta = r; }); chegada = new Promise((r) => { chegou = r; }); };
+  const soltar = () => { aberta = true; abrirPorta(); };
+  const ARQ = (comArt: boolean) => [
+    { nome: 'memorial descritivo.pdf', bytes: memorial }, ...(comArt ? [{ nome: 'ART contrato.pdf', bytes: falso }] : []), { nome: 'cvt.pdf', bytes: falso },
+    { nome: 'projeto.dwg', bytes: falso }, { nome: 'CAD obra.pdf', bytes: falso },
+    { nome: 'planta georref.dwg', bytes: falso }, { nome: 'planta georref.pdf', bytes: falso },
+    { nome: 'SOB 0000000001_Planilha Inventada_REV 09.xlsm', bytes: planilhaInventada({ linhaCabecalho: 4 }) },
+    { nome: 'SOB 0000000001_Planilha Inventada_REV 09.pdf', bytes: falso },
+  ];
+  async function preparar(comArt = true) {
+    aberta = true;
+    base = criarEstado({ lerAreas: async () => BASE });
+    await base.carregarKmz(bytesDe('x'), 'Areas_Rev1.kmz');
+    await base.carregarProjeto(obra(), 'obra.dxf', OS);
+    const lerPdf = async (b: Uint8Array) => { if (!aberta) { chegou(); await espera; } return lerPdfNoNode(b); };
+    kit = criarEstadoKit(base, { lerPdf, lerItensPdf: lerItensNoNode });
+    painelKit = criarPainelKit(raiz, kit, base, { salvar: (nome, conteudo) => { salvos.push({ nome, conteudo }); }, topo });
+    postesCertos();
+    kit.mudarDados((d) => { d.regional = 'LESTE'; });
+    abrir('7');
+    escolherArquivos(passo('7').querySelector<HTMLInputElement>('label.soltar input[type="file"]')!, ARQ(comArt));
+    await esperar();
+  }
+  const montarKit = async () => {
+    botao(passo('7'), 'Conferir e montar o kit').click();
+    await ate(() => kit.ler().conferencia !== null && !kit.ler().ocupado);
+    await esperar();
+  };
+  const soltarNaLinha = async (papel: string, nome: string, bytes: Uint8Array) => {
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File([bytes as BlobPart], nome)] } });
+    linha(papel).dispatchEvent(ev);
+    await esperar();
+  };
+
+  describe.each([
+    ['a árvore', () => { base.adicionarFotos([{ nome: 'arvore.jpg', bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9]) }]); }],
+    ['a UC', () => { kit.marcarUcNoMapa(); kit.clicarNoMapa([500060, 9500080]); }],
+    ['a regional', () => { kit.mudarDados((d) => { d.regional = 'NORTE'; }); }],
+    ['o tipo de vão', () => { base.marcarVao(base.ler().rede!.vaos[0].id, { tipo: 'BT' }); }],
+  ] as [string, () => void][])('depois de montar, mudar %s', (_nome, mudar) => {
+    it('zera a conferência e o "Baixar o kit" some', async () => {
+      await preparar();
+      await montarKit();
+      expect(baixar()).toBeDefined();
+      mudar();
+      expect(kit.ler().conferencia).toBeNull();
+      expect(baixar()).toBeUndefined();
+    });
+  });
+
+  it('soltar uma ART durante a conferência: a linha diz "recebido" e não há kit para baixar', async () => {
+    await preparar(false);
+    fechar();
+    botao(passo('7'), 'Conferir e montar o kit').click();
+    await chegada;
+    escolherArquivos(passo('7').querySelector<HTMLInputElement>('label.soltar input[type="file"]')!, [{ nome: 'ART contrato.pdf', bytes: falso }]);
+    await esperar();
+    soltar();
+    await ate(() => !kit.ler().ocupado);
+    await esperar();
+    expect(linha('art').querySelector('.pilula')!.textContent).toBe('recebido');
+    expect(kit.ler().conferencia).toBeNull();
+    expect(baixar()).toBeUndefined();
+  });
+
+  it('trocar a CVT durante a conferência: não há kit para baixar', async () => {
+    await preparar();
+    fechar();
+    botao(passo('7'), 'Conferir e montar o kit').click();
+    await chegada;
+    await soltarNaLinha('cvt', 'cvt.pdf', new Uint8Array([7, 7]));
+    soltar();
+    await ate(() => !kit.ler().ocupado);
+    await esperar();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(baixar()).toBeUndefined();
+    expect(linha('cvt').querySelector('.pilula')!.textContent).toBe('recebido');
+  });
+
+  it('trocar de obra durante a conferência: nada da anterior na nova', async () => {
+    await preparar();
+    fechar();
+    botao(passo('7'), 'Conferir e montar o kit').click();
+    await chegada;
+    base.fecharProjeto();
+    soltar();
+    await ate(() => !kit.ler().ocupado);
+    await esperar();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(kit.ler().erro).toBeNull();
+    expect(baixar()).toBeUndefined();
+    await base.carregarProjeto(obra(), 'obra.dxf', OS);
+    await esperar();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(baixar()).toBeUndefined();
+  });
+
+  it('abrir caso salvo da mesma obra depois de montar: sem conferência e sem "Baixar o kit"', async () => {
+    await preparar();
+    await montarKit();
+    const salvo = await kit.salvarCaso();
+    await kit.abrirCaso(salvo.texto);
+    await esperar();
+    expect(kit.ler().conferencia).toBeNull();
+    expect(baixar()).toBeUndefined();
+  });
+
+  it('nada mudou: abrir outro passo, redesenhar, guardar a empresa e o aviso mantêm a conferência', async () => {
+    await preparar();
+    await montarKit();
+    const antes = kit.ler().conferencia;
+    abrir('6');
+    painelKit.desenhar();
+    await kit.guardarEmpresa({ nome: 'Empresa Exemplo Ltda', cnpj: '', endereco: '', municipio: '', telefone: '', email: '', logo: null });
+    painelKit.desenhar();
+    expect(kit.ler().conferencia).toBe(antes);
+    expect(baixar()).toBeDefined();
+  });
+
+  it('duas montagens seguidas: a resposta da primeira não vale por cima da segunda', async () => {
+    await preparar();
+    fechar();
+    botao(passo('7'), 'Conferir e montar o kit').click();
+    await chegada;
+    const segunda = kit.montarKit();
+    soltar();
+    await segunda;
+    await ate(() => !kit.ler().ocupado);
+    await esperar();
+    expect(kit.ler().conferencia).not.toBeNull();
+    expect(kit.ler().ocupado).toBe(false);
+    expect(baixar()!.disabled).toBe(true); // com o vermelho do memorial não há kit
+  });
+});
+
+describe('painel da Parte 2: 7 pequenos acertos da revisão final', { timeout: 30000 }, () => {
+  const linha = (papel: string) => passo('7').querySelector<HTMLElement>(`.entrega[data-papel="${papel}"]`)!;
+  const soltarEmCima = async (arquivos: { nome: string; bytes: Uint8Array }[]) => {
+    escolherArquivos(passo('7').querySelector<HTMLInputElement>('label.soltar input[type="file"]')!, arquivos);
+    await esperar();
+  };
+  const soltarNaLinha = async (papel: string, nome: string, bytes: Uint8Array) => {
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(ev, 'dataTransfer', { value: { files: [new File([bytes as BlobPart], nome)] } });
+    linha(papel).dispatchEvent(ev);
+    await esperar();
+  };
+
+  it('documento repetido: a frase junto do botão diz em qual documento tirar', async () => {
+    await montar();
+    abrir('7');
+    await soltarEmCima([{ nome: 'cvt a.pdf', bytes: new Uint8Array([1]) }, { nome: 'cvt b.pdf', bytes: new Uint8Array([2]) }]);
+    expect(passo('7').textContent).toContain(`Tire um dos arquivos repetidos em ${OBRIGATORIOS_KIT['cvt'].nome} para montar.`);
+  });
+
+  it('o seletor "trocar" tem aria-label com o arquivo, e o rótulo visível continua "trocar"', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', 'cvt a.pdf', new Uint8Array([1]));
+    const s = linha('cvt').querySelector('select')!;
+    expect(s.getAttribute('aria-label')).toBe('trocar o documento de cvt a.pdf');
+    expect(linha('cvt').querySelector('label')!.textContent).toBe('trocar');
+  });
+
+  it('tirar leva o foco ao "Escolher arquivo" da linha; sem papel, ao próximo arquivo ou à zona de cima', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', 'cvt a.pdf', new Uint8Array([1]));
+    botao(linha('cvt'), 'Tirar cvt a.pdf do kit').focus();
+    botao(linha('cvt'), 'Tirar cvt a.pdf do kit').click();
+    expect((document.activeElement as HTMLElement).getAttribute('data-foco')).toBe('escolher:cvt');
+    await soltarEmCima([{ nome: 'desenho um.dwg', bytes: new Uint8Array([1]) }, { nome: 'desenho dois.dwg', bytes: new Uint8Array([2]) }]);
+    const sem = kit.ler().soltos.filter((x) => x.papel === null).map((x) => x.nome);
+    expect(sem).toHaveLength(2);
+    botao(passo('7'), `Tirar ${sem[0]} do kit`).click();
+    expect((document.activeElement as HTMLElement).getAttribute('data-foco')).toBe(`papel:${sem[1]}`);
+    botao(passo('7'), `Tirar ${sem[1]} do kit`).click();
+    expect((document.activeElement as HTMLElement).getAttribute('data-foco')).toBe('zona-kit');
+  });
+
+  it('tirar um arquivo limpa as recusas da linha', async () => {
+    await montar();
+    abrir('7');
+    await soltarNaLinha('cvt', 'cvt a.pdf', new Uint8Array([1]));
+    await soltarNaLinha('cvt', 'cvt b.dwg', new Uint8Array([2]));
+    expect(linha('cvt').querySelector('p.erro')).not.toBeNull();
+    botao(linha('cvt'), 'Tirar cvt a.pdf do kit').click();
+    expect(linha('cvt').querySelector('p.erro')).toBeNull();
+  });
+});
+
+describe('painel da Parte 2: 8 o DXF opcional é da obra do zip', () => {
+  const ZIP = montarZip([{ caminho: 'a.txt', bytes: bytesDe('x') }]);
+  const aba = (id: string) => raiz.querySelector<HTMLButtonElement>(`#aba-${id}`)!;
+  const aberto = () => raiz.querySelector<HTMLElement>('[role="tabpanel"]')!;
+  const entradaDe = (n: number) => aberto().querySelectorAll<HTMLInputElement>('input[type="file"]')[n];
+  it('outro zip esquece o DXF; o DXF depois do zip e antes dele continuam valendo', async () => {
+    await montar(obra(), undefined, (id) => id === '7' || id === '8', () => true);
+    aba('8').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    const dxfs: (Uint8Array | undefined)[] = [];
+    kit.conferirZip = async (_b, d) => { dxfs.push(d); return []; };
+    escolherArquivos(entradaDe(1), [{ nome: 'obra.dxf', bytes: new Uint8Array([5]) }]); // DXF primeiro
+    await esperar();
+    escolherArquivos(entradaDe(0), [{ nome: 'kit.zip', bytes: ZIP }]);
+    await ate(() => dxfs.length >= 1);
+    expect(dxfs.at(-1)).toBeDefined(); // DXF solto antes do primeiro zip vale
+    escolherArquivos(aberto().querySelector<HTMLInputElement>('.arquivo input[type="file"]')!, [{ nome: 'outro.zip', bytes: ZIP }]);
+    await ate(() => dxfs.length >= 2);
+    expect(dxfs.at(-1)).toBeUndefined(); // outro zip: o DXF de antes saiu
   });
 });

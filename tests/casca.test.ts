@@ -25,7 +25,7 @@ function retratoBase(p: Partial<Retrato> = {}): Retrato {
   } as unknown as Retrato;
 }
 const retratoKit = (p: Partial<RetratoKit> = {}): RetratoKit =>
-  ({ dados: { obra: { municipio: 'Cidade Teste' } }, avisosDados: [], planta: null, conferencia: null, ...p }) as unknown as RetratoKit;
+  ({ dados: { obra: { municipio: 'Cidade Teste' } }, avisosDados: [], planta: null, conferencia: null, soltos: [], ...p }) as unknown as RetratoKit;
 
 const passo = (id: string, o: Partial<SituacaoPasso> = {}): SituacaoPasso => ({ id, travado: false, feito: false, legenda: `legenda ${id}`, ...o });
 const TODOS_LIVRES = ['1', '2', '3', '4', '5', '5a', '5b', '6', '6a', '6b', '7', '8'].map((id) => passo(id));
@@ -74,6 +74,22 @@ describe('casca: irParaPasso', () => {
     m.casca.irParaPasso('6');
     expect(m.casca.fase()).toBe('documentos');
     expect(m.painel.abrir).toHaveBeenCalledWith('6');
+  });
+
+  it('Conferir um zip pronto, da entrada, abre a fase Kit na aba Conferir um zip', () => {
+    const m = abrir({ guardado: SEM_GUARDADO });
+    expect(entrada().hidden).toBe(false);
+    // o painel de verdade desenha a aba; aqui um botão no lugar dela
+    m.painel.abrir.mockImplementation((id) => {
+      const b = document.createElement('button');
+      b.setAttribute('data-foco', `aba:${id}`);
+      document.getElementById('passos')!.append(b);
+    });
+    m.casca.irParaPasso('8');
+    expect(entrada().hidden).toBe(true);
+    expect(m.casca.fase()).toBe('kit');
+    expect(m.painel.abrir).toHaveBeenCalledWith('8');
+    expect(document.activeElement).toBe(document.querySelector('[data-foco="aba:8"]'));
   });
 });
 

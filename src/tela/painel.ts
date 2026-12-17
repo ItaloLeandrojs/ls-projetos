@@ -277,8 +277,8 @@ export interface OpcoesPainel {
   abaExterna?: AbaExterna;
 }
 
-/** Rótulo de cada aba das fases Obra, Caso e Documentos; os outros passos usam o próprio título. */
-export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores', '5': 'Áreas e avisos', '5a': 'UC', '5b': 'Dados da obra', '6': 'Baixar', '6a': 'Figuras', '6b': 'Planta' };
+/** Rótulo de cada aba das fases Obra, Caso, Documentos e Kit; os outros passos usam o próprio título. */
+export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores', '5': 'Áreas e avisos', '5a': 'UC', '5b': 'Dados da obra', '6': 'Baixar', '6a': 'Figuras', '6b': 'Planta', '7': 'Montar', '8': 'Conferir um zip' };
 
 export function salvarNoNavegador(nome: string, conteudo: Uint8Array | string, tipo: string): void {
   const url = URL.createObjectURL(new Blob([conteudo as BlobPart], { type: tipo }));

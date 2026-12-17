@@ -2,6 +2,7 @@
 import type { Aviso } from '../nucleo/tipos.ts';
 import { contaNaRede, type Retrato } from './estado.ts';
 import type { RetratoKit } from './estado-kit.ts';
+import { OBRIGATORIOS } from './entrega.ts';
 
 export type Fase = 'obra' | 'caso' | 'documentos' | 'kit';
 
@@ -58,9 +59,16 @@ export function contagemDaFase(fase: Fase, r: Retrato, k: RetratoKit): Contagem 
       return { texto: n === 1 ? '1 vermelho trava' : `${n} vermelhos travam`, progresso: 0 };
     }
     case 'kit': {
-      if (!k.conferencia) return { texto: 'não conferido', progresso: 0 };
-      const total = k.conferencia.length;
-      const verdes = k.conferencia.filter((i) => i.nivel === 'verde').length;
+      // conferência só com item KIT (papel ou regional faltando) é recusa antes de conferir: conta como sem conferência
+      const conferida = k.conferencia && !k.conferencia.some((i) => i.codigo === 'KIT') ? k.conferencia : null;
+      if (!conferida) {
+        if (k.soltos.length === 0) return { texto: 'não conferido', progresso: 0 };
+        // sem conferência ainda: quantos dos 9 documentos obrigatórios já chegaram (dois CAD em PDF contam um)
+        const chegaram = OBRIGATORIOS.filter((p) => k.soltos.some((s) => s.papel === p)).length;
+        return { texto: String(chegaram), pequeno: `/${OBRIGATORIOS.length} recebidos`, progresso: chegaram / OBRIGATORIOS.length };
+      }
+      const total = conferida.length;
+      const verdes = conferida.filter((i) => i.nivel === 'verde').length;
       return { texto: String(verdes), pequeno: `/${total} conferidos`, progresso: total === 0 ? 0 : verdes / total };
     }
   }

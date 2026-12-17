@@ -1133,3 +1133,63 @@ describe('painel em abas: aba SOP (fase Documentos)', () => {
     expect(abas().map((b) => b.id)).not.toContain('aba-sop');
   });
 });
+
+describe('painel em abas: fase Kit (7, 8)', () => {
+  let kit: EstadoKit;
+  const OBRA = new TextEncoder().encode(texto([
+    [0, 'SECTION'], [2, 'HEADER'], [9, '$ACADVER'], [1, 'AC1027'], [0, 'ENDSEC'], [0, 'SECTION'], [2, 'ENTITIES'],
+    [0, 'LINE'], [8, 'LINHAMT'], [10, 500010], [20, 9500050], [11, 500050], [21, 9500050],
+    [0, 'TEXT'], [8, 'ETIQ'], [10, 500030], [20, 9500052], [1, '(1)2AN00438'],
+    [0, 'ENDSEC'], [0, 'EOF'],
+  ]));
+  const montarKit = async (comCaso = true) => {
+    estado = criarEstado({ lerAreas: async () => base });
+    kit = criarEstadoKit(estado, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode });
+    criarPainelKit(raiz, kit, estado, { mostrar: (id) => ['7', '8'].includes(id), abas: () => true, salvar: () => {} });
+    await estado.carregarKmz(new Uint8Array([1]), 'Areas.kmz');
+    if (comCaso) await estado.carregarProjeto(OBRA, 'obra.dxf', '0000000001');
+  };
+  const esperar = () => new Promise((r) => setTimeout(r, 30));
+
+  it('sem caso: Montar com aria-disabled e a legenda "depois do caso"; Conferir um zip aberta', async () => {
+    await montarKit(false);
+    expect(abas().map((b) => b.firstChild!.textContent)).toEqual(['Montar', 'Conferir um zip']);
+    expect(aba('7').getAttribute('aria-disabled')).toBe('true');
+    expect(aba('7').querySelector('small')!.textContent).toBe('depois do caso');
+    expect(aba('8').hasAttribute('aria-disabled')).toBe(false);
+    expect(aba('8').getAttribute('aria-selected')).toBe('true');
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-8']);
+  });
+
+  it('com caso: abre Montar e há um só tabpanel', async () => {
+    await montarKit();
+    expect(abas().map((b) => b.firstChild!.textContent)).toEqual(['Montar', 'Conferir um zip']);
+    expect(aba('7').getAttribute('aria-selected')).toBe('true');
+    expect(aba('8').getAttribute('aria-selected')).toBe('false');
+    expect(painelAberto()).toHaveLength(1);
+    expect(painelAberto()[0].id).toBe('painel-7');
+    expect(raiz.querySelector('details.passo')).toBeNull();
+  });
+
+  it('trocar para Conferir e voltar mantém os arquivos soltos e a conferência', async () => {
+    await montarKit();
+    const entrada = painelAberto()[0].querySelector<HTMLInputElement>('input[type="file"]')!;
+    Object.defineProperty(entrada, 'files', { value: [new File([new Uint8Array([1])], 'ART contrato.pdf')], configurable: true });
+    entrada.dispatchEvent(new Event('change', { bubbles: true }));
+    await esperar();
+    expect(kit.ler().soltos.map((s) => s.nome)).toEqual(['ART contrato.pdf']);
+    clicar(aba('8'));
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-8']);
+    const ev = new Event('drop', { bubbles: true, cancelable: true });
+    (ev as unknown as { dataTransfer: unknown }).dataTransfer = { files: [new File(['isto não é zip'], 'lixo.zip')] };
+    painelAberto()[0].querySelector('label.soltar')!.dispatchEvent(ev);
+    await esperar();
+    expect(painelAberto()[0].querySelector('.arquivo .nome')!.textContent).toBe('lixo.zip');
+    clicar(aba('7'));
+    expect(painelAberto().map((p) => p.id)).toEqual(['painel-7']);
+    expect(kit.ler().soltos.map((s) => s.nome)).toEqual(['ART contrato.pdf']);
+    expect(painelAberto()[0].textContent).toContain('ART contrato.pdf');
+    clicar(aba('8'));
+    expect(painelAberto()[0].querySelector('.arquivo .nome')!.textContent).toBe('lixo.zip');
+  });
+});

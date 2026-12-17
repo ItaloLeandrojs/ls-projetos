@@ -387,6 +387,31 @@ fieldset.cx > legend { padding: 0; margin-bottom: 4px; color: var(--texto-2); fo
 .cabeca-lista { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; color: var(--texto-2); }
 .lista { display: grid; gap: 6px; }
 
+/* Lista de entrega do kit: uma linha por documento, que também aceita soltar arquivo */
+.entrega { display: grid; gap: 6px; min-width: 0; padding: 9px 10px; background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--raio); }
+.entrega.sobre { border-color: var(--amarelo); }
+.entrega .cab { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.entrega .nome { flex: 1 1 11em; min-width: 0; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.entrega button.pilula { font: inherit; font-size: 12px; font-weight: 600; background: transparent; cursor: pointer; }
+.entrega .pilula.am { background: var(--amarelo-fundo); }
+.entrega .pilula.verm { background: var(--vermelho-fundo); }
+.entrega .arq { display: grid; gap: 4px; min-width: 0; padding-top: 6px; border-top: 1px solid var(--linha); }
+.entrega .orig { font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.entrega .vai { font-size: 12px; color: var(--texto-3); overflow-wrap: anywhere; }
+.entrega .vai code { font-size: 11.5px; color: var(--texto-2); overflow-wrap: anywhere; }
+.entrega .papel { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; color: var(--texto-2); }
+.entrega .papel select { height: 28px; max-width: 100%; padding: 0 6px; font: inherit; font-size: 12px; color: var(--texto); background: var(--painel); border: 1px solid var(--linha-forte); border-radius: var(--raio); }
+.entrega .erro { margin: 0; }
+.entrega-fixa { margin: 0; font-size: 12px; color: var(--texto-3); }
+.itens-conferencia { display: grid; gap: 10px; }
+.itens-conferencia details.certos > summary { cursor: pointer; font-size: 12.5px; font-weight: 600; }
+.itens-conferencia details.certos > summary { list-style: none; display: flex; align-items: center; gap: 8px; }
+.itens-conferencia details.certos > summary::-webkit-details-marker { display: none; }
+.itens-conferencia details.certos > summary::after { content: "+"; color: var(--texto-3); font-weight: 400; font-size: 15px; }
+.itens-conferencia details.certos[open] > summary::after { content: "\2212"; }
+.itens-conferencia details.certos[open] > summary { margin-bottom: 10px; }
+.itens-conferencia details.certos[open] { display: grid; gap: 10px; }
+
 /* UC no mapa: losango amarelo (a do cliente) e anel claro (outro bloco de UC do desenho) */
 svg.mapa .uc-borda { fill: none; stroke: var(--tinta); stroke-width: 16px; stroke-linecap: square; pointer-events: none; }
 svg.mapa .uc { fill: none; stroke: var(--amarelo); stroke-width: 12px; stroke-linecap: square; pointer-events: none; }
@@ -618,7 +643,8 @@ dialog.bases .secundario { justify-self: end; min-height: 36px; padding: 0 16px;
 .painel-abas .corpo { padding-left: 0; }
 /* Abas presas no alto do painel ao rolar (a tabela da Rede com os vãos de fora fica longa).
    O painel que rola tem 22px de respiro no alto: as abas grudam na borda (-22px) para nada aparecer por cima delas. */
-.painel:has(> .painel-abas) { scroll-padding-top: var(--altura-abas, 0px); }
+/* a variável mora em .painel-abas (dentro do painel que rola), então um scroll-padding no painel não a enxergaria: a margem vai no item */
+.painel-abas .item[data-papel] { scroll-margin-top: var(--altura-abas, 0px); }
 .painel-abas > .abas { position: sticky; top: -22px; z-index: 4; background: var(--papel); }
 .painel-abas .bloco-rede thead th { top: calc(var(--altura-abas, 0px) - 22px); z-index: 2; }
 
@@ -828,3 +854,37 @@ body[data-fase="documentos"] #legenda-bt, body[data-fase="kit"] #legenda-bt { di
 .painel-abas .sop .baixa .botao.grande { min-height: 36px; width: 100%; white-space: normal; }
 .painel-abas .sop .baixa code { font-size: 13px; font-family: var(--fonte-dado); color: var(--tinta-2); overflow-wrap: anywhere; }
 .painel-abas .sop .baixa .nome { font-size: 15px; font-weight: 600; }
+
+/* ---- Fase Kit em abas: a lista de entrega da aba Montar ---- */
+.painel-abas .entrega { gap: 4px; padding: 8px 12px; background: var(--papel-3); }
+.painel-abas .entrega .cab { flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.painel-abas .entrega .nome { flex: 0 1 auto; font-size: 15px; }
+.painel-abas .entrega .cab > .pilula { margin-left: auto; }
+.painel-abas .entrega .acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; min-width: 0; }
+.painel-abas .entrega .acoes .papel { min-width: 0; }
+.painel-abas .entrega .arq { gap: 2px; padding-top: 4px; }
+@media (min-width: 1000px) {
+  .painel-abas .entrega .arq { grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: center; }
+  .painel-abas .entrega .arq > .acoes { grid-column: 2; grid-row: 1 / span 2; justify-content: flex-end; }
+  .painel-abas .entrega .arq > .orig, .painel-abas .entrega .arq > .vai { grid-column: 1; }
+}
+.painel-abas .entrega .pilula { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; font-size: 13px; }
+.painel-abas .entrega button.pilula { min-height: 36px; font-size: 13px; }
+.painel-abas .entrega .orig { font-size: 15px; }
+.painel-abas .entrega .vai, .painel-abas .entrega .vai code, .painel-abas .entrega .papel { font-size: 13px; }
+.painel-abas .entrega .papel select { height: 36px; font-size: 13px; }
+.painel-abas .entrega .erro, .painel-abas .entrega-fixa, .painel-abas .cabeca-lista { font-size: 13px; }
+.painel-abas .entrega .link { min-height: 36px; }
+.painel-abas .solto .orig { font-size: 15px; }
+.painel-abas .solto .papel, .painel-abas .solto .vai, .painel-abas .solto .aviso-papel { font-size: 13px; }
+.painel-abas .solto .papel select { height: 36px; font-size: 13px; }
+.painel-abas .resumo-topo .pilula { font-size: 13px; }
+.painel-abas .itens-conferencia .item { font-size: 15px; }
+.painel-abas .itens-conferencia .item code, .painel-abas .itens-conferencia .item .como { font-size: 13.5px; }
+.painel-abas .itens-conferencia details.certos > summary { min-height: 36px; font-size: 15px; }
+
+/* ---- Fase Kit em abas: a aba Conferir um zip (blocos Zip do kit e Resultado) ---- */
+.painel-abas .bloco-zip .arquivo > div, .painel-abas .bloco-zip .arquivo .nome, .painel-abas .bloco-zip .arquivo .det { min-width: 0; overflow-wrap: anywhere; }
+.painel-abas .bloco-zip .botao, .painel-abas .bloco-zip .link { min-height: 36px; }
+.painel-abas .bloco-zip .ajuda, .painel-abas .bloco-resultado .ajuda, .painel-abas .bloco-resultado .amarelo-txt { font-size: 15px; }
+.painel-abas .bloco-resultado .item { overflow-wrap: anywhere; }
