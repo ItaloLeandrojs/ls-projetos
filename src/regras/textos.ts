@@ -12,6 +12,9 @@ export const TEXTOS = {
   cruzaLinha: 'a rede nova cruza esta área, que no KMZ é só uma linha; consultar o P&M',
   posteAConfirmar: 'ponto sem nome no KML tratado como poste novo; confirme no mapa',
   faixaDominio: 'precisa de processo DNIT/SOP',
+  // só poste novo, sem vão novo nem realocado, em rodovia da SOP (orientação da Enel de 21/10/2026, confirmada em 17/12/2026)
+  faixaSoPosteSop: 'pode ter dispensa do processo da SOP',
+  faixaSoPosteSopComo: 'Se o poste entra em rede existente, no mesmo traçado e em paralelismo com a rodovia, a Enel dispensa o processo no órgão da via (SOP), pela orientação de 21/10/2026. Se for travessia ou se o traçado mudar, confirme com a Enel antes.',
   faixaSemMalha: 'Carregue as malhas DNIT e SOP para conferir a faixa de domínio',
   faixaSemMalhaDnit: 'Carregue a malha DNIT para conferir a faixa de domínio',
   faixaSemMalhaSop: 'Carregue a malha SOP para conferir a faixa de domínio',

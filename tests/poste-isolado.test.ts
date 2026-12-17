@@ -166,6 +166,22 @@ describe('poste novo sozinho na faixa de domínio', () => {
     expect(r[0].texto).toContain('CE-999, 1 poste novo dentro da faixa de 35 m (a 6 m do eixo)');
     expect(r[0].comoCorrigir).toContain('(SOP)'); // é o que abre o painel da SOP
   });
+  it('SOP, obra só de poste: fala da dispensa da Enel, com a condição, e não manda fazer o processo', () => {
+    const [a] = faixa(rede(poste([500100, 9500006])), malha('SOP', 'CE-999', 9500000));
+    expect(a.texto).toBe('pode ter dispensa do processo da SOP: CE-999, 1 poste novo dentro da faixa de 35 m (a 6 m do eixo)');
+    expect(a.comoCorrigir).toContain('a Enel dispensa o processo no órgão da via (SOP)');
+    expect(a.comoCorrigir).toContain('Se for travessia ou se o traçado mudar, confirme com a Enel antes.');
+    expect(a.comoCorrigir).not.toContain('Faça o processo');
+  });
+  it('a dispensa não vale para DNIT, ferrovia, nem obra com vão novo (mesmo sem tipo) ou realocado', () => {
+    const p = poste([500100, 9500006]);
+    expect(faixa(rede(p), malha('DNIT', 'BR-999', 9500000))[0].comoCorrigir).toContain('Faça o processo');
+    expect(faixa(rede(p), malha('FERROVIA', 'Linha', 9500000))[0].comoCorrigir).toContain('Faça o processo');
+    for (const [tipo, situacao] of [['MT', 'novo'], [null, 'novo'], ['MT', 'realocado']] as const) {
+      const r: Rede = { ...rede(p), vaos: [{ id: 'v', pts: [[500100, 9501000], [500150, 9501000]], camada: 'C', tipo, situacao, motivo: '' }] };
+      expect(faixa(r, malha('SOP', 'CE-999', 9500000))[0].texto).toContain('precisa de processo DNIT/SOP: CE-999');
+    }
+  });
   it('DNIT: conta os postes e usa o mais perto do eixo', () => {
     const r = faixa(rede(poste([500100, 9500010]), poste([500150, 9500020])), malha('DNIT', 'BR-999', 9500000));
     expect(r[0].texto).toContain('2 postes novos dentro da faixa de 30 m (o mais perto a 10 m do eixo)');

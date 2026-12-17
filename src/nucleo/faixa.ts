@@ -120,6 +120,8 @@ export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
   const novos = redeNova(rede).filter((v) => v.pts.length >= 2);
   const postesNovos = rede.postes.filter((p) => p.novo);
   if (novos.length === 0 && postesNovos.length === 0) return [];
+  // vão novo sem tipo também conta: ainda não se sabe o que ele é
+  const soPoste = !rede.vaos.some((v) => v.situacao === 'novo' || v.situacao === 'realocado');
   const avisos: Aviso[] = [];
   malhas = malhas.filter((m) => m.linhas.length > 0);
   // DNIT e SOP: o texto fixo do desenho; a ferrovia tem o seu amarelo (não há arquivo dela ainda, vem dos e-mails)
@@ -206,6 +208,10 @@ export function avisosFaixa(rede: Rede, malhas: Malha[]): Aviso[] {
         const d = `a ${numero(Math.round(Math.min(...ds)))} m do eixo`;
         oQue = ds.length === 1 ? `1 poste novo dentro da faixa de ${numero(largura)} m (${d})`
           : `${ds.length} postes novos dentro da faixa de ${numero(largura)} m (o mais perto ${d})`;
+      }
+      if (soPoste && malha.tipo === 'SOP') {
+        avisos.push({ nivel: 'amarelo', codigo: 'FAIXA_DOMINIO', texto: `${TEXTOS.faixaSoPosteSop}: ${rodovia}, ${oQue}`, comoCorrigir: TEXTOS.faixaSoPosteSopComo });
+        continue;
       }
       const orgao = malha.tipo === 'FERROVIA' ? 'ferrovia' : malha.tipo;
       avisos.push({
