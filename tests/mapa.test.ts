@@ -410,6 +410,16 @@ describe('mapa: satélite', () => {
     return m;
   };
   const imagens = (m: ReturnType<typeof comMapa>) => [...m.elemento.querySelectorAll('image')];
+  const href = (i: Element) => i.getAttribute('href')!;
+  const zoom = (i: Element) => Number(/tile\/(\d+)\//.exec(href(i))![1]);
+  // responde a todo pedido, e aos pedidos que nascem da resposta, até não sobrar nenhum; devolve o que foi pedido
+  const responder = (m: ReturnType<typeof comMapa>, temFoto: (i: Element) => boolean) => {
+    const vistas = new Set<Element>();
+    for (let faltam = imagens(m); faltam.length > 0; faltam = imagens(m).filter((i) => !vistas.has(i))) {
+      for (const i of faltam) { vistas.add(i); i.dispatchEvent(new Event(temFoto(i) ? 'load' : 'error')); }
+    }
+    return [...vistas].map(href);
+  };
   const visivel = (t: string) => [...raiz.querySelectorAll<HTMLElement>('p')].filter((p) => !p.hidden && p.textContent === t).length;
 
   it('desligado, não existe imagem nem crédito; ligado, existem; desligar tira tudo', () => {
@@ -460,7 +470,7 @@ describe('mapa: satélite', () => {
     const pedidas = imagens(m);
     pedidas[0].dispatchEvent(new Event('error'));
     expect(visivel(SEM_IMAGEM)).toBe(0); // um quadro só que faltou não é falta de imagem
-    for (const i of pedidas.slice(1)) i.dispatchEvent(new Event('error'));
+    responder(m, () => false);
     expect(visivel(SEM_IMAGEM)).toBe(1);
     const borda: Pt[] = [[500150, 9499900], [500150, 9500100]];
     m.atualizar({ base: BASE, rede: REDE, projeto, apps: [{ proposta: proporRioManual(-2, 'Rio', { borda, larguraRio: 15, lado: -1, ajustada: true }, REDE)!, resposta: 'pendente', erro: null }] });
@@ -468,11 +478,47 @@ describe('mapa: satélite', () => {
     m.mostrarSatelite(false);
     expect(visivel(SEM_IMAGEM)).toBe(0);
     m.mostrarSatelite(true);
-    const [a, ...outras] = imagens(m);
-    a.dispatchEvent(new Event('load'));
-    for (const i of outras) i.dispatchEvent(new Event('error'));
+    const a = href(imagens(m)[0]);
+    responder(m, (i) => href(i) === a);
     expect(visivel(SEM_IMAGEM)).toBe(0);
     expect(imagens(m)).toHaveLength(1);
+  });
+
+  it('onde falta foto no zoom de perto, entra a do zoom anterior, por baixo das que chegaram', () => {
+    const m = comMapa();
+    m.mostrarSatelite(true);
+    const z = zoom(imagens(m)[0]);
+    const boa = href(imagens(m)[0]);
+    responder(m, (i) => href(i) === boa || zoom(i) < z);
+    const zs = imagens(m).map(zoom);
+    expect(zs.filter((v) => v === z)).toHaveLength(1);
+    expect(zs.filter((v) => v === z - 1).length).toBeGreaterThan(0);
+    expect(zs).toEqual([...zs].sort((a, b) => a - b)); // a mais nítida em cima
+    expect(new Set(imagens(m).map(href)).size).toBe(zs.length); // cada quadro uma vez só
+    expect(visivel(SEM_IMAGEM)).toBe(0);
+  });
+
+  it('quadro que a Esri não tem não é pedido de novo quando a tela anda; sem internet, é', async () => {
+    const m = comMapa();
+    const andar = async () => {
+      m.elemento.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: -10, clientY: 0 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: -10, clientY: 0 }));
+      await new Promise((r) => setTimeout(r, 200));
+    };
+    m.mostrarSatelite(true);
+    const z = zoom(imagens(m)[0]);
+    const primeiras = imagens(m).map(href);
+    responder(m, (i) => zoom(i) < z);
+    await andar();
+    expect(imagens(m).map(href).filter((u) => primeiras.includes(u))).toEqual([]);
+    expect(imagens(m).length).toBeGreaterThan(0);
+    m.mostrarSatelite(false);
+    m.mostrarSatelite(true);
+    responder(m, () => false);
+    expect(imagens(m)).toHaveLength(0);
+    await andar();
+    expect(imagens(m).map(href).some((u) => primeiras.includes(u))).toBe(true);
   });
 
   it('mexer na tela busca a região nova 150 ms depois, uma vez', async () => {

@@ -9,6 +9,7 @@ export interface Quadro { z: number; x: number; y: number; url: string; matriz: 
 export const ZOOM_MAX = 18; // acima disso a Esri não tem imagem em parte do Ceará; o quadro só amplia
 export const MAX_QUADROS = 80; // por tela
 const SERVIDOR = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile';
+const SEM_CINZA = '?blankTile=false'; // onde não há foto, a Esri responde erro em vez de um quadro cinza com cara de foto
 const METROS_POR_PX = 156543.03392804097; // no Equador, no zoom 0, com quadro de 256 px
 const LAT_MAX = 85.0511; // fim da grade
 const GRAU = Math.PI / 180;
@@ -30,8 +31,11 @@ function quadro(z: number, x: number, y: number): Quadro {
   };
   const [ax, cx, ex] = eixo(0);
   const [ay, cy, ey] = eixo(1);
-  return { z, x, y, url: `${SERVIDOR}/${z}/${y}/${x}`, matriz: [ax, ay, cx, cy, ex, ey] };
+  return { z, x, y, url: `${SERVIDOR}/${z}/${y}/${x}${SEM_CINZA}`, matriz: [ax, ay, cx, cy, ex, ey] };
 }
+
+/** O quadro do zoom anterior que cobre este; no zoom 0, nenhum. */
+export const quadroAcima = ({ z, x, y }: Quadro): Quadro | null => (z > 0 ? quadro(z - 1, x >> 1, y >> 1) : null);
 
 /** Os quadros que cobrem a caixa (UTM: x0, y0, x1, y1) numa tela dessa largura. */
 export function quadrosVisiveis(caixa: [number, number, number, number], larguraPx: number): Quadro[] {

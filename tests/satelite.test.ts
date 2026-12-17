@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deUtm, paraUtm } from '../src/nucleo/utm.ts';
 import type { Pt } from '../src/nucleo/tipos.ts';
-import { MAX_QUADROS, quadrosVisiveis, ZOOM_MAX, type Quadro } from '../src/tela/satelite.ts';
+import { MAX_QUADROS, quadroAcima, quadrosVisiveis, ZOOM_MAX, type Quadro } from '../src/tela/satelite.ts';
 
 // lugar inventado
 const CAIXA: [number, number, number, number] = [500000, 9500000, 500600, 9500400];
@@ -56,9 +56,20 @@ describe('quadros do satélite', () => {
     }
   });
 
-  it('o endereço só tem zoom, linha e coluna, no servidor da Esri', () => {
+  it('o endereço só tem zoom, linha e coluna, no servidor da Esri, e pede erro no lugar do quadro cinza', () => {
     const [q] = quadrosVisiveis(CAIXA, 1200);
-    expect(q.url).toBe(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${q.z}/${q.y}/${q.x}`);
+    expect(q.url).toBe(`https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${q.z}/${q.y}/${q.x}?blankTile=false`);
+  });
+
+  it('o quadro de cima cobre o de baixo: um zoom a menos, no mesmo lugar', () => {
+    for (const q of quadrosVisiveis(CAIXA, 1200)) {
+      const p = quadroAcima(q)!;
+      expect([p.z, p.x, p.y]).toEqual([q.z - 1, Math.floor(q.x / 2), Math.floor(q.y / 2)]);
+      expect(longe(canto(q, 0, 0), pelaMatriz(p, (q.x % 2) / 2, (q.y % 2) / 2))).toBeLessThan(0.05);
+    }
+    let q: Quadro | null = quadrosVisiveis(CAIXA, 1200)[0];
+    for (let z = q.z; z >= 0; z--) { expect(q!.z).toBe(z); q = quadroAcima(q!); }
+    expect(q).toBeNull(); // acima do mundo inteiro não há nada
   });
 
   it('caixa sem tamanho não pede nada', () => {

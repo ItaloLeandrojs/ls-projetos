@@ -8,7 +8,7 @@ import { BORDA_CURTA } from '../nucleo/margem.ts';
 import type { Poste, Pt, Rede, Vao } from '../nucleo/tipos.ts';
 import { TEXTOS_SATELITE } from '../regras/textos-margem.ts';
 import type { Retrato } from './estado.ts';
-import { quadrosVisiveis } from './satelite.ts';
+import { quadroAcima, quadrosVisiveis, type Quadro } from './satelite.ts';
 
 export interface AcoesMapa {
   marcarVao(id: string): void;
@@ -41,6 +41,7 @@ const RAIO_AREAS = 1000; // m: áreas com a caixa a até isso da rede entram no 
 const PASSO_MIN = 2; // m: vértices mais perto que isso saem do desenho (contornos enormes)
 const LIMITE_ARRASTO = 4; // px: menos que isso ainda é clique
 const ASPECTO_PADRAO = 0.7;
+const NIVEIS_ACIMA = 3; // quantos zooms o satélite recua onde não há foto
 const ESPERA_SATELITE = 150; // ms depois do último zoom ou arrasto
 const LARGURA_PADRAO = 1000; // px: tela ainda sem tamanho
 
@@ -151,6 +152,8 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
   let modoAtivo = false; // há um modo de clique: o clique no mapa não troca a marca do vão
 
   let satelite: { origem: Pt } | null = null; // ligado: a origem da obra, já com o y do SVG
+  const semFoto = new Set<string>(); // endereços que a Esri não tem: no lugar entra o quadro do zoom anterior
+  let esgotados: Quadro[] = []; // os da tela que não vieram em zoom nenhum
   let esperaSatelite: ReturnType<typeof setTimeout> | undefined;
   let ultimoProjeto: EntradaMapa['projeto'] = null;
   let caixaAtual: Caixa | null = null;
@@ -174,12 +177,22 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
     }
   };
 
+  // o próprio quadro, ou o primeiro de cima que não se sabe que falta
+  function comFoto(q: Quadro): Quadro | null {
+    let achado: Quadro | null = q;
+    while (achado && semFoto.has(achado.url)) achado = achado.z > q.z - NIVEIS_ACIMA ? quadroAcima(achado) : null;
+    return achado;
+  }
+
   // Satélite: só ligado existe <image>, e só dos quadros que aparecem na tela.
   function desenharSatelite() {
     clearTimeout(esperaSatelite);
     if (!satelite) return;
     const h = vb.w * aspecto();
-    const quadros = quadrosVisiveis([vb.x, -(vb.y + h), vb.x + vb.w, -vb.y], svg.getBoundingClientRect().width || LARGURA_PADRAO);
+    const daTela = quadrosVisiveis([vb.x, -(vb.y + h), vb.x + vb.w, -vb.y], svg.getBoundingClientRect().width || LARGURA_PADRAO);
+    esgotados = daTela.filter((q) => comFoto(q) === null);
+    // vários quadros sem foto caem no mesmo quadro de cima: cada endereço entra uma vez
+    const quadros = [...new Map(daTela.map(comFoto).filter((q) => q !== null).map((q) => [q.url, q])).values()];
     const [ox, oy] = satelite.origem;
     const tem = new Map([...gSatelite.querySelectorAll('image')].map((i) => [i.getAttribute('href'), i]));
     const querem = new Set(quadros.map((q) => q.url));
@@ -193,10 +206,15 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
       const [a, b, c, d, e, f] = q.matriz;
       // 1,003: um fio de sobra, para não aparecer emenda entre os quadros. A posição sai da origem da obra: em coordenada
       // UTM inteira (milhões) o navegador perde a casa decimal (ver o losango da UC)
-      const img = el('image', { href: q.url, width: 1.003, height: 1.003, preserveAspectRatio: 'none', transform: `matrix(${a} ${b} ${c} ${d} ${e - ox} ${f - oy})` });
+      const img = el('image', { href: q.url, 'data-z': q.z, width: 1.003, height: 1.003, preserveAspectRatio: 'none', transform: `matrix(${a} ${b} ${c} ${d} ${e - ox} ${f - oy})` });
       img.addEventListener('load', () => { img.setAttribute('data-chegou', ''); conferirSatelite(); });
-      img.addEventListener('error', () => { img.setAttribute('data-faltou', ''); conferirSatelite(); });
-      gSatelite.append(img);
+      img.addEventListener('error', () => {
+        if (!img.isConnected) return; // resposta de quadro que já saiu da tela
+        semFoto.add(q.url);
+        desenharSatelite();
+      });
+      // o de zoom menor fica por baixo: não tampa o vizinho mais nítido
+      gSatelite.insertBefore(img, [...gSatelite.children].find((i) => Number(i.getAttribute('data-z')) > q.z) ?? null);
     }
     conferirSatelite();
   }
@@ -205,11 +223,12 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
     const atuais = [...gSatelite.querySelectorAll('image:not([data-velho])')];
     const chegou = atuais.some((i) => i.hasAttribute('data-chegou'));
     if (chegou) semImagem.hidden = true;
-    if (atuais.length === 0 || !atuais.every((i) => i.hasAttribute('data-chegou') || i.hasAttribute('data-faltou'))) return;
+    if ((atuais.length === 0 && esgotados.length === 0) || !atuais.every((i) => i.hasAttribute('data-chegou'))) return;
     // todos os quadros da tela responderam: só avisa se nenhum veio
     semImagem.hidden = chegou;
-    // o que faltou sai também: na próxima vez que a tela andar, é pedido de novo
-    for (const i of gSatelite.querySelectorAll('image[data-velho], image[data-faltou]')) i.remove();
+    for (const i of gSatelite.querySelectorAll('image[data-velho]')) i.remove();
+    // sem foto em zoom nenhum é falta de internet, não de foto: na próxima vez que a tela andar, é pedido de novo
+    for (const q of esgotados) for (let i: Quadro | null = q; i; i = quadroAcima(i)) semFoto.delete(i.url);
   }
 
   function mostrarSatelite(sim: boolean) {
@@ -221,6 +240,7 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
       gSatelite.setAttribute('transform', `translate(${satelite.origem.join(',')})`);
     } else {
       satelite = null;
+      semFoto.clear();
       gSatelite.replaceChildren();
     }
     credito.hidden = !liga;
