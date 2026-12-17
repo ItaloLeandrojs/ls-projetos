@@ -74,3 +74,20 @@ describe('caso salvo', () => {
     expect(h).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
   });
 });
+
+describe('caso salvo: margem do rio', () => {
+  const margem = { borda: [[1, 2], [3, 4]] as [number, number][], larguraRio: 15, lado: -1 as const, ajustada: true };
+  it('margem, nome e rios marcados à mão vão e voltam iguais; sem rios, o arquivo não ganha o campo', () => {
+    const c: CasoSalvo = {
+      ...exemplo(),
+      apps: [{ aguaId: -1, resposta: 'pendente', largura: 50, margem, nome: 'Rio Beltrano' }, { aguaId: -2, resposta: 'confirmada', largura: 30 }],
+      rios: [{ id: -2, nome: 'Riacho Fundo', margem }],
+    };
+    expect(lerCasoSalvo(gravarCasoSalvo(c))).toEqual(c);
+    expect(Object.keys(JSON.parse(gravarCasoSalvo(exemplo())))).not.toContain('rios');
+  });
+
+  it('rios que não é lista é recusado', () => {
+    expect(() => lerCasoSalvo(JSON.stringify({ ...exemplo(), rios: 'x' }))).toThrow('Este arquivo não é um caso salvo do Kit Ambiental.');
+  });
+});

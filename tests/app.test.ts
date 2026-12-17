@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Poste, Pt, Rede, Vao } from '../src/nucleo/tipos.ts';
 import type { AreaProtegida, BaseAreas } from '../src/nucleo/areas.ts';
 import { calcularCaso } from '../src/nucleo/caso.ts';
-import { confirmarApp, ERRO_APP_SEM_DESENHO, proporApps, refazerApp } from '../src/nucleo/app.ts';
+import { aguaAjustada, comMargem, confirmarApp, ERRO_APP_SEM_DESENHO, ERRO_SEM_LARGURA_RIO, proporApps, refazerApp, type AppProposta } from '../src/nucleo/app.ts';
 import { G } from '../src/nucleo/geom.ts';
 import { LARGURA_APP } from '../src/regras/faixas.ts';
 
@@ -27,6 +27,7 @@ const vao = (pts: Pt[]): Vao => ({ id: 'v', pts, camada: 'C', tipo: 'MT', situac
 const rede = (vaos: Vao[], postes: Poste[] = []): Rede => ({ origem: 'dxf', vaos, postes });
 const base = (areas: AreaProtegida[]): BaseAreas => ({ revisao: 'teste', data: '', areas, municipios: [] });
 const ring = (aneis: Pt[][]): number => G.area(G.poligono(aneis));
+const comLargura = (p: AppProposta, larguraRio: number): AppProposta => comMargem(p, { ...p.margem!, larguraRio });
 const total = (ps: Pt[][][]): number => ps.reduce((s, a) => s + ring(a), 0);
 
 // açude quadrado de 200 m (0 a 200) e rede vertical em x = 260, a 60 m da margem
@@ -113,16 +114,17 @@ describe('APP em várias partes', () => {
     const apps = proporApps(r, base([U]));
     expect(apps).toHaveLength(1);
     expect(apps[0].poligonos).toHaveLength(2);
+    expect(apps[0].outrosTrechos).toBe(true); // a margem sugerida é só da perna mais perto: o cartão avisa
     expect(refazerApp(apps[0], 40).poligonos).toHaveLength(2);
   });
 
   it('sem confirmar o APP_POSSIVEL fica; confirmada, o cruzamento da segunda parte é intervenção na APP', () => {
     const b = base([U]);
     expect(calcularCaso(r, b, []).avisos.map((a) => a.codigo)).toContain('APP_POSSIVEL');
-    const caso = calcularCaso(r, b, [confirmarApp(proporApps(r, b)[0])]);
+    const caso = calcularCaso(r, b, [confirmarApp(comLargura(proporApps(r, b)[0], 5))]);
     expect(caso.avisos.map((a) => a.codigo)).not.toContain('APP_POSSIVEL');
     expect(caso.intervencoes).toHaveLength(1);
-    expect(caso.intervencoes[0].metros.MT).toBeCloseTo(50, 6);
+    expect(caso.intervencoes[0].metros.MT).toBeCloseTo(45, 6); // de 70 a 120, menos os 5 m de água
   });
 });
 
@@ -178,5 +180,79 @@ describe('água com desenho quebrado', () => {
   it('água marcada com defeito na leitura não ganha proposta (o caso já dá o vermelho dela)', () => {
     const agua: AreaProtegida = { ...quebrado(), defeito: true };
     expect(proporApps(perto, base([agua]))).toEqual([]);
+  });
+});
+
+describe('rio com margem', () => {
+  const RETO = rio('Rio Reto', [pt(0, -300), pt(0, 300)]);
+  const b = base([RETO]);
+  // a rede sai da beira do rio de 15 m (x = 7,5) e se afasta 200 m
+  const r = rede([vao([pt(7.5, 0), pt(207.5, 0)])]);
+  // o rio de 15 m com a borda na beira, como sai da sugestão com a largura
+  const proposta = (): AppProposta => {
+    const [p] = proporApps(r, b);
+    return comMargem(p, { borda: [pt(7.5, -300), pt(7.5, 300)], larguraRio: 15, lado: 1, ajustada: false });
+  };
+
+  it('a proposta de rio já vem com a margem sugerida, sem largura; a de açude não tem margem', () => {
+    const [p] = proporApps(r, b);
+    expect(p.margem).toMatchObject({ larguraRio: null, ajustada: false });
+    expect(aguaAjustada(p)).toBe(RETO);
+    expect(p.outrosTrechos).toBeUndefined();
+    const [ac] = proporApps(REDE, base([AC]));
+    expect(ac.margem).toBeUndefined();
+    expect(aguaAjustada(ac)).toBe(AC);
+  });
+
+  it('rio de 15 m: faixa de 50 m e 50 m de rede na APP', () => {
+    const c = confirmarApp(proposta());
+    expect(c.largura).toBe(50);
+    const caso = calcularCaso(r, b, [c]);
+    expect(caso.intervencoes).toHaveLength(1);
+    expect(Math.abs(caso.intervencoes[0].metros.MT - 50)).toBeLessThan(0.5);
+  });
+
+  it('rio que cruza a rede: os metros contam dos dois lados da água', () => {
+    const cruza = rede([vao([pt(-200, 0), pt(200, 0)])]);
+    const [p] = proporApps(cruza, b);
+    const c = confirmarApp(comMargem(p, { borda: [pt(7.5, -300), pt(7.5, 300)], larguraRio: 15, lado: 1, ajustada: true }));
+    expect(Math.abs(calcularCaso(cruza, b, [c]).intervencoes[0].metros.MT - 100)).toBeLessThan(0.5);
+  });
+
+  it('rio sem largura não confirma; açude confirma como antes', () => {
+    expect(() => confirmarApp(proporApps(r, b)[0])).toThrow(ERRO_SEM_LARGURA_RIO);
+    expect(() => confirmarApp(proporApps(REDE, base([AC]))[0])).not.toThrow();
+    expect(confirmarApp(proporApps(REDE, base([AC]))[0]).agua).toBeUndefined();
+  });
+
+  it('a APP confirmada leva o rio ajustado no lugar da linha da fonte', () => {
+    const c = confirmarApp(proposta());
+    expect(c.agua!.id).toBe(RETO.id);
+    expect(c.aguaId).toBe(RETO.id);
+    expect(c.agua!.nome).toBe('Rio Reto');
+    expect(c.agua!.linhas).toEqual([]);
+    expect(total(c.agua!.poligonos)).toBeCloseTo(600 * 15, 0);
+    expect(c.agua!.caixa[0] - X).toBeCloseTo(-7.5, 2);
+    expect(c.agua!.caixa[2] - X).toBeCloseTo(7.5, 2);
+  });
+
+  it('a faixa digitada fica quando só a borda muda, e volta para a da lei quando a largura do rio muda', () => {
+    const p80 = refazerApp(proposta(), 80);
+    expect(p80.largura).toBe(80);
+    const borda: Pt[] = [pt(20, -300), pt(20, 300)];
+    const movida = comMargem(p80, { ...p80.margem!, borda, ajustada: true });
+    expect(movida.largura).toBe(80);
+    expect(total(movida.poligonos)).not.toBe(0);
+    expect(G.distancia(G.uniao(movida.poligonos.map((a) => G.poligono(a))), G.ponto(pt(99, 0)))).toBe(0);
+    expect(comLargura(movida, 60).largura).toBe(100);
+  });
+
+  it('borda que se cruza: proposta sem desenho, que não confirma mas continua com a borda', () => {
+    const p = comMargem(proposta(), { ...proposta().margem!, borda: [pt(0, 0), pt(100, 100), pt(100, 0), pt(0, 100)], ajustada: true });
+    expect(p.semDesenho).toBe(true);
+    expect(p.margem!.borda).toHaveLength(4);
+    expect(() => confirmarApp(p)).toThrow();
+    const boa = comMargem(p, { ...p.margem!, borda: [pt(7.5, -300), pt(7.5, 300)] });
+    expect(boa.semDesenho).toBeUndefined();
   });
 });

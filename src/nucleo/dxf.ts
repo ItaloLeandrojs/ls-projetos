@@ -17,7 +17,7 @@ const ERRO_NAO_DXF = 'Este arquivo não é um DXF';
 const RE_VERSAO = /\$ACADVER\s*\r?\n\s*1\s*\r?\n\s*(AC\d{4})/;
 
 /** DXF de 2007 em diante é UTF-8; os antigos usam a página de código do Windows. */
-function decodificar(bytes: Uint8Array): { texto: string; versao: string } {
+export function decodificar(bytes: Uint8Array): { texto: string; versao: string } {
   const inicio = new TextDecoder('latin1').decode(bytes.subarray(0, 4000));
   const versao = RE_VERSAO.exec(inicio)?.[1] ?? '';
   const utf8 = versao >= 'AC1021';

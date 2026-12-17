@@ -190,7 +190,9 @@ export function criarCasca(deps: DepsCasca): Casca {
   function aplicar(f: Fase): void {
     fase = f;
     body.dataset.fase = f;
-    if (f !== 'obra' && estado.ler().modoMapa) estado.cancelarModo(); // o clique do mapa só vale na Obra
+    // o clique do mapa só vale na fase do botão que o ligou: árvore e limpeza na Obra, margem do rio no Caso
+    const modoMapa = estado.ler().modoMapa;
+    if (modoMapa && f !== (modoMapa.t === 'margem' ? 'caso' : 'obra')) estado.cancelarModo();
     coluna.abrirPorCima(false);
     painel.mostrarFase(f);
     redesenhar();

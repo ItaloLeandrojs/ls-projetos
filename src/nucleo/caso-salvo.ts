@@ -3,14 +3,19 @@
 import type { Pt, Situacao, TipoRede } from './tipos.ts';
 import type { DadosObra } from './obra.ts';
 import type { Arvore } from './arvores.ts';
+import type { MargemRio } from './margem.ts';
 import { TEXTOS_CASO_SALVO } from '../regras/textos-memorial.ts';
+
+/** `margem`: só de rio, quando a pessoa deu a largura ou mexeu na borda. `nome`: só do rio do CAD, quando a pessoa deu um. */
+export interface AppSalva { aguaId: number; resposta: 'confirmada' | 'recusada' | 'pendente'; largura: number; margem?: MargemRio; nome?: string }
 
 export interface CasoSalvo {
   versao: 1; os: string; projetoNome: string; projetoHash: string; // SHA-256 em hex dos bytes do projeto
   dados: DadosObra; uc: Pt | null;
   marcas: Record<string, { tipo: TipoRede | null; situacao: Situacao }>; camadasIncluidas: { camada: string; tipo: TipoRede }[];
-  apps: { aguaId: number; resposta: 'confirmada' | 'recusada'; largura: number }[]; m2Postes: Record<string, number>;
+  apps: AppSalva[]; m2Postes: Record<string, number>;
   arvores: Arvore[]; limpeza: Pt[][]; liberado: boolean;
+  rios?: { id: number; nome: string; margem: MargemRio }[]; // marcados à mão
 }
 
 // só os campos do caso, um por um: o que vier a mais no objeto não vai para o arquivo
@@ -29,6 +34,7 @@ export function gravarCasoSalvo(c: CasoSalvo): string {
     arvores: c.arvores,
     limpeza: c.limpeza,
     liberado: c.liberado,
+    ...(c.rios?.length ? { rios: c.rios } : {}),
   };
   return JSON.stringify(limpo, null, 2);
 }
@@ -43,6 +49,7 @@ export function lerCasoSalvo(texto: string): CasoSalvo {
   const ok = o.versao === 1 && typeof o.os === 'string' && typeof o.projetoNome === 'string' && typeof o.projetoHash === 'string'
     && ehObjeto(o.dados) && ehObjeto(o.marcas) && ehObjeto(o.m2Postes) && Array.isArray(o.camadasIncluidas)
     && Array.isArray(o.apps) && Array.isArray(o.arvores) && Array.isArray(o.limpeza) && typeof o.liberado === 'boolean'
+    && (o.rios === undefined || Array.isArray(o.rios))
     && (o.uc === null || Array.isArray(o.uc));
   if (!ok) throw new Error(TEXTOS_CASO_SALVO.naoEhCaso);
   const dados = o.dados as unknown as DadosObra;

@@ -175,7 +175,7 @@ describe('mapa', () => {
 
     it('duplo clique fecha a limpeza só com modo ativo', () => {
       let fechou = 0;
-      const m = criarMapa(raiz, { marcarVao: () => {}, fecharLimpeza: () => { fechou++; } });
+      const m = criarMapa(raiz, { marcarVao: () => {}, fecharDesenho: () => { fechou++; } });
       m.atualizar({ base: BASE, rede: REDE, arvores: [], limpeza: [], modoMapa: null });
       m.elemento.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       expect(fechou).toBe(0);
@@ -292,5 +292,204 @@ describe('mapa: quadro das folhas da planta (passo 6b)', () => {
     expect(Number(r.getAttribute('height'))).toBe(500);
     m.atualizar({ base: BASE, rede: null, folhas: FOLHAS });
     expect(raiz.querySelectorAll('.folha-quadro')).toHaveLength(0);
+  });
+});
+
+// ---- Margem do rio (17/12/2026) ----
+import { proporRioManual, type AppProposta } from '../src/nucleo/app.ts';
+import type { AppDoCaso } from '../src/tela/estado.ts';
+
+describe('mapa: margem do rio', () => {
+  // sem tamanho de tela no happy-dom, 1 px vale 1 m
+  const BORDA: Pt[] = [[500150, 9499900], [500150, 9500000], [500150, 9500100]];
+  const proposta = (borda: Pt[] = BORDA): AppProposta => proporRioManual(-2, 'Rio Inventado', { borda, larguraRio: 15, lado: -1, ajustada: true }, REDE)!;
+  const rio = (borda?: Pt[], resposta: AppDoCaso['resposta'] = 'pendente'): AppDoCaso => ({ proposta: proposta(borda), resposta, erro: null });
+  let movidas: { id: number; borda: Pt[] }[];
+  const comRio = (apps: AppDoCaso[] = [rio()]) => {
+    movidas = [];
+    const m = criarMapa(raiz, { marcarVao: (id) => { chamadas.push(id); }, moverMargem: (id, borda) => { movidas.push({ id, borda }); } });
+    m.atualizar({ base: BASE, rede: REDE, apps });
+    return m;
+  };
+  const bolas = (m: ReturnType<typeof comRio>) => [...m.elemento.querySelectorAll<SVGElement>('[data-bola]')];
+  const evento = (tipo: string, x: number, y: number, extra: MouseEventInit = {}) => new MouseEvent(tipo, { bubbles: true, cancelable: true, clientX: x, clientY: y, ...extra });
+  const naTela = (m: ReturnType<typeof comRio>, p: Pt): [number, number] => {
+    const [x, y] = m.elemento.getAttribute('viewBox')!.split(' ').map(Number);
+    return [p[0] - x, -p[1] - y];
+  };
+
+  it('arrastar uma bolinha chama moverMargem uma vez, ao soltar, com o ponto novo, sem mexer na tela nem na marca do vão', () => {
+    const m = comRio();
+    const vista = m.elemento.getAttribute('viewBox');
+    const faixa = m.elemento.querySelector('path.app')!.getAttribute('d');
+    const [x, y] = naTela(m, BORDA[1]);
+    bolas(m)[1].dispatchEvent(evento('pointerdown', x, y));
+    window.dispatchEvent(evento('pointermove', x - 10, y));
+    window.dispatchEvent(evento('pointermove', x - 20, y - 5));
+    expect(movidas).toEqual([]);
+    expect(m.elemento.querySelector('path.app')!.getAttribute('d')).not.toBe(faixa); // a faixa acompanha o dedo
+    window.dispatchEvent(evento('pointerup', x - 20, y - 5));
+    m.elemento.querySelector<SVGElement>('polyline[data-vao="v1"]')!.dispatchEvent(evento('click', x - 20, y - 5)); // o clique que vem depois do arrasto
+    expect(movidas).toHaveLength(1);
+    expect(movidas[0].id).toBe(-2);
+    expect(movidas[0].borda[0]).toEqual(BORDA[0]);
+    expect(movidas[0].borda[1][0]).toBeCloseTo(500130, 1);
+    expect(movidas[0].borda[1][1]).toBeCloseTo(9500005, 1);
+    expect(movidas[0].borda[2]).toEqual(BORDA[2]);
+    expect(m.elemento.getAttribute('viewBox')).toBe(vista);
+    expect(chamadas).toEqual([]);
+    window.dispatchEvent(evento('pointermove', x, y));
+    expect(movidas).toHaveLength(1);
+  });
+
+  it('um toque na bolinha, sem arrastar, não muda a margem', () => {
+    const m = comRio();
+    const [x, y] = naTela(m, BORDA[1]);
+    bolas(m)[1].dispatchEvent(evento('pointerdown', x, y));
+    window.dispatchEvent(evento('pointermove', x + 2, y));
+    window.dispatchEvent(evento('pointerup', x + 2, y));
+    expect(movidas).toEqual([]);
+  });
+
+  it('o arrasto interrompido pelo aparelho volta a margem para onde estava', () => {
+    const m = comRio();
+    const faixa = m.elemento.querySelector('path.app')!.getAttribute('d');
+    const [x, y] = naTela(m, BORDA[1]);
+    bolas(m)[1].dispatchEvent(evento('pointerdown', x, y));
+    window.dispatchEvent(evento('pointermove', x - 20, y));
+    window.dispatchEvent(evento('pointercancel', x - 20, y));
+    expect(movidas).toEqual([]);
+    expect(m.elemento.querySelector('path.app')!.getAttribute('d')).toBe(faixa);
+  });
+
+  it('clicar na borda cria uma bolinha entre as duas vizinhas do lugar do clique', () => {
+    const m = comRio();
+    const [x, y] = naTela(m, [500150, 9500060]);
+    m.elemento.querySelector<SVGElement>('[data-margem]')!.dispatchEvent(evento('click', x, y, { detail: 1 }));
+    expect(movidas).toHaveLength(1);
+    expect(movidas[0].borda).toHaveLength(4);
+    expect(movidas[0].borda[2][0]).toBeCloseTo(500150, 1);
+    expect(movidas[0].borda[2][1]).toBeCloseTo(9500060, 1);
+    expect(movidas[0].borda[3]).toEqual(BORDA[2]);
+    expect(chamadas).toEqual([]);
+  });
+
+  it('duplo clique numa bolinha a apaga; com duas bolinhas, não apaga', () => {
+    const m = comRio();
+    bolas(m)[1].dispatchEvent(evento('dblclick', 0, 0));
+    expect(movidas).toEqual([{ id: -2, borda: [BORDA[0], BORDA[2]] }]);
+    m.atualizar({ base: BASE, rede: REDE, apps: [rio([BORDA[0], BORDA[2]])] });
+    bolas(m)[1].dispatchEvent(evento('dblclick', 0, 0));
+    expect(movidas).toHaveLength(1);
+  });
+
+  it('APP confirmada ou recusada não mostra bolinhas', () => {
+    expect(bolas(comRio())).toHaveLength(3);
+    expect(bolas(comRio([rio(BORDA, 'confirmada')]))).toHaveLength(0);
+    expect(bolas(comRio([rio(BORDA, 'recusada')]))).toHaveLength(0);
+  });
+
+  it('desenhando a margem de novo: sem bolinhas, com o rascunho dos cliques', () => {
+    const m = comRio();
+    m.atualizar({ base: BASE, rede: REDE, apps: [rio()], modoMapa: { t: 'margem', id: -2, pts: [BORDA[0], BORDA[1]] } });
+    expect(bolas(m)).toHaveLength(0);
+    expect(m.elemento.querySelectorAll('polyline.margem.rascunho')).toHaveLength(1);
+    expect(m.elemento.classList.contains('clicando')).toBe(true);
+  });
+});
+
+// ---- Satélite no fundo (17/12/2026) ----
+describe('mapa: satélite', () => {
+  const CREDITO = 'Imagem: Esri, Maxar, Earthstar Geographics';
+  const SEM_IMAGEM = 'Sem a imagem de satélite. O mapa segue sem o fundo.';
+  let ligado: boolean[];
+  const comMapa = () => {
+    ligado = [];
+    const m = criarMapa(raiz, { marcarVao: () => {}, aoMudarSatelite: (s) => { ligado.push(s); } });
+    m.atualizar({ base: BASE, rede: REDE, projeto: { nome: 'a.dxf' } as never });
+    return m;
+  };
+  const imagens = (m: ReturnType<typeof comMapa>) => [...m.elemento.querySelectorAll('image')];
+  const visivel = (t: string) => [...raiz.querySelectorAll<HTMLElement>('p')].filter((p) => !p.hidden && p.textContent === t).length;
+
+  it('desligado, não existe imagem nem crédito; ligado, existem; desligar tira tudo', () => {
+    const m = comMapa();
+    expect(imagens(m)).toHaveLength(0);
+    expect(visivel(CREDITO)).toBe(0);
+    m.mostrarSatelite(true);
+    expect(imagens(m).length).toBeGreaterThan(0);
+    expect(imagens(m)[0].getAttribute('href')).toContain('https://server.arcgisonline.com/');
+    expect(visivel(CREDITO)).toBe(1);
+    m.mostrarSatelite(false);
+    expect(imagens(m)).toHaveLength(0);
+    expect(visivel(CREDITO)).toBe(0);
+    expect(ligado).toEqual([true, false]);
+  });
+
+  it('a imagem fica atrás de tudo, e a posição sai da origem da obra, sem coordenada de milhões na matriz', () => {
+    const m = comMapa();
+    m.mostrarSatelite(true);
+    const g = m.elemento.firstElementChild!;
+    expect(g.querySelectorAll('image').length).toBeGreaterThan(0);
+    expect(g.getAttribute('transform')).toMatch(/^translate\(/);
+    for (const n of imagens(m)[0].getAttribute('transform')!.match(/-?[\d.]+/g)!.map(Number)) expect(Math.abs(n)).toBeLessThan(100000);
+  });
+
+  it('projeto novo, ou obra fechada, desliga o satélite; marcar vão não', () => {
+    const m = comMapa();
+    const projeto = { nome: 'b.dxf' } as never;
+    m.atualizar({ base: BASE, rede: REDE, projeto });
+    m.mostrarSatelite(true);
+    m.atualizar({ base: BASE, rede: { ...REDE }, projeto });
+    expect(imagens(m).length).toBeGreaterThan(0);
+    m.atualizar({ base: BASE, rede: REDE, projeto: { nome: 'b.dxf' } as never });
+    expect(imagens(m)).toHaveLength(0);
+    expect(ligado).toEqual([true, false]);
+    m.mostrarSatelite(true);
+    m.atualizar({ base: BASE, rede: null, projeto: null });
+    expect(imagens(m)).toHaveLength(0);
+    m.mostrarSatelite(true); // sem obra não há o que pedir
+    expect(imagens(m)).toHaveLength(0);
+  });
+
+  it('sem a imagem, avisa uma vez só e a margem continua editável; se a imagem chega, o aviso sai', () => {
+    const m = comMapa();
+    const projeto = { nome: 'c.dxf' } as never;
+    m.atualizar({ base: BASE, rede: REDE, projeto });
+    m.mostrarSatelite(true);
+    const pedidas = imagens(m);
+    pedidas[0].dispatchEvent(new Event('error'));
+    expect(visivel(SEM_IMAGEM)).toBe(0); // um quadro só que faltou não é falta de imagem
+    for (const i of pedidas.slice(1)) i.dispatchEvent(new Event('error'));
+    expect(visivel(SEM_IMAGEM)).toBe(1);
+    const borda: Pt[] = [[500150, 9499900], [500150, 9500100]];
+    m.atualizar({ base: BASE, rede: REDE, projeto, apps: [{ proposta: proporRioManual(-2, 'Rio', { borda, larguraRio: 15, lado: -1, ajustada: true }, REDE)!, resposta: 'pendente', erro: null }] });
+    expect(m.elemento.querySelectorAll('[data-bola]')).toHaveLength(2);
+    m.mostrarSatelite(false);
+    expect(visivel(SEM_IMAGEM)).toBe(0);
+    m.mostrarSatelite(true);
+    const [a, ...outras] = imagens(m);
+    a.dispatchEvent(new Event('load'));
+    for (const i of outras) i.dispatchEvent(new Event('error'));
+    expect(visivel(SEM_IMAGEM)).toBe(0);
+    expect(imagens(m)).toHaveLength(1);
+  });
+
+  it('mexer na tela busca a região nova 150 ms depois, uma vez', async () => {
+    const m = comMapa();
+    m.mostrarSatelite(true);
+    const antes = imagens(m).map((i) => i.getAttribute('href'));
+    const arrastar = (dx: number) => {
+      m.elemento.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 0, clientY: 0 }));
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: dx, clientY: 0 }));
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: dx, clientY: 0 }));
+    };
+    arrastar(-5000); arrastar(-5000);
+    expect(imagens(m).map((i) => i.getAttribute('href'))).toEqual(antes);
+    await new Promise((r) => setTimeout(r, 200));
+    const agora = imagens(m).map((i) => i.getAttribute('href'));
+    expect(agora.some((u) => !antes.includes(u))).toBe(true);
+    imagens(m).forEach((i) => i.dispatchEvent(new Event('load')));
+    expect(imagens(m).map((i) => i.getAttribute('href')).filter((u) => antes.includes(u))).toEqual([]); // a região velha sai quando a nova chega
   });
 });

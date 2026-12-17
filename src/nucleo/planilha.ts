@@ -163,11 +163,12 @@ function gestorDaArea(a: AreaProtegida): string | null {
   return null;
 }
 
-// tipo de água da APP: a escolha do projetista, senão o padrão pela pasta COGERH da água; sem os dois, null
+// tipo de água da APP: a escolha do projetista, senão rio quando a água foi ajustada no mapa, senão o padrão pela pasta COGERH; sem os dois, null
 function aguaDaApp(a: AreaConfirmada, e: EntradaPlanilha): TipoAgua | null {
   if (a.aguaId === undefined) return null;
   const escolhida = e.dados.tipoAgua[a.aguaId];
   if (escolhida) return escolhida;
+  if (a.agua) return 'rio'; // só rio tem água ajustada
   const agua = e.base?.areas.find((x) => x.id === a.aguaId);
   const tipo = agua ? ehAgua(agua) : null;
   return tipo ? AGUA_PADRAO[tipo] : null;

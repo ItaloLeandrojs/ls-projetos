@@ -128,6 +128,16 @@ describe('casca: modo de clique do mapa', () => {
     m.casca.irPara('documentos');
     expect(m.cancelarModo).toHaveBeenCalledTimes(1);
   });
+
+  it('desenhar a margem do rio vale na fase Caso, onde fica o cartão, e cai ao sair dela', () => {
+    const m = abrir({ guardado: COM_OS });
+    m.casca.irPara('caso');
+    m.mudaEstado({ modoMapa: { t: 'margem', id: null, pts: [] } });
+    m.casca.irPara('caso');
+    expect(m.cancelarModo).not.toHaveBeenCalled();
+    m.casca.irPara('documentos');
+    expect(m.cancelarModo).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('casca: fases e teclas', () => {

@@ -46,7 +46,7 @@ export function corpoBases(estado: Estado, r: Retrato): Filho[] {
       : zona('Arraste aqui o KMZ de Áreas Protegidas, ou clique para escolher.', '.kmz,.kml', lerKmz, 'Escolher o KMZ de Áreas Protegidas'),
     avisoRevisao,
     ...malhas,
-    h('p', { class: 'ajuda' }, 'É o mapa de todas as áreas protegidas do Ceará. ', h('strong', {}, 'Só precisa na primeira vez.'), ' Nada sai do seu computador.'),
+    h('p', { class: 'ajuda' }, 'É o mapa de todas as áreas protegidas do Ceará. ', h('strong', {}, 'Só precisa na primeira vez.'), ' O arquivo não sai do seu computador.'),
   ];
 }
 

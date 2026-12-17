@@ -14,11 +14,12 @@ const SEGMENTOS = 4;
 export const nomeDeArquivo = (nome: string): string => nome.replace(/[\/:*?"<>|]/g, ' ');
 
 /**
- * A água de uma APP confirmada, achada em `base.areas` pelo `aguaId`. Área que não é APP, ou APP sem `aguaId`: `null`.
+ * A água de uma APP confirmada: o rio ajustado que ela carrega, senão a achada em `base.areas` pelo `aguaId`. Área que não é APP, ou APP sem `aguaId`: `null`.
  * Sem `base`, ou sem a água lá, dá erro (kit sem a água seria um kit incompleto em silêncio).
  */
 export function aguaDaApp(a: AreaProtegida | AreaConfirmada, base?: BaseAreas): AreaProtegida | null {
   if (!('aguaId' in a) || a.aguaId === undefined) return null;
+  if (a.agua) return a.agua; // a linha da fonte não sai junto: seriam dois rios no kit
   if (!base) throw new Error('Falta a base de áreas para a água da APP confirmada.');
   const agua = base.areas.find((x) => x.id === a.aguaId);
   if (!agua) throw new Error('A água da APP confirmada não está na base de áreas.');

@@ -10,7 +10,8 @@ import { metrosDoVao } from '../nucleo/rede.ts';
 import { resumoTexto } from '../nucleo/resumo.ts';
 import { LARGURA_APP, M2_POSTE_SEM_REDE } from '../regras/faixas.ts';
 import { PORQUE_AVISO } from '../regras/textos.ts';
-import { contaNaRede, ERRO_APP_PENDENTE, ERRO_ARVORE_SEM_PONTO, ERRO_AVISO_VERMELHO, osValida, type AppDoCaso, type Estado, type Retrato } from './estado.ts';
+import { ERRO_LARGURA_RIO, ERRO_SEM_LARGURA_RIO, NOME_RIO, TEXTOS_MARGEM as TM, TEXTOS_SATELITE } from '../regras/textos-margem.ts';
+import { contaNaRede, ERRO_APP_PENDENTE, ERRO_ARVORE_SEM_PONTO, ERRO_AVISO_VERMELHO, ERRO_LARGURA, nomeDeRio, osValida, type AppDoCaso, type Estado, type Retrato } from './estado.ts';
 import { corpoBases } from './bases.ts';
 import type { SituacaoPasso } from './fases.ts';
 import { SITUACAO_TEXTO, TIPO_TEXTO } from './mapa.ts';
@@ -273,12 +274,17 @@ export interface OpcoesPainel {
   abas?: () => boolean;
   /** Em abas: leva a pessoa a um passo de outra fase (a casca troca de fase e abre a aba). */
   irPara?: (passo: string) => void;
+  /** A UC do cliente, se já foi marcada: o cartão do rio diz a distância até ela. */
+  uc?: () => Pt | null;
   /** Em abas, depois da Planta (6b): a aba SOP, quando `existe()`. O painel da SOP é dono do próprio redesenho. */
   abaExterna?: AbaExterna;
 }
 
 /** Rótulo de cada aba das fases Obra, Caso, Documentos e Kit; os outros passos usam o próprio título. */
 export const ROTULO_ABA: Record<string, string> = { '2': 'Projeto', '3': 'Rede', '4': 'Árvores', '5': 'Áreas e avisos', '5a': 'UC', '5b': 'Dados da obra', '6': 'Baixar', '6a': 'Figuras', '6b': 'Planta', '7': 'Montar', '8': 'Conferir um zip' };
+
+/** A aba em que o clique no mapa vale: a margem do rio em Áreas e avisos; árvore e limpeza em Árvores. */
+const abaDoModo = (modo: NonNullable<Retrato['modoMapa']>): string => (modo.t === 'margem' ? '5' : '4');
 
 export function salvarNoNavegador(nome: string, conteudo: Uint8Array | string, tipo: string): void {
   const url = URL.createObjectURL(new Blob([conteudo as BlobPart], { type: tipo }));
@@ -310,6 +316,8 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   let atualAnterior = '';
   let avanco = ''; // '4' em diante: a pessoa já seguiu do passo 3 para as árvores, o caso, o download...
   const larguras = new Map<number, string>(); // o que está escrito no campo de largura de cada APP
+  const largurasRio = new Map<number, string>(); // idem, na largura do rio
+  const nomesRio = new Map<number, string>(); // idem, no nome do rio
   let mostrarFora = false; // aba Rede: mostrar também os vãos que não são rede nova
   const fixados = new Set<string>(); // aba Rede: vãos clicados na tabela; ficam nela mesmo virando "fora", até trocar de aba ou de projeto
   let erroM2: string | null = null;
@@ -558,7 +566,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   }
 
   function passo4(r: Retrato): Filho[] {
-    const modo = r.modoMapa;
+    const modo = r.modoMapa?.t === 'margem' ? null : r.modoMapa; // a margem do rio se desenha no passo 5
     for (const id of [...cartoesArvore.keys()]) if (!r.arvores.some((a) => a.id === id)) cartoesArvore.delete(id);
     const cabecalho = h('div', { class: 'bloco-cab' }, h('h2', {}, 'Árvores'), h('span', { class: 'contagem' }, resumoDoPasso(4, r) ?? 'nenhuma árvore'));
     const corpo: Filho[] = [
@@ -586,7 +594,99 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     return [h('section', { class: 'bloco bloco-arvores' }, cabecalho, ...corpo)];
   }
 
+  const numero = (t: string): number => (t.trim() === '' ? NaN : Number(t.trim().replace(',', '.')));
+  const valeLargura = (n: number): boolean => Number.isFinite(n) && n > 0;
+  // o texto do campo fica como a pessoa digitou ("15,"), a não ser que o valor tenha mudado por outro caminho
+  const textoDoCampo = (escrito: string | undefined, valor: number | null): string =>
+    escrito !== undefined && (!valeLargura(numero(escrito)) || numero(escrito) === valor) ? escrito : valor === null ? '' : m2Texto(valor);
+
+  function campoDoRio(rotulo: string, foco: string, valor: string, aoDigitar: (t: string) => void, extra: Attrs = {}): HTMLElement {
+    return h('label', { class: 'larg' }, h('span', { class: 'rot' }, rotulo),
+      h('input', { type: 'text', value: valor, 'data-foco': foco, oninput: (e) => aoDigitar((e.target as HTMLInputElement).value), ...extra }));
+  }
+
+  function medidasDoRio(i: number): Filho {
+    const m = estado.medidas(i, opcoes.uc?.() ?? null);
+    if (!m) return null;
+    return h('ul', { class: 'medidas' },
+      h('li', {}, TM.rede(metrosTexto(m.metros))),
+      h('li', {}, TM.area(haTexto(m.hectares))),
+      m.ateUc === null ? null : h('li', {}, TM.ateUc(metrosTexto(m.ateUc))));
+  }
+
+  // Rio: a margem se ajusta no mapa e a largura do rio é obrigatória. O que está nos campos já vale no mapa e nas medidas,
+  // então "Confirmar APP" confirma exatamente o que a pessoa está vendo.
+  function cartaoRio(a: AppDoCaso, i: number): HTMLElement {
+    const p = a.proposta;
+    const { id, nome } = p.agua;
+    const botaoMini = (rotulo: string, faz: () => void) => h('button', { type: 'button', class: 'botao mini', 'data-foco': `rio:${rotulo}:${id}`, onclick: faz }, rotulo);
+    const remover = p.origem === 'manual' ? botaoMini(TM.remover, () => estado.removerRio(i)) : null;
+    const larguraRio = p.margem?.larguraRio ?? null;
+    const outros = p.outrosTrechos ? h('p', { class: 'falta trechos' }, TM.outrosTrechos) : null;
+    if (a.resposta === 'confirmada') {
+      return h('article', { class: 'cartao cartao-rio' },
+        h('h2', {}, `APP confirmada: ${nome}`),
+        h('p', { class: 'nota' }, TM.confirmada(larguraRio === null ? '' : m2Texto(larguraRio), m2Texto(p.largura))),
+        medidasDoRio(i),
+        outros,
+        botaoMini('Desfazer', () => estado.reabrirApp(i)));
+    }
+    if (a.resposta === 'recusada') {
+      return h('article', { class: 'cartao atencao cartao-rio' },
+        h('h2', {}, `Sem APP: ${nome}`),
+        h('p', { class: 'nota' }, 'Você disse que a margem não é APP. A margem não entra na conta nem no kit.'),
+        h('div', { class: 'acoes-linha' }, botaoMini('Voltar atrás', () => estado.reabrirApp(i)), remover));
+    }
+    const textoRio = textoDoCampo(largurasRio.get(id), larguraRio);
+    const textoFaixa = textoDoCampo(larguras.get(id), p.largura);
+    const rioVale = valeLargura(numero(textoRio));
+    const faixaVale = valeLargura(numero(textoFaixa));
+    const motivo = !rioVale ? (textoRio.trim() ? ERRO_LARGURA_RIO : ERRO_SEM_LARGURA_RIO) : !faixaVale ? ERRO_LARGURA : a.erro;
+    const escrito = nomesRio.get(id);
+    const desenhandoEste = estado.ler().modoMapa?.t === 'margem';
+    return h('div', { class: 'aviso amarelo cartao-rio' },
+      h('h2', {}, TM.possivel(nome), h('span', { class: 'cod' }, 'APP_POSSIVEL')),
+      h('p', { class: 'nota' }, TM.ajuda, ' ', TM.ajudaBolinhas),
+      a.revisar ? h('p', { class: 'falta', role: 'status' }, TM.revisar) : null,
+      outros,
+      h('div', { class: 'campos-rio' },
+        p.origem ? campoDoRio(TM.nomeRio, `rio-nome:${id}`, escrito !== undefined && nomeDeRio(escrito) === nome ? escrito : nome === NOME_RIO ? '' : nome,
+          (t) => { nomesRio.set(id, t); estado.nomearRio(i, t); }, { class: 'nome', placeholder: NOME_RIO }) : null,
+        campoDoRio(TM.larguraRio, `rio-largura:${id}`, textoRio, (t) => {
+          largurasRio.set(id, t);
+          if (valeLargura(numero(t))) { larguras.delete(id); estado.mudarLarguraRio(i, numero(t)); } else desenhar();
+        }, { inputmode: 'decimal' }),
+        campoDoRio(TM.faixa, `rio-faixa:${id}`, textoFaixa, (t) => {
+          larguras.set(id, t);
+          if (valeLargura(numero(t))) estado.refazerApp(i, numero(t)); else desenhar();
+        }, { inputmode: 'decimal' })),
+      rioVale && faixaVale && !a.erro ? medidasDoRio(i) : null,
+      motivo ? h('p', { class: rioVale || textoRio.trim() ? 'erro' : 'nota falta', role: rioVale || textoRio.trim() ? 'alert' : undefined }, motivo) : null,
+      h('div', { class: 'acoes' },
+        h('button', { type: 'button', class: 'botao mini forte', 'data-foco': `rio:confirmar:${id}`, disabled: motivo !== null, onclick: () => estado.confirmarApp(i, p.largura) }, 'Confirmar APP'),
+        botaoMini('Não é APP', () => estado.recusarApp(i))),
+      h('div', { class: 'acoes' },
+        p.margem ? botaoMini(TM.trocarLado, () => estado.trocarLado(i)) : null,
+        desenhandoEste ? null : botaoMini(TM.redesenhar, () => estado.redesenharMargem(i)),
+        p.margem?.ajustada && p.origem !== 'manual' ? botaoMini(TM.voltar, () => estado.voltarSugestao(i)) : null,
+        remover),
+      h('details', { class: 'porque' }, h('summary', {}, 'Por que importa'), h('p', { class: 'nota' }, p.porque)));
+  }
+
+  // fora dos cartões: marcar um rio que o site não achou e o que falta para fechar a margem que está sendo desenhada
+  function marcarRio(r: Retrato): HTMLElement {
+    const desenhando = r.modoMapa?.t === 'margem';
+    return h('div', { class: 'marcar-rio' },
+      r.erroMargem ? h('p', { class: 'erro', role: 'alert' }, r.erroMargem) : null,
+      h('p', { class: desenhando ? 'amarelo-txt' : 'ajuda', role: desenhando ? 'status' : undefined }, desenhando ? TM.desenhando : TM.marcarAjuda),
+      h('div', { class: 'acoes-linha' }, ...(desenhando
+        ? [h('button', { type: 'button', class: 'botao mini forte', 'data-foco': 'rio:fechar', onclick: () => estado.fecharMargem() }, TM.fechar),
+          h('button', { type: 'button', class: 'botao mini', 'data-foco': 'rio:cancelar', onclick: () => estado.cancelarModo() }, TM.cancelar)]
+        : [h('button', { type: 'button', class: 'botao mini', 'data-foco': 'rio:marcar', onclick: () => estado.marcarRio() }, TM.marcar)])));
+  }
+
   function cartaoApp(a: AppDoCaso, i: number): HTMLElement {
+    if (a.proposta.margem || a.proposta.origem || ehAgua(a.proposta.agua) === 'rio') return cartaoRio(a, i);
     const nome = a.proposta.agua.nome;
     if (a.resposta === 'confirmada') {
       return h('article', { class: 'cartao' },
@@ -675,6 +775,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
         h('section', { class: 'bloco bloco-avisos' },
           h('div', { class: 'bloco-cab' }, h('h2', {}, 'Avisos do caso'), h('span', { class: 'contagem' }, `${contaCaso} para conferir`)),
           ...r.apps.map(cartaoApp),
+          marcarRio(r),
           ...doCaso.map(blocoAviso),
           nRede > 0
             ? h('button', { type: 'button', class: 'link', onclick: () => opcoes.irPara?.('3') },
@@ -695,6 +796,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
       erroM2 ? h('p', { class: 'erro', role: 'alert' }, erroM2) : null,
       ...caso.intervencoes.map((iv) => linhaIntervencao(iv, mudarM2)),
       ...r.apps.map(cartaoApp),
+      marcarRio(r),
       ...outros.map(blocoAviso),
       h('button', { type: 'button', class: 'botao', onclick: () => void copiarResumo(texto) }, 'Copiar resumo'),
       ...mensagensCopia,
@@ -727,7 +829,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
         type: 'button', class: 'botao', disabled: travado,
         onclick: () => baixar(() => { const g = estado.baixarGoogleEarth(); salvar(g.nome, g.texto, 'application/vnd.google-earth.kml+xml'); }),
       }, 'Abrir no Google Earth'),
-      h('p', { class: 'ajuda' }, 'Baixa o KML para você ver a rede em cima da imagem de satélite. O site não mostra satélite.'),
+      h('p', { class: 'ajuda' }, 'Baixa o KML para você ver a rede em cima da imagem de satélite. Para ver o satélite aqui mesmo, use Mostrar satélite no mapa.'),
     ];
   }
 
@@ -813,7 +915,7 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     const atual = passoAtual(r);
     if (pos(atual) < pos('3')) avanco = '';
     // outro KMZ ou outro projeto: o que estava escrito nos campos de largura é de outra obra
-    if (r.base !== ultimaBase || r.projeto !== ultimoProjeto) { larguras.clear(); fixados.clear(); mostrarFora = false; resumoAberto = false; ultimaBase = r.base; ultimoProjeto = r.projeto; }
+    if (r.base !== ultimaBase || r.projeto !== ultimoProjeto) { larguras.clear(); largurasRio.clear(); nomesRio.clear(); fixados.clear(); mostrarFora = false; resumoAberto = false; ultimaBase = r.base; ultimoProjeto = r.projeto; }
     if (atual !== atualAnterior) { abertura.clear(); atualAnterior = atual; }
 
     // foco e rolagem sobrevivem ao redesenho (a tabela muda a cada clique; os campos do 5b, a cada letra)
@@ -849,8 +951,8 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
       const aberta = (livres.find(({ id }) => abertura.get(id) === true) ?? livres.find(({ id }) => id === atual)
         ?? (depoisDasAbas ? livresDoKit[livresDoKit.length - 1] : livres[0]))?.id;
       if (aberta) abertos.push(aberta);
-      // o clique no mapa só nasce na aba Árvores: se a aba aberta deixou de ser ela sem a pessoa trocar, desliga
-      if (aberta !== '4' && r.modoMapa) queueMicrotask(() => estado.cancelarModo());
+      // o clique no mapa vale só na aba que o ligou: se a aba aberta deixou de ser ela sem a pessoa trocar, desliga
+      if (r.modoMapa && aberta !== abaDoModo(r.modoMapa)) queueMicrotask(() => estado.cancelarModo());
       // trocou de aba: os vãos de fora da aba Rede voltam a ficar escondidos
       if (aberta !== '3') { fixados.clear(); mostrarFora = false; }
       const botoes = itens.map(({ id, titulo }) => {
@@ -970,11 +1072,12 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
     }
   }
 
-  // única porta de troca de aba (clique e abrir()): sair da aba Árvores desliga o clique no mapa, como "Seguir para o caso"
+  // única porta de troca de aba (clique e abrir()): sair da aba que ligou o clique no mapa o desliga, como "Seguir para o caso"
   function abrirAba(id: string) {
     abertura.clear(); // em abas só uma fica aberta
     abertura.set(id, true);
-    if (id !== '4' && estado.ler().modoMapa) estado.cancelarModo();
+    const modo = estado.ler().modoMapa;
+    if (modo && id !== abaDoModo(modo)) estado.cancelarModo();
     ext?.aoTrocarAba?.(id);
     desenhar();
   }
@@ -992,12 +1095,13 @@ export function criarPainel(raiz: HTMLElement, estado: Estado, opcoes: OpcoesPai
   return { desenhar, situacao, abrir };
 }
 
-export interface BarraStatus { cursor(p: Pt | null): void; /** Aviso curto na barra (ou null para tirar). */ aviso(texto: string | null): void }
+export interface BarraStatus { cursor(p: Pt | null): void; /** Aviso curto na barra (ou null para tirar). */ aviso(texto: string | null): void; /** Com o satélite ligado, a barra diz o que vai à internet. */ satelite(ligado: boolean): void }
 
 export function criarStatus(raiz: HTMLElement, estado: Estado): BarraStatus {
   // o cursor muda a cada movimento do mouse: só o texto dele é trocado, o resto não é redesenhado
   const posicao = h('span', {});
   let aviso: string | null = null;
+  let satelite = false;
   const escreve = (p: Pt | null) => {
     posicao.textContent = p ? `E ${milhar(Math.round(p[0]))} · N ${milhar(Math.round(p[1]))}` : 'E · · N ·';
   };
@@ -1011,10 +1115,10 @@ export function criarStatus(raiz: HTMLElement, estado: Estado): BarraStatus {
       t ? h('span', {}, 'Rede nova: ', h('b', {}, `MT ${metrosTexto(t.MT)} m`), ' · ', h('b', {}, `BT ${metrosTexto(t.BT)} m`), ' · ', h('b', {}, `Conj. ${metrosTexto(t.CONJ)} m`)) : null,
       r.trabalho
         ? h('span', { class: 'dir ocupado', role: 'status' }, r.trabalho)
-        : h('span', { class: 'dir' }, 'Nada sai do seu computador')].filter((x): x is HTMLElement => !!x));
+        : h('span', { class: 'dir' }, satelite ? TEXTOS_SATELITE.barra : 'Nada sai do seu computador')].filter((x): x is HTMLElement => !!x));
   }
   escreve(null);
   estado.aoMudar(desenhar);
   desenhar();
-  return { cursor: escreve, aviso: (t) => { aviso = t; desenhar(); } };
+  return { cursor: escreve, aviso: (t) => { aviso = t; desenhar(); }, satelite: (s) => { satelite = s; desenhar(); } };
 }

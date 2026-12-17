@@ -13,6 +13,7 @@ import { ligarGuardarSozinho } from './guardar-sozinho.ts';
 import { criarEstado } from './estado.ts';
 import { criarEstadoKit, type LerModelo } from './estado-kit.ts';
 import { criarMapa, ligarEstradas, type EntradaMapa } from './mapa.ts';
+import { TEXTOS_SATELITE } from '../regras/textos-margem.ts';
 import { criarStatus, salvarNoNavegador } from './painel.ts';
 import { criarPainelKit } from './painel-kit.ts';
 import { criarPainelSop, type PainelSop } from './painel-sop.ts';
@@ -48,7 +49,7 @@ async function lerMalhaNoTrabalhador(bytes: Uint8Array, nome: string, tipoMalha:
   return r.malha;
 }
 
-// única chamada de rede: os arquivos de estradas do próprio site
+// as chamadas de rede são para o próprio site (estradas, modelos); fora dele, só o satélite do mapa (satelite.ts), quando a pessoa liga
 const buscar: Buscar = async (caminho) => {
   const r = await fetch(`${import.meta.env.BASE_URL}base/${caminho}`);
   if (!r.ok) throw new Error(caminho);
@@ -69,12 +70,35 @@ const kit = criarEstadoKit(estado, { armazem, lerPdf: lerPdfNoNavegador, lerIten
 const guardarSozinho = ligarGuardarSozinho(estado, kit, { guardar: gravar, ler, apagar });
 const bases = criarBases(document.getElementById('bases') as HTMLDialogElement, estado);
 const barra = criarStatus(document.getElementById('status')!, estado);
+const sateliteBt = document.getElementById('satelite-bt') as HTMLButtonElement;
+const sateliteNota = document.getElementById('satelite-nota')!;
+sateliteNota.textContent = TEXTOS_SATELITE.nota;
+let sateliteLigado = false;
+const desenharBotaoSatelite = (): void => {
+  sateliteBt.hidden = !estado.ler().rede;
+  sateliteNota.hidden = sateliteBt.hidden || sateliteLigado;
+  sateliteBt.classList.toggle('ativo', sateliteLigado);
+  sateliteBt.setAttribute('aria-pressed', String(sateliteLigado));
+  sateliteBt.textContent = sateliteLigado ? TEXTOS_SATELITE.esconder : TEXTOS_SATELITE.mostrar;
+};
+estado.aoMudar(desenharBotaoSatelite);
 const mapa = criarMapa(document.getElementById('palco')!, {
   marcarVao: (id) => estado.marcarVao(id),
   // o clique vai primeiro para a UC (5a); se ela não estiver esperando o clique, vai para a Parte 1 (árvore, limpeza)
   clicarNoMapa: (p) => { if (!kit.clicarNoMapa(p)) estado.clicarNoMapa(p); },
-  fecharLimpeza: () => estado.fecharLimpeza(),
+  moverMargem: (aguaId, borda) => {
+    const i = estado.ler().apps.findIndex((a) => a.proposta.agua.id === aguaId);
+    if (i >= 0) estado.mudarMargem(i, borda);
+  },
+  fecharDesenho: () => { if (estado.ler().modoMapa?.t === 'margem') estado.fecharMargem(); else estado.fecharLimpeza(); },
+  aoMudarSatelite: (ligado) => {
+    barra.satelite(ligado);
+    sateliteLigado = ligado;
+    desenharBotaoSatelite();
+  },
 }, (p: Pt | null) => barra.cursor(p));
+// satélite no fundo: desligado até a pessoa clicar, e desligado de novo a cada obra
+sateliteBt.addEventListener('click', () => mapa.mostrarSatelite(!sateliteLigado));
 let plantaAberta = false; // passo 6b aberto: o mapa mostra o quadro de cada folha
 let irAoPasso: ((passo: string) => void) | null = null; // ligado quando a casca nasce (o painel é criado antes dela)
 let faseAtual: Fase = 'obra'; // o painel mostra só os passos da fase atual (a casca troca)

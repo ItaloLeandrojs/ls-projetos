@@ -367,6 +367,19 @@ describe('aba Árvores no visual novo', () => {
     expect(estado.ler().modoMapa).toBeNull();
   });
 
+  it('desenhar a margem do rio vale na aba Áreas e avisos e cai ao trocar de aba', async () => {
+    await montar({ abas: () => true, mostrar: (id: string) => ['4', '5'].includes(id) } as never);
+    await estado.carregarProjeto(DXF, 'obra.dxf', '0000000001');
+    clicar(aba('5'));
+    estado.marcarRio();
+    await new Promise((r) => setTimeout(r, 0));
+    painel.desenhar();
+    painel.abrir('5');
+    expect(estado.ler().modoMapa).not.toBeNull();
+    clicar(aba('4'));
+    expect(estado.ler().modoMapa).toBeNull();
+  });
+
   it('o clique de árvore continua ligado enquanto a pessoa fica na aba Árvores', async () => {
     await abrirArvores();
     const [a] = estado.adicionarFotos([foto('a.jpg', jpegSemExif())]);

@@ -352,3 +352,146 @@ describe('painel: faixa de domínio', () => {
   });
 });
 
+
+// ---- Margem do rio (17/12/2026) ----
+import { ERRO_MARGEM_CRUZA, ERRO_SEM_LARGURA_RIO, ERRO_LARGURA_RIO, TEXTOS_MARGEM as TM } from '../src/regras/textos-margem.ts';
+
+describe('painel: cartão do rio', () => {
+  // rio reto a 40 m do fim da rede
+  const RIO: AreaProtegida = {
+    id: 7, nome: 'Rio Inventado', pasta: ['Recursos Hídricos - COGERH', 'Rede Hidrográfica'], atributos: {},
+    poligonos: [], linhas: [[[500150, 9499000], [500150, 9501000]]], caixa: [500150, 9499000, 500150, 9501000],
+  };
+  const noRio = () => noCaso(malhaLonge, { ...BASE, areas: [RIO] });
+  const cartao = () => [...passo(5).querySelectorAll<HTMLElement>('.cartao-rio')].at(-1)!;
+  const campo = (rotulo: string) => [...cartao().querySelectorAll('label')].find((l) => l.textContent!.includes(rotulo))!.querySelector('input')!;
+  const escrever = (rotulo: string, t: string) => { const c = campo(rotulo); c.focus(); c.value = t; c.dispatchEvent(new Event('input', { bubbles: true })); };
+  const doCartao = (rotulo: string) => [...cartao().querySelectorAll('button')].find((b) => b.textContent === rotulo);
+
+  it('sem a largura do rio, Confirmar APP fica desligado e o cartão diz por quê', async () => {
+    await noRio();
+    expect(cartao().querySelector('h2')!.textContent).toContain('Possível APP: Rio Inventado');
+    expect(cartao().textContent).toContain('Arraste as bolinhas até a beira do rio mais perto da rede.');
+    expect(campo(TM.larguraRio).value).toBe('');
+    expect(doCartao('Confirmar APP')!.disabled).toBe(true);
+    expect(cartao().textContent).toContain(ERRO_SEM_LARGURA_RIO);
+    expect(cartao().textContent).not.toContain('Rede dentro da APP');
+  });
+
+  it('com 15 m de rio, a faixa mostra 50, as medidas aparecem e a confirmação vale o que está na tela', async () => {
+    await noRio();
+    escrever(TM.larguraRio, '1');
+    expect(campo(TM.faixa).value).toBe('30');
+    escrever(TM.larguraRio, '15');
+    expect(document.activeElement).toBe(campo(TM.larguraRio)); // digitar não tira o cursor do campo
+    expect(campo(TM.faixa).value).toBe('50');
+    escrever(TM.larguraRio, '16'); // borda a 32 m do fim da rede: 18 m de rede na faixa de 50
+    expect(cartao().textContent).toContain('Rede dentro da APP: 18 m');
+    expect(cartao().textContent).toMatch(/Área: 0,\d+ ha/);
+    escrever(TM.faixa, '40');
+    expect(cartao().textContent).toContain('Rede dentro da APP: 8 m');
+    doCartao('Confirmar APP')!.click();
+    expect(estado.ler().apps[0]).toMatchObject({ resposta: 'confirmada', proposta: { largura: 40 } });
+    expect(cartao().textContent).toContain('APP confirmada: Rio Inventado');
+    expect(cartao().textContent).toContain('Rede dentro da APP: 8 m');
+  });
+
+  it('campo apagado ou com letra desliga a confirmação, mesmo com uma largura já aceita antes', async () => {
+    await noRio();
+    escrever(TM.larguraRio, '15');
+    expect(doCartao('Confirmar APP')!.disabled).toBe(false);
+    escrever(TM.larguraRio, '');
+    expect(campo(TM.larguraRio).value).toBe('');
+    expect(doCartao('Confirmar APP')!.disabled).toBe(true);
+    expect(cartao().textContent).toContain(ERRO_SEM_LARGURA_RIO);
+    escrever(TM.larguraRio, 'abc');
+    expect(doCartao('Confirmar APP')!.disabled).toBe(true);
+    expect(cartao().textContent).toContain(ERRO_LARGURA_RIO);
+    escrever(TM.larguraRio, '15,5');
+    expect(campo(TM.larguraRio).value).toBe('15,5');
+    expect(estado.ler().apps[0].proposta.margem!.larguraRio).toBe(15.5);
+    expect(doCartao('Confirmar APP')!.disabled).toBe(false);
+  });
+
+  it('margem que se cruza: o cartão avisa e não deixa confirmar', async () => {
+    await noRio();
+    escrever(TM.larguraRio, '15');
+    estado.mudarMargem(0, [[500130, 9499900], [500130, 9500100], [500170, 9500100], [500170, 9500000], [500100, 9500000]]);
+    expect(cartao().textContent).toContain(ERRO_MARGEM_CRUZA);
+    expect(doCartao('Confirmar APP')!.disabled).toBe(true);
+  });
+
+  it('"Voltar à sugestão" só no rio que tem sugestão e foi mexido; "Remover" e o nome só no marcado à mão', async () => {
+    await noRio();
+    expect(doCartao('Voltar à sugestão')).toBeUndefined();
+    expect(doCartao('Remover')).toBeUndefined();
+    expect(cartao().textContent).not.toContain(TM.nomeRio);
+    doCartao('Trocar de lado')!.click();
+    expect(doCartao('Voltar à sugestão')).toBeDefined();
+    doCartao('Voltar à sugestão')!.click();
+    expect(doCartao('Voltar à sugestão')).toBeUndefined();
+    expect(estado.ler().apps[0].proposta.margem!.ajustada).toBe(false);
+
+    botao('Marcar um rio').click();
+    expect(estado.ler().modoMapa).toEqual({ t: 'margem', id: null, pts: [] });
+    expect(passo(5).textContent).toContain(TM.desenhando);
+    estado.clicarNoMapa([500130, 9499900]);
+    estado.clicarNoMapa([500130, 9500200]);
+    botao('Fechar a margem').click();
+    expect(estado.ler().apps).toHaveLength(2);
+    expect(doCartao('Voltar à sugestão')).toBeUndefined();
+    escrever(TM.nomeRio, 'Jaguaribinho');
+    expect(campo(TM.nomeRio).value).toBe('Jaguaribinho');
+    expect(cartao().querySelector('h2')!.textContent).toContain('Possível APP: Rio Jaguaribinho');
+    doCartao('Remover')!.click();
+    expect(estado.ler().apps).toHaveLength(1);
+  });
+
+  it('rio que precisa ser conferido de novo e rio com outra linha perto: o cartão diz, também depois de confirmado', async () => {
+    const paralelo = { ...RIO, linhas: [...RIO.linhas, [[500160, 9499000], [500160, 9501000]] as Pt[]] };
+    await noCaso(malhaLonge, { ...BASE, areas: [paralelo] });
+    expect(cartao().querySelector('.falta.trechos')!.textContent).toBe(TM.outrosTrechos);
+    escrever(TM.larguraRio, '15');
+    doCartao('Confirmar APP')!.click();
+    expect(cartao().querySelector('.falta.trechos')!.textContent).toBe(TM.outrosTrechos);
+    expect(cartao().textContent).not.toContain(TM.revisar);
+    // a rede cresce para fora da área em que o rio foi confirmado
+    estado.ler().apps[0].revisar = true;
+    doCartao('Desfazer')!.click();
+    expect(cartao().textContent).not.toContain(TM.revisar); // quem desfaz já sabe por quê
+    estado.ler().apps[0].revisar = true;
+    criarPainel(raiz, estado, { salvar });
+    if (!passo(5).hasAttribute('open')) clicarPasso(5);
+    expect(passo(5).textContent).toContain(TM.revisar);
+  });
+
+  it('margem fechada com um ponto só: o painel diz o que faltou', async () => {
+    await noRio();
+    doCartao('Redesenhar')!.click();
+    estado.clicarNoMapa([500130, 9499900]);
+    botao('Fechar a margem').click();
+    expect(passo(5).textContent).toContain('A margem precisa de pelo menos 2 pontos.');
+    doCartao('Redesenhar')!.click();
+    botao('Cancelar').click();
+    expect(estado.ler().modoMapa).toBeNull();
+  });
+
+  it('o cartão do açude continua como era', async () => {
+    await noCaso();
+    expect(passo(5).querySelectorAll('.cartao-rio')).toHaveLength(0);
+    const c = [...passo(5).querySelectorAll<HTMLElement>('.aviso.amarelo')].find((x) => x.textContent!.includes('APP_POSSIVEL'))!;
+    expect(c.querySelector('h2')!.textContent).toBe('Possível APPAPP_POSSIVEL');
+    expect([...c.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Confirmar APP', 'Ver no mapa', 'Não é APP']);
+    expect([...c.querySelectorAll('button')].some((b) => b.disabled)).toBe(false);
+  });
+
+  it('diz a distância da margem até a UC quando a UC está marcada', async () => {
+    await noRio();
+    document.body.innerHTML = '<div id="passos"></div>';
+    raiz = document.getElementById('passos')!;
+    criarPainel(raiz, estado, { salvar, uc: () => [500110, 9500050] });
+    if (!passo(5).hasAttribute('open')) clicarPasso(5);
+    escrever(TM.larguraRio, '16');
+    expect(cartao().textContent).toContain('Margem até a UC: 32 m');
+  });
+});

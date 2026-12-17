@@ -4,12 +4,14 @@
 import {
   ERRO_APP_PENDENTE, ERRO_ARVORE_SEM_PONTO, ERRO_AVISO_VERMELHO, ERRO_SEM_CASO, type Armazem, type Estado, type Retrato,
 } from './estado.ts';
-import { confirmarApp } from '../nucleo/app.ts';
+import { confirmarApp, ID_RIO_CAD } from '../nucleo/app.ts';
+import { BORDA_CURTA } from '../nucleo/margem.ts';
+import { NOME_RIO } from '../regras/textos-margem.ts';
 import { camadasArvores } from '../nucleo/arvores.ts';
 import { assuntoTexto, partesDoAssunto } from '../nucleo/assunto.ts';
 import { montarCamadas } from '../nucleo/camadas.ts';
 import type { AreaConfirmada } from '../nucleo/caso.ts';
-import { gravarCasoSalvo, hashDoProjeto, lerCasoSalvo, type CasoSalvo } from '../nucleo/caso-salvo.ts';
+import { gravarCasoSalvo, hashDoProjeto, lerCasoSalvo, type AppSalva, type CasoSalvo } from '../nucleo/caso-salvo.ts';
 import { conferirZip as conferirZipParte1, type ItemConferencia } from '../nucleo/conferir.ts';
 import type { ContextoTexto } from '../nucleo/conferir-texto.ts';
 import { gravarDocx, lerImagem } from '../nucleo/docx.ts';
@@ -147,6 +149,9 @@ const itemGomCoerente = (i: unknown): boolean => ehObjeto(i) && (i.apartado === 
 const gomCoerente = (g: unknown): boolean => ehObjeto(g) && ehTexto(g.nome) && (g.os === null || ehTexto(g.os))
   && Array.isArray(g.estruturas) && g.estruturas.every(itemGomCoerente) && Array.isArray(g.materiais) && g.materiais.every(itemGomCoerente);
 
+const margemCoerente = (m: unknown): boolean => ehObjeto(m) && Array.isArray(m.borda) && m.borda.length >= BORDA_CURTA && m.borda.every(ehPt)
+  && (m.larguraRio === null || (ehNumero(m.larguraRio) && m.larguraRio > 0)) && (m.lado === 1 || m.lado === -1) && typeof m.ajustada === 'boolean';
+
 function casoCoerente(c: CasoSalvo): boolean {
   const d = c.dados as unknown as Record<string, unknown>;
   const v = dadosVazios() as unknown as Record<string, Record<string, unknown>>;
@@ -161,7 +166,9 @@ function casoCoerente(c: CasoSalvo): boolean {
   if (!(c.uc === null || ehPt(c.uc))) return false;
   if (!Object.values(c.marcas).every((m) => ehObjeto(m) && (m.tipo === null || TIPOS_REDE.includes(m.tipo as string)) && SITUACOES.includes(m.situacao as string))) return false;
   if (!c.camadasIncluidas.every((x) => ehObjeto(x) && ehTexto(x.camada) && TIPOS_REDE.includes(x.tipo as string))) return false;
-  if (!c.apps.every((a) => ehObjeto(a) && ehNumero(a.aguaId) && (a.resposta === 'confirmada' || a.resposta === 'recusada') && ehNumero(a.largura) && a.largura > 0)) return false;
+  if (!c.apps.every((a) => ehObjeto(a) && ehNumero(a.aguaId) && ['confirmada', 'recusada', 'pendente'].includes(a.resposta as string) && ehNumero(a.largura) && a.largura > 0
+    && (a.nome === undefined || ehTexto(a.nome)) && (a.margem === undefined || margemCoerente(a.margem)))) return false;
+  if (!(c.rios ?? []).every((x) => ehObjeto(x) && Number.isInteger(x.id) && x.id < ID_RIO_CAD && ehTexto(x.nome) && margemCoerente(x.margem))) return false;
   if (!Object.values(c.m2Postes).every((m) => ehNumero(m) && m >= 0)) return false;
   if (!c.arvores.every((a) => ehObjeto(a) && ehTexto(a.id) && ehTexto(a.foto) && ehTexto(a.especie)
     && (a.intervencao === 'poda' || a.intervencao === 'supressao') && (a.ponto === null || ehPt(a.ponto)))) return false;
@@ -356,6 +363,7 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
   };
 
   base.aoMudar(() => {
+    if (base.ler().modoMapa?.t === 'margem') escolhendoUc = false; // a beira do rio não pode mudar a UC de lugar
     // outro projeto aberto: a UC, as imagens e o aviso do caso salvo eram da obra de antes
     const p = base.ler().projeto;
     if (p !== projetoVisto) {
@@ -408,18 +416,31 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
     };
   }
 
+  // pendente só vai quando há algo da pessoa para guardar (largura do rio, borda, nome); a margem do rio à mão vai em `rios`
+  function appSalva({ proposta: p, resposta }: Retrato['apps'][number]): AppSalva[] {
+    const mexida = p.margem !== undefined && (p.margem.ajustada || p.margem.larguraRio !== null);
+    const nome = p.origem === 'cad' && p.agua.nome !== NOME_RIO ? p.agua.nome : undefined;
+    if (resposta === 'pendente' && !mexida && nome === undefined) return [];
+    return [{
+      aguaId: p.agua.id, resposta, largura: p.largura,
+      ...(mexida && p.origem !== 'manual' ? { margem: p.margem } : {}), ...(nome !== undefined ? { nome } : {}),
+    }];
+  }
+
   // o caso salvo a partir do que está aberto agora (null sem projeto)
   function casoDoEstado(hash: string): CasoSalvo | null {
     const r = base.ler();
     const aberto = base.projetoAberto();
     if (!r.rede || !r.projeto || !aberto) return null;
+    const guardados = base.riosGuardados();
     return {
       versao: 1, os: r.projeto.os, projetoNome: r.projeto.nome, projetoHash: hash,
       dados, uc: ucPonto,
       marcas: Object.fromEntries(r.rede.vaos.map((v) => [v.id, { tipo: v.tipo, situacao: v.situacao }])),
       camadasIncluidas: aberto.camadasIncluidas,
-      apps: r.apps.flatMap((a) => (a.resposta === 'pendente' ? [] : [{ aguaId: a.proposta.agua.id, resposta: a.resposta, largura: a.proposta.largura }])),
+      apps: [...r.apps.flatMap(appSalva), ...guardados.foraDaLista],
       m2Postes: r.m2Postes, arvores: r.arvores, limpeza: r.limpeza, liberado: r.liberado,
+      rios: guardados.rios,
     };
   }
 
@@ -435,7 +456,7 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
     restaurando = true;
     try {
       // a liberação da etiqueta longe só vale para o arquivo em que foi dada: com outro, a pergunta volta
-      base.restaurar({ ...c, liberado: c.liberado && hash !== '' && hash === c.projetoHash });
+      base.restaurar({ ...c, liberado: c.liberado && hash !== '' && hash === c.projetoHash }, hash !== c.projetoHash);
     } catch {
       erro = TEXTOS_CASO_SALVO.naoBate;
     }
@@ -561,6 +582,7 @@ export function criarEstadoKit(base: Estado, deps: { armazem?: Armazem; lerPdf: 
     },
 
     marcarUcNoMapa() {
+      if (base.ler().modoMapa) base.cancelarModo(); // um clique só serve a um modo
       escolhendoUc = true;
       avisar();
     },

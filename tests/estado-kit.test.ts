@@ -157,6 +157,18 @@ describe('estado da Parte 2: UC', () => {
     expect(kit.clicarNoMapa([500301, 9500301])).toBe(false);
   });
 
+  it('a UC e a margem do rio não disputam o mesmo clique: vale o modo ligado por último', async () => {
+    const base = await comProjeto(DXF_OBRA);
+    const kit = criarEstadoKit(base, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode });
+    base.marcarRio();
+    kit.marcarUcNoMapa();
+    expect(base.ler().modoMapa).toBeNull();
+    base.marcarRio();
+    expect(kit.ler().escolhendoUc).toBe(false);
+    expect(kit.clicarNoMapa([500300, 9500300])).toBe(false);
+    expect(kit.ler().uc).toBeNull();
+  });
+
   it('outro projeto aberto: a UC de antes some', async () => {
     const base = await comProjeto(DXF_OBRA);
     const kit = criarEstadoKit(base, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode });
@@ -1096,5 +1108,120 @@ describe('estado da Parte 2: a conferência do kit caduca (revisão final)', { t
     await segunda;
     expect(kit.ler().conferencia).not.toBeNull();
     expect(kit.ler().ocupado).toBe(false);
+  });
+});
+
+describe('estado da Parte 2: margem do rio no caso salvo', () => {
+  const RIO: AreaProtegida = {
+    id: 7, nome: 'Rio Inventado', pasta: ['Recursos Hídricos - COGERH', 'Rede Hidrográfica'], atributos: {},
+    poligonos: [], linhas: [[[500150, 9499000], [500150, 9501000]]], caixa: [500150, 9499000, 500150, 9501000],
+  };
+  const ACUDE = area(3, 'Acude Inventado', ['Recursos Hídricos - COGERH', 'Açudes Monitorados'], 500170, 9500000, 500270, 9500100);
+  const NO_CAD: Par[] = [[0, 'LINE'], [8, 'RIO'], [10, 500140], [20, 9499800], [11, 500140], [21, 9500300]];
+  async function aberto() {
+    const base = criarEstado({ lerAreas: async () => ({ ...BASE, areas: [RIO, ACUDE] }) });
+    await base.carregarKmz(bytesDe('x'), 'Areas_Rev1.kmz');
+    await base.carregarProjeto(obra(NO_CAD), 'obra.dxf', OS);
+    return { base, kit: criarEstadoKit(base, { lerPdf: lerPdfNoNode, lerItensPdf: lerItensNoNode }) };
+  }
+  type Salvo = { apps: Record<string, unknown>[]; rios?: Record<string, unknown>[] };
+  async function salvo(muda: (c: Salvo) => void = () => {}): Promise<string> {
+    const { base, kit } = await aberto();
+    base.mudarLarguraRio(0, 15);
+    base.nomearRio(0, 'Beltrano');
+    base.trocarLado(0);
+    base.mudarLarguraRio(1, 60);
+    base.confirmarApp(1, 80);
+    base.recusarApp(2);
+    base.marcarRio();
+    base.clicarNoMapa([500120, 9499900]);
+    base.clicarNoMapa([500120, 9500200]);
+    base.fecharMargem();
+    base.mudarLarguraRio(3, 5);
+    base.nomearRio(3, 'Riacho Fundo');
+    base.confirmarApp(3, 30);
+    const c = JSON.parse((await kit.salvarCaso()).texto) as Salvo;
+    muda(c);
+    return JSON.stringify(c);
+  }
+  const resumo = (b: Estado) => b.ler().apps.map((a) => ({ id: a.proposta.agua.id, nome: a.proposta.agua.nome, resposta: a.resposta, largura: a.proposta.largura, margem: a.proposta.margem }));
+
+  it('salvar e abrir devolve borda, largura, lado, nome e resposta, inclusive pendente', async () => {
+    const texto = await salvo();
+    const { base, kit } = await aberto();
+    await kit.abrirCaso(texto);
+    expect(kit.ler().erro).toBeNull();
+    const r = resumo(base);
+    expect(r.map((a) => [a.id, a.nome, a.resposta, a.largura])).toEqual([
+      [-1, 'Rio Beltrano', 'pendente', 50], [7, 'Rio Inventado', 'confirmada', 80], [3, 'Acude Inventado', 'recusada', 100], [-2, 'Riacho Fundo', 'confirmada', 30],
+    ]);
+    expect(r[0].margem).toMatchObject({ larguraRio: 15, ajustada: true });
+    expect(r[1].margem!.larguraRio).toBe(60);
+    expect(r[3].margem).toMatchObject({ larguraRio: 5, borda: [[500120, 9499900], [500120, 9500200]] });
+    const { texto: deNovo } = await kit.salvarCaso();
+    expect(JSON.parse(deNovo)).toEqual(JSON.parse(texto));
+    // o próximo rio marcado não repete o número do reposto
+    base.marcarRio(); base.clicarNoMapa([500121, 9499900]); base.clicarNoMapa([500121, 9500200]); base.fecharMargem();
+    expect(resumo(base).map((a) => a.id)).toEqual([-1, 7, 3, -2, -3]);
+  });
+
+  it('caso aberto sobre outro projeto: rio confirmado volta a pendente e diz por quê; açude segue', async () => {
+    const texto = await salvo((c) => { c.apps.find((a) => a.aguaId === 3)!.resposta = 'confirmada'; });
+    const { base, kit } = await aberto();
+    // a mesma obra revisada, com a rede 300 m mais comprida para o norte
+    await base.carregarProjeto(obra([...NO_CAD, [0, 'LINE'], [8, 'LINHAMT'], [10, 500110], [20, 9500050], [11, 500110], [21, 9500350]]), 'obra-r2.dxf', OS);
+    await kit.abrirCaso(texto);
+    expect(kit.ler().avisosDados.map((a) => a.codigo)).toContain('CASO_OUTRO_PROJETO');
+    const r = base.ler().apps.map((a) => [a.proposta.agua.id, a.resposta, a.revisar]);
+    expect(r).toContainEqual([7, 'pendente', true]);
+    expect(r).toContainEqual([-2, 'pendente', true]);
+    expect(r).toContainEqual([3, 'confirmada', undefined]);
+    expect(base.ler().apps.find((a) => a.proposta.agua.id === 7)!.proposta.margem!.larguraRio).toBe(60); // o que a pessoa digitou fica
+  });
+
+  it('salvar com a rede nova toda desmarcada não perde os rios: nome, borda e larguras voltam', async () => {
+    const texto = await salvo();
+    const { base, kit } = await aberto();
+    await kit.abrirCaso(texto);
+    const novos = base.ler().rede!.vaos.filter((v) => v.situacao === 'novo').map((v) => v.id);
+    for (const id of novos) base.marcarVao(id, { situacao: 'existente' });
+    expect(base.ler().apps).toEqual([]);
+    const semRede = (await kit.salvarCaso()).texto;
+    const outro = await aberto();
+    await outro.kit.abrirCaso(semRede);
+    for (const id of novos) outro.base.marcarVao(id, { situacao: 'novo' });
+    // a resposta pode voltar a pendente (a rede cresceu a cada vão marcado); o que a pessoa desenhou e digitou, não se perde
+    const rios = (b: Estado) => resumo(b).filter((a) => a.id !== 3).map(({ resposta: _r, ...a }) => a);
+    const esperado = await aberto();
+    await esperado.kit.abrirCaso(texto);
+    expect(rios(outro.base)).toEqual(rios(esperado.base));
+  });
+
+  it('caso antigo: rio confirmado sem margem volta pendente; açude confirmado segue confirmado', async () => {
+    const texto = await salvo((c) => {
+      delete c.rios;
+      c.apps = [{ aguaId: 7, resposta: 'confirmada', largura: 30 }, { aguaId: 3, resposta: 'confirmada', largura: 100 }];
+    });
+    const { base, kit } = await aberto();
+    await kit.abrirCaso(texto);
+    expect(kit.ler().erro).toBeNull();
+    expect(resumo(base).map((a) => [a.id, a.resposta])).toEqual([[-1, 'pendente'], [7, 'pendente'], [3, 'confirmada']]);
+  });
+
+  it.each<[string, (c: Salvo) => void]>([
+    ['borda de 1 ponto', (c) => { (c.apps[0].margem as Record<string, unknown>).borda = [[500130, 9500000]]; }],
+    ['largura do rio negativa', (c) => { (c.apps[0].margem as Record<string, unknown>).larguraRio = -15; }],
+    ['lado que não existe', (c) => { (c.apps[0].margem as Record<string, unknown>).lado = 0; }],
+    ['ponto da borda que não é ponto', (c) => { (c.apps[0].margem as Record<string, unknown>).borda = [[1, 2], 'x']; }],
+    ['rio à mão sem nome', (c) => { delete c.rios![0].nome; }],
+    ['rio à mão com número de água da base', (c) => { c.rios![0].id = 7; }],
+    ['resposta inventada', (c) => { c.apps[0].resposta = 'talvez'; }],
+  ])('%s: o caso é recusado e o que estava aberto fica', async (_n, muda) => {
+    const texto = await salvo(muda);
+    const { base, kit } = await aberto();
+    const antes = resumo(base);
+    await kit.abrirCaso(texto);
+    expect(kit.ler().erro).toBe('Este arquivo não é um caso salvo do Kit Ambiental.');
+    expect(resumo(base)).toEqual(antes);
   });
 });

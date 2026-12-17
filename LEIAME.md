@@ -2,7 +2,7 @@
 
 Site estático que roda só no navegador. Diz se uma obra de rede elétrica no Ceará precisa de processo ambiental, monta o kit completo (KML, shapefile, memorial em Word, Planilha Padrão, figuras e documentos, na pasta certa) e confere o zip antes de ir para o órgão.
 
-Nada sai do computador: o KMZ, o projeto e as fotos são lidos no próprio navegador. A única chamada de rede é buscar os arquivos de estradas que já vêm com o site. O site está publicado em https://italoleandrojs.github.io/kit-ambiental/ e tem `noindex` (não aparece no Google).
+O KMZ, o projeto e as fotos são lidos no próprio navegador e não saem do computador. O site só busca na rede os arquivos que já vêm com ele (estradas e modelos). A exceção é o satélite do mapa: ele vem desligado e, se a pessoa clicar em "Mostrar satélite", o navegador pede ao servidor da Esri as imagens da região que está na tela. Vão só o zoom, a linha e a coluna de cada imagem (o servidor fica sabendo a região da obra), nunca o projeto, a OS ou dados do cliente. A cada obra nova o satélite volta desligado. O site está publicado em https://italoleandrojs.github.io/kit-ambiental/ e tem `noindex` (não aparece no Google).
 
 ## Como usar
 

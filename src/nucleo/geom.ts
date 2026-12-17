@@ -10,6 +10,7 @@ import BufferOp from 'jsts/org/locationtech/jts/operation/buffer/BufferOp.js';
 import DistanceOp from 'jsts/org/locationtech/jts/operation/distance/DistanceOp.js';
 import LineMerger from 'jsts/org/locationtech/jts/operation/linemerge/LineMerger.js';
 import OverlayOp from 'jsts/org/locationtech/jts/operation/overlay/OverlayOp.js';
+import IsSimpleOp from 'jsts/org/locationtech/jts/operation/IsSimpleOp.js';
 import RelateOp from 'jsts/org/locationtech/jts/operation/relate/RelateOp.js';
 import UnaryUnionOp from 'jsts/org/locationtech/jts/operation/union/UnaryUnionOp.js';
 import IsValidOp from 'jsts/org/locationtech/jts/operation/valid/IsValidOp.js';
@@ -170,10 +171,17 @@ export const G = {
   area: (g: Geo): number => j(g).getArea(),
   // geometria válida para o JSTS (anel que se toca ou se cruza é inválido e quebra o overlay)
   valido: (g: Geo): boolean => new IsValidOp(g).isValid(),
+  // linha que não se cruza
+  simples: (g: Geo): boolean => new IsSimpleOp(g).isSimple(),
   comprimento: (g: Geo): number => j(g).getLength(),
   distancia: (a: Geo, b: Geo): number => DistanceOp.distance(a, b),
   maisPerto: (g: Geo, p: Pt): Pt => {
     const c = DistanceOp.nearestPoints(g, fab.createPoint(coord(p)))[0];
+    return [c.x, c.y];
+  },
+  // o ponto de `a` mais próximo de `b`
+  pontoMaisPerto: (a: Geo, b: Geo): Pt => {
+    const c = DistanceOp.nearestPoints(a, b)[0];
     return [c.x, c.y];
   },
   trecho: (l: Pt[], de: number, ate: number): Pt[] => pts(new LengthIndexedLine(linha(l)).extractLine(de, ate)),

@@ -1290,7 +1290,7 @@ export function criarPainelKit(raiz: HTMLElement, kit: EstadoKit, base: Estado, 
 
   kit.aoMudar(sincronizar); // antes do painel e do topo: eles desenham já com o que sobrou
   sincronizar();
-  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, irPara: opcoes.irPara, abaExterna: opcoes.abaExterna, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
+  painel = criarPainel(raiz, base, { salvar, extensao: extensaoKit, mostrar: opcoes.mostrar, abas: opcoes.abas, irPara: opcoes.irPara, abaExterna: opcoes.abaExterna, uc: () => kit.ler().uc?.ponto ?? null, ouvir: (f) => { kit.aoMudar(() => { if (!quieto) f(); }); } });
   kit.aoMudar(desenharTopo);
   desenharTopo();
   return { desenhar: () => { redesenhar(); desenharTopo(); }, situacao: () => painel!.situacao(), abrir: (id) => painel!.abrir(id) };

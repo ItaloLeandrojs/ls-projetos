@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
+    <meta name="referrer" content="no-referrer">
     <link rel="icon" href="data:,">
     <title>Kit Ambiental</title>
   </head>
@@ -29,7 +30,9 @@
             <div class="ferramentas">
               <button type="button" class="botao" id="marcar-uc" aria-pressed="false" hidden>Marcar UC</button>
               <button type="button" class="botao" id="ajustar">Ajustar tela</button>
+              <button type="button" class="botao" id="satelite-bt" aria-pressed="false" aria-describedby="satelite-nota" hidden>Mostrar satélite</button>
               <button type="button" class="botao" id="legenda-bt" aria-controls="legenda" aria-expanded="false" hidden>Legenda</button>
+              <p class="nota-satelite" id="satelite-nota" hidden></p>
             </div>
             <div class="camadas" id="legenda" role="group" aria-label="Camadas do mapa">
               <h2>No mapa</h2>

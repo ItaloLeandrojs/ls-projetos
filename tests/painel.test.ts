@@ -122,6 +122,17 @@ describe('painel', () => {
     expect(barra.textContent).not.toContain('Sem a base de estradas');
   });
 
+  it('a barra só diz que nada sai do computador com o satélite desligado', () => {
+    const barra = document.createElement('footer');
+    const b = criarStatus(barra, estado);
+    expect(barra.textContent).toContain('Nada sai do seu computador');
+    b.satelite(true);
+    expect(barra.textContent).not.toContain('Nada sai do seu computador');
+    expect(barra.textContent).toContain('Satélite ligado: só a região do mapa é pedida à Esri');
+    b.satelite(false);
+    expect(barra.textContent).toContain('Nada sai do seu computador');
+  });
+
   it('o passo 5 só abre sem bloqueio', async () => {
     await comKmz();
     // desenho em coordenada de folha: FORA_UTM

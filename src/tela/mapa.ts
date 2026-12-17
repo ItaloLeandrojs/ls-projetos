@@ -1,19 +1,27 @@
 // Mapa SVG em coordenada UTM (y invertido), com arrastar e roda do mouse para zoom.
 // Mostra os vãos (cor por tipo e situação), os postes, os contornos das áreas a até 1 km e as estradas da base.
 // Tamanhos de traço são em pixels (vector-effect), nunca em metros.
+import { aguaAjustada, comMargem, type AppProposta } from '../nucleo/app.ts';
 import { ehAgua } from '../nucleo/areas.ts';
 import type { Aresta, Janela } from '../nucleo/base.ts';
+import { BORDA_CURTA } from '../nucleo/margem.ts';
 import type { Poste, Pt, Rede, Vao } from '../nucleo/tipos.ts';
+import { TEXTOS_SATELITE } from '../regras/textos-margem.ts';
 import type { Retrato } from './estado.ts';
+import { quadrosVisiveis } from './satelite.ts';
 
 export interface AcoesMapa {
   marcarVao(id: string): void;
-  /** Clique no mapa com um modo ativo (árvore sem GPS ou limpeza de faixa), em UTM. */
+  /** Clique no mapa com um modo ativo (árvore sem GPS, limpeza de faixa, margem do rio ou UC), em UTM. */
   clicarNoMapa?(p: Pt): void;
-  /** Duplo clique: fecha a limpeza de faixa. */
-  fecharLimpeza?(): void;
+  /** Duplo clique com um modo de desenho ativo: fecha a limpeza de faixa ou a margem do rio. */
+  fecharDesenho?(): void;
+  /** A pessoa mudou a borda do rio dessa água (bolinha arrastada, criada ou apagada). Só ao soltar. */
+  moverMargem?(aguaId: number, borda: Pt[]): void;
+  /** O satélite ligou ou desligou (o botão, ou sozinho quando a obra muda). */
+  aoMudarSatelite?(ligado: boolean): void;
 }
-export type EntradaMapa = Pick<Retrato, 'base' | 'rede'> & Partial<Pick<Retrato, 'apps' | 'arvores' | 'limpeza' | 'modoMapa'>> & {
+export type EntradaMapa = Pick<Retrato, 'base' | 'rede'> & Partial<Pick<Retrato, 'apps' | 'arvores' | 'limpeza' | 'modoMapa' | 'projeto'>> & {
   /** Parte 2: a UC do cliente (5a), os outros blocos de UC achados no DXF e o modo de clique da UC. */
   uc?: Pt | null; candidatosUc?: Pt[]; marcandoUc?: boolean;
   /** Passo 6b aberto: o quadro de cada folha da planta (caixa em UTM: x0, y0, x1, y1) com o rótulo. Sem isso, nada é desenhado. */
@@ -24,6 +32,8 @@ export interface Mapa {
   atualizar(r: EntradaMapa): void;
   definirEstradas(arestas: Aresta[]): void;
   ajustar(): void;
+  /** Liga ou desliga a imagem de satélite no fundo. Só ligado o mapa pede alguma coisa à internet. */
+  mostrarSatelite(sim: boolean): void;
 }
 
 const NS = 'http://www.w3.org/2000/svg';
@@ -31,6 +41,8 @@ const RAIO_AREAS = 1000; // m: áreas com a caixa a até isso da rede entram no 
 const PASSO_MIN = 2; // m: vértices mais perto que isso saem do desenho (contornos enormes)
 const LIMITE_ARRASTO = 4; // px: menos que isso ainda é clique
 const ASPECTO_PADRAO = 0.7;
+const ESPERA_SATELITE = 150; // ms depois do último zoom ou arrasto
+const LARGURA_PADRAO = 1000; // px: tela ainda sem tamanho
 
 type Caixa = [number, number, number, number];
 
@@ -45,6 +57,23 @@ const titulo = (t: string) => el('title', {}, [t]);
 // y vai negado: o SVG cresce para baixo e o norte fica em cima
 const ponto = (p: Pt): string => `${p[0].toFixed(2)},${(-p[1]).toFixed(2)}`;
 const pontos = (ps: Pt[]): string => ps.map(ponto).join(' ');
+const caminho = (poligonos: Pt[][][]): string =>
+  poligonos.map((aneis) => aneis.map((anel) => `M${pontos(alivia(anel)).replace(/ /g, ' L')}Z`).join(' ')).join(' ');
+const marca = (p: Pt): string => `M${ponto(p).replace(',', ' ')} l0 0`; // traço de tamanho zero: o ponto é a ponta redonda, em pixels
+
+// o trecho da borda mais perto do clique: a bolinha nova entra depois do ponto que começa esse trecho
+function trechoMaisPerto(borda: Pt[], p: Pt): number {
+  let melhor = 0;
+  let dMin = Infinity;
+  for (let i = 0; i + 1 < borda.length; i++) {
+    const [a, b] = [borda[i], borda[i + 1]];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    const d = Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+    if (d < dMin) { dMin = d; melhor = i; }
+  }
+  return melhor;
+}
 
 function alivia(anel: Pt[]): Pt[] {
   const r: Pt[] = [];
@@ -91,22 +120,40 @@ export function classeDoVao(v: Vao): string {
 
 export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p: Pt | null) => void = () => {}): Mapa {
   const svg = el('svg', { class: 'mapa', role: 'img', 'aria-label': 'Mapa da rede, das áreas protegidas e das estradas' }) as SVGSVGElement;
+  const gSatelite = el('g', { class: 'satelite' });
   const gEstradas = el('g', { class: 'estradas' });
   const gAreas = el('g', { class: 'areas' });
   const gApps = el('g', { class: 'apps' });
+  const gBordas = el('g', { class: 'bordas' }); // embaixo dos vãos: onde a borda cruza a rede, o clique é do vão
   const gVaos = el('g', { class: 'vaos' });
   const gPostes = el('g', { class: 'postes' });
   const gArvores = el('g', { class: 'arvores' });
   const gUcs = el('g', { class: 'ucs' });
   const gFolhas = el('g', { class: 'folhas' });
-  svg.append(gEstradas, gAreas, gApps, gVaos, gPostes, gArvores, gUcs, gFolhas);
-  raiz.append(svg);
+  const gBolas = el('g', { class: 'bolas' }); // por cima de tudo: é o que se arrasta
+  svg.append(gSatelite, gEstradas, gAreas, gApps, gBordas, gVaos, gPostes, gArvores, gUcs, gFolhas, gBolas);
+  const paragrafo = (classe: string, texto: string): HTMLElement => {
+    const p = document.createElement('p');
+    p.className = classe; p.textContent = texto; p.hidden = true;
+    return p;
+  };
+  const credito = paragrafo('credito-satelite', TEXTOS_SATELITE.credito);
+  const semImagem = paragrafo('aviso-satelite', TEXTOS_SATELITE.semImagem);
+  semImagem.setAttribute('role', 'status');
+  raiz.append(svg, credito, semImagem);
 
   let vb = { x: 0, y: -1000, w: 2000 }; // viewBox: canto, largura; a altura vem do formato da tela
   let chaveAjuste = '';
   let chaveAreas = '';
   let ultimaBase: EntradaMapa['base'] = null;
+  let ultimasApps: NonNullable<EntradaMapa['apps']> = [];
+  let arrasto: { proposta: AppProposta } | null = null; // a bolinha da margem que está sendo arrastada
   let modoAtivo = false; // há um modo de clique: o clique no mapa não troca a marca do vão
+
+  let satelite: { origem: Pt } | null = null; // ligado: a origem da obra, já com o y do SVG
+  let esperaSatelite: ReturnType<typeof setTimeout> | undefined;
+  let ultimoProjeto: EntradaMapa['projeto'] = null;
+  let caixaAtual: Caixa | null = null;
 
   const aspecto = (): number => {
     const r = svg.getBoundingClientRect();
@@ -121,7 +168,67 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
       t.setAttribute('font-size', px.toFixed(3));
       t.setAttribute('y', (topo + px * 1.3).toFixed(2));
     }
+    if (satelite) {
+      clearTimeout(esperaSatelite);
+      esperaSatelite = setTimeout(desenharSatelite, ESPERA_SATELITE);
+    }
   };
+
+  // Satélite: só ligado existe <image>, e só dos quadros que aparecem na tela.
+  function desenharSatelite() {
+    clearTimeout(esperaSatelite);
+    if (!satelite) return;
+    const h = vb.w * aspecto();
+    const quadros = quadrosVisiveis([vb.x, -(vb.y + h), vb.x + vb.w, -vb.y], svg.getBoundingClientRect().width || LARGURA_PADRAO);
+    const [ox, oy] = satelite.origem;
+    const tem = new Map([...gSatelite.querySelectorAll('image')].map((i) => [i.getAttribute('href'), i]));
+    const querem = new Set(quadros.map((q) => q.url));
+    for (const [url, i] of tem) {
+      if (querem.has(url!)) { i.removeAttribute('data-velho'); continue; }
+      // o quadro que saiu da tela fica por baixo até o novo chegar: o fundo não pisca no zoom
+      if (i.hasAttribute('data-velho') || !i.hasAttribute('data-chegou')) i.remove(); else i.setAttribute('data-velho', '');
+    }
+    for (const q of quadros) {
+      if (tem.has(q.url)) continue;
+      const [a, b, c, d, e, f] = q.matriz;
+      // 1,003: um fio de sobra, para não aparecer emenda entre os quadros. A posição sai da origem da obra: em coordenada
+      // UTM inteira (milhões) o navegador perde a casa decimal (ver o losango da UC)
+      const img = el('image', { href: q.url, width: 1.003, height: 1.003, preserveAspectRatio: 'none', transform: `matrix(${a} ${b} ${c} ${d} ${e - ox} ${f - oy})` });
+      img.addEventListener('load', () => { img.setAttribute('data-chegou', ''); conferirSatelite(); });
+      img.addEventListener('error', () => { img.setAttribute('data-faltou', ''); conferirSatelite(); });
+      gSatelite.append(img);
+    }
+    conferirSatelite();
+  }
+
+  function conferirSatelite() {
+    const atuais = [...gSatelite.querySelectorAll('image:not([data-velho])')];
+    const chegou = atuais.some((i) => i.hasAttribute('data-chegou'));
+    if (chegou) semImagem.hidden = true;
+    if (atuais.length === 0 || !atuais.every((i) => i.hasAttribute('data-chegou') || i.hasAttribute('data-faltou'))) return;
+    // todos os quadros da tela responderam: só avisa se nenhum veio
+    semImagem.hidden = chegou;
+    // o que faltou sai também: na próxima vez que a tela andar, é pedido de novo
+    for (const i of gSatelite.querySelectorAll('image[data-velho], image[data-faltou]')) i.remove();
+  }
+
+  function mostrarSatelite(sim: boolean) {
+    const liga = sim && caixaAtual !== null;
+    if (liga === (satelite !== null)) return;
+    clearTimeout(esperaSatelite);
+    if (liga) {
+      satelite = { origem: [Math.round(caixaAtual![0]), -Math.round(caixaAtual![1])] };
+      gSatelite.setAttribute('transform', `translate(${satelite.origem.join(',')})`);
+    } else {
+      satelite = null;
+      gSatelite.replaceChildren();
+    }
+    credito.hidden = !liga;
+    semImagem.hidden = true;
+    svg.classList.toggle('com-satelite', liga);
+    desenharSatelite();
+    acoes.aoMudarSatelite?.(liga);
+  }
   // o svg muda de tamanho sem o zoom mudar (janela, painel): o rótulo é refeito para continuar com 13 px
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => aplicar()).observe(svg);
   const metrosPorPx = (): number => {
@@ -134,7 +241,6 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
     return [vb.x + (cx - r.left) * m, -(vb.y + (cy - r.top) * m)];
   };
 
-  let caixaAtual: Caixa | null = null;
   function ajustar() {
     if (!caixaAtual) return;
     const [x0, y0, x1, y1] = caixaAtual;
@@ -164,15 +270,37 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
 
   // APP proposta (tracejada) ou confirmada (cheia); a recusada não aparece
   function desenharApps(apps: NonNullable<EntradaMapa['apps']>) {
-    gApps.replaceChildren();
+    gApps.replaceChildren(); gBordas.replaceChildren(); gBolas.replaceChildren();
     for (const a of apps) {
       if (a.resposta === 'recusada') continue;
-      const d = a.proposta.poligonos
-        .map((aneis) => aneis.map((anel) => `M${pontos(alivia(anel)).replace(/ /g, ' L')}Z`).join(' '))
-        .join(' ');
+      const { margem, agua } = a.proposta;
       const rotulo = `APP de ${a.proposta.agua.nome}, ${a.proposta.largura} m (${a.resposta === 'confirmada' ? 'confirmada' : 'proposta'})`;
-      gApps.append(el('path', { class: `app ${a.resposta}`, d, 'fill-rule': 'evenodd' }, [titulo(rotulo)]));
+      if (margem) gApps.append(el('path', { class: 'rio', 'data-rio': agua.id, 'fill-rule': 'evenodd' }, [titulo(agua.nome)]));
+      gApps.append(el('path', { class: `app ${a.resposta}`, 'data-app': agua.id, 'fill-rule': 'evenodd' }, [titulo(rotulo)]));
+      if (margem && a.resposta === 'pendente' && !modoAtivo) {
+        gBordas.append(el('polyline', { class: 'margem', 'data-borda': agua.id }));
+        gBordas.append(el('polyline', { class: 'margem-toque', 'data-borda': agua.id, 'data-margem': agua.id }, [titulo('Beira do rio. Clique para criar uma bolinha.')]));
+        margem.borda.forEach((_, i) => gBolas.append(el('g', { class: 'bola', 'data-bola': i, 'data-agua': agua.id }, [
+          el('path', { class: 'bola-toque' }, [titulo('Arraste até a beira do rio. Duplo clique apaga.')]),
+          el('path', { class: 'bola-borda' }), el('path', { class: 'bola-miolo' }),
+        ])));
+      }
+      tracarApp(a.proposta);
     }
+    if (arrasto) tracarApp(arrasto.proposta); // redesenhou no meio do arrasto: a margem segue onde está o dedo
+  }
+
+  // o traço de uma APP nos elementos que já existem; no arrasto da bolinha é só isto que muda
+  function tracarApp(p: AppProposta) {
+    const { id } = p.agua;
+    gApps.querySelector(`[data-app="${id}"]`)?.setAttribute('d', caminho(p.poligonos));
+    if (!p.margem) return;
+    gApps.querySelector(`[data-rio="${id}"]`)?.setAttribute('d', caminho(aguaAjustada(p).poligonos));
+    const { borda } = p.margem;
+    for (const l of gBordas.querySelectorAll(`[data-borda="${id}"]`)) l.setAttribute('points', pontos(borda));
+    gBolas.querySelectorAll(`[data-agua="${id}"]`).forEach((b, i) => {
+      if (borda[i]) for (const c of b.querySelectorAll('path')) c.setAttribute('d', marca(borda[i]));
+    });
   }
 
   // árvores com ponto, limpezas fechadas e a limpeza que está sendo desenhada
@@ -181,9 +309,10 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
     for (const l of limpeza) {
       gArvores.append(el('polygon', { class: 'limpeza', points: pontos(l) }, [titulo('Limpeza de faixa')]));
     }
-    if (modo?.t === 'limpeza' && modo.pts.length > 0) {
-      gArvores.append(el('polyline', { class: 'limpeza rascunho', points: pontos(modo.pts) }));
-      for (const p of modo.pts) gArvores.append(el('path', { class: 'arvore-ponto rascunho', d: `M${ponto(p).replace(',', ' ')} l0 0` }));
+    if ((modo?.t === 'limpeza' || modo?.t === 'margem') && modo.pts.length > 0) {
+      const daMargem = modo.t === 'margem';
+      gArvores.append(el('polyline', { class: daMargem ? 'margem rascunho' : 'limpeza rascunho', points: pontos(modo.pts) }));
+      for (const p of modo.pts) gArvores.append(el('path', { class: daMargem ? 'bola-borda' : 'arvore-ponto rascunho', d: marca(p) }));
     }
     for (const a of arvores) {
       if (!a.ponto) continue;
@@ -274,6 +403,16 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
       acoes.clicarNoMapa?.(deTela(ev.clientX, ev.clientY));
       return;
     }
+    const borda = (e.target as Element | null)?.closest?.('[data-margem]');
+    if (borda) {
+      const ev = e as MouseEvent;
+      const p = propostaPendente(borda.getAttribute('data-margem'));
+      if (ev.detail >= 2 || !p?.margem) return;
+      const novo = deTela(ev.clientX, ev.clientY);
+      const i = trechoMaisPerto(p.margem.borda, novo);
+      acoes.moverMargem?.(p.agua.id, [...p.margem.borda.slice(0, i + 1), novo, ...p.margem.borda.slice(i + 1)]);
+      return;
+    }
     const alvo = (e.target as Element | null)?.closest?.('[data-vao]');
     const id = alvo?.getAttribute('data-vao');
     if (id) acoes.marcarVao(id);
@@ -282,7 +421,56 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
   svg.addEventListener('dblclick', (e: Event) => {
     if (!modoAtivo) return;
     e.preventDefault();
-    acoes.fecharLimpeza?.();
+    acoes.fecharDesenho?.();
+  });
+
+  // margem do rio: só a APP pendente se mexe
+  const propostaPendente = (id: string | null | undefined): AppProposta | null =>
+    ultimasApps.find((a) => a.resposta === 'pendente' && String(a.proposta.agua.id) === id)?.proposta ?? null;
+  const daBola = (e: Event): { p: AppProposta; borda: Pt[]; i: number } | null => {
+    const bola = (e.target as Element | null)?.closest?.('[data-bola]');
+    const p = propostaPendente(bola?.getAttribute('data-agua'));
+    return bola && p?.margem ? { p, borda: p.margem.borda, i: Number(bola.getAttribute('data-bola')) } : null;
+  };
+
+  gBolas.addEventListener('dblclick', (e: Event) => {
+    e.preventDefault(); e.stopPropagation();
+    const b = daBola(e);
+    if (b && b.borda.length > BORDA_CURTA) acoes.moverMargem?.(b.p.agua.id, b.borda.filter((_, k) => k !== b.i));
+  });
+
+  gBolas.addEventListener('pointerdown', (e: Event) => {
+    const ev = e as MouseEvent;
+    e.stopPropagation(); // a bolinha anda, o mapa não
+    const b = daBola(e);
+    if (ev.button > 0 || !b || arrasto) return;
+    arrastou = false;
+    const { p, borda, i } = b;
+    const de = deTela(ev.clientX, ev.clientY);
+    let nova = borda;
+    const mexe = (m: Event) => {
+      const me = m as MouseEvent;
+      if (!arrastou && Math.hypot(me.clientX - ev.clientX, me.clientY - ev.clientY) < LIMITE_ARRASTO) return;
+      arrastou = true;
+      const ate = deTela(me.clientX, me.clientY);
+      // a bolinha anda o mesmo que o dedo: não pula para baixo dele quando ele pega a beirada dela
+      nova = borda.map((q, k): Pt => (k === i ? [q[0] + ate[0] - de[0], q[1] + ate[1] - de[1]] : q));
+      arrasto = { proposta: comMargem(p, { ...p.margem!, borda: nova, ajustada: true }) };
+      tracarApp(arrasto.proposta);
+    };
+    const solta = (fim: Event) => {
+      window.removeEventListener('pointermove', mexe);
+      window.removeEventListener('pointerup', solta);
+      window.removeEventListener('pointercancel', solta);
+      if (!arrasto) return;
+      arrasto = null;
+      // interrompido, ou a APP mudou no meio do arrasto: vale a margem que está guardada
+      if (fim.type === 'pointercancel' || propostaPendente(String(p.agua.id)) !== p) { desenharApps(ultimasApps); return; }
+      acoes.moverMargem?.(p.agua.id, nova);
+    };
+    window.addEventListener('pointermove', mexe);
+    window.addEventListener('pointerup', solta);
+    window.addEventListener('pointercancel', solta);
   });
 
   svg.addEventListener('pointermove', (e: Event) => {
@@ -308,9 +496,14 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
   return {
     elemento: svg,
     ajustar,
-    atualizar({ base, rede, apps, arvores, limpeza, modoMapa, uc, candidatosUc, marcandoUc, folhas }) {
-      desenharApps(rede ? (apps ?? []) : []);
+    mostrarSatelite,
+    atualizar({ base, rede, projeto, apps, arvores, limpeza, modoMapa, uc, candidatosUc, marcandoUc, folhas }) {
+      // a escolha não passa de uma obra para a outra: a região da obra nova só vai à Esri se a pessoa ligar de novo
+      if (!rede || (projeto ?? null) !== ultimoProjeto) mostrarSatelite(false);
+      ultimoProjeto = projeto ?? null;
       modoAtivo = !!rede && (!!modoMapa || !!marcandoUc);
+      ultimasApps = rede ? (apps ?? []) : [];
+      desenharApps(ultimasApps);
       svg.classList.toggle('clicando', modoAtivo);
       if (!rede) {
         gVaos.replaceChildren(); gPostes.replaceChildren(); gAreas.replaceChildren(); gArvores.replaceChildren(); gUcs.replaceChildren(); gFolhas.replaceChildren();
@@ -332,6 +525,7 @@ export function criarMapa(raiz: HTMLElement, acoes: AcoesMapa, aoMoverMouse: (p:
       }
       // só enquadra quando a obra muda; marcar vão não mexe na tela
       if (chave !== chaveAjuste) {
+        mostrarSatelite(false);
         chaveAjuste = chave;
         ajustar();
       }

@@ -7,7 +7,7 @@ import { MUNICIPIOS_LITORAL } from '../regras/litoral.ts';
 import { TEXTOS } from '../regras/textos.ts';
 
 export interface Trecho { tipo: TipoRede; metros: number; pts: Pt[]; de: Poste | null; ate: Poste | null }
-export interface AreaConfirmada { nome: string; tipo: 'APP'; poligonos: Pt[][][]; largura: number; aguaId?: number } // APP aceita pelo projetista (Tarefa 8); aguaId = id da água de onde a APP veio
+export interface AreaConfirmada { nome: string; tipo: 'APP'; poligonos: Pt[][][]; largura: number; aguaId?: number; agua?: AreaProtegida } // APP aceita pelo projetista (Tarefa 8); aguaId = id da água de onde a APP veio; agua = o rio ajustado, que substitui a água da base
 export interface Intervencao {
   area: AreaProtegida | AreaConfirmada; orgao: Orgao | null;
   trechos: Trecho[]; metros: Record<TipoRede, number>; // metros sem arredondar
@@ -122,7 +122,8 @@ function avisoAssentamento(iv: Intervencao): Aviso {
 
 // Água da COGERH (açude, lagoa, rio) NÃO vira intervenção por si: o hectare é a faixa da obra, nunca o açude inteiro,
 // e a APP só entra depois de confirmada (vira AreaConfirmada). A água só dispara o aviso APP_POSSIVEL.
-export function calcularCaso(rede: Rede, base: BaseAreas, confirmadas: AreaConfirmada[], m2PorPoste: Record<string, number> = {}): Caso {
+// `semResposta`: rios que não estão na base (do CAD ou marcados no mapa) e que o projetista ainda não respondeu.
+export function calcularCaso(rede: Rede, base: BaseAreas, confirmadas: AreaConfirmada[], m2PorPoste: Record<string, number> = {}, semResposta: AreaProtegida[] = []): Caso {
   const novos: Vao[] = redeNova(rede);
   const postesNovos = rede.postes.filter((p) => p.novo);
   const semVao = novos.length === 0;
@@ -277,9 +278,13 @@ export function calcularCaso(rede: Rede, base: BaseAreas, confirmadas: AreaConfi
     }
     if (longe) continue;
     if (confirmadas.some((c) => c.aguaId === a.id)) continue; // só a APP confirmada para ESTA água tira o aviso
+    appPossivel(a.nome);
+  }
+  for (const a of semResposta) appPossivel(a.nome);
+  function appPossivel(nome: string) {
     avisos.push({
-      nivel: 'amarelo', codigo: 'APP_POSSIVEL', texto: `Rede nova a menos de 100 m de ${a.nome}. ${TEXTOS.appCampo}`,
-      comoCorrigir: `Confira em campo se a margem de "${a.nome}" é APP; se for, aceite a APP proposta no mapa para ela entrar nos metros e nos hectares.`,
+      nivel: 'amarelo', codigo: 'APP_POSSIVEL', texto: `Rede nova a menos de 100 m de ${nome}. ${TEXTOS.appCampo}`,
+      comoCorrigir: `Confira em campo se a margem de "${nome}" é APP; se for, aceite a APP proposta no mapa para ela entrar nos metros e nos hectares.`,
     });
   }
 

@@ -1,7 +1,12 @@
 // Estado da tela: liga o núcleo aos passos 1 a 3 (KMZ, projeto e confirmação da rede).
 // Não sabe de DOM nem de worker: quem monta a tela passa o leitor do KMZ e o armazém.
-import { lerAreasProtegidas, VERSAO_LEITURA, type BaseAreas } from '../nucleo/areas.ts';
-import { proporApps, refazerApp as refazerAppNoNucleo, confirmarApp as confirmarAppNoNucleo, ERRO_APP_SEM_DESENHO, type AppProposta } from '../nucleo/app.ts';
+import { lerAreasProtegidas, semAcento, VERSAO_LEITURA, type BaseAreas } from '../nucleo/areas.ts';
+import {
+  comMargem, confirmarApp as confirmarAppNoNucleo, ERRO_APP_SEM_DESENHO, ID_RIO_CAD, proporApps, proporRioCad, proporRioManual,
+  refazerApp as refazerAppNoNucleo, resugerir, type AppProposta,
+} from '../nucleo/app.ts';
+import { BORDA_CURTA, ladoDoRio, type MargemRio } from '../nucleo/margem.ts';
+import { acharRiosDxf } from '../nucleo/rio-dxf.ts';
 import { avisosArvores, avisosEmArea, camadasArvores, posicaoDaFoto, type Arvore, type IntervencaoArvore } from '../nucleo/arvores.ts';
 import { montarCamadas, unificar } from '../nucleo/camadas.ts';
 import { calcularCaso, type AreaConfirmada, type Caso } from '../nucleo/caso.ts';
@@ -13,18 +18,26 @@ import { lerDxfGeometria, type DxfGeo } from '../nucleo/dxf.ts';
 import { lerKml } from '../nucleo/kml.ts';
 import { AVISO_SUBTERRANEA, temSubterraneaDxf, temSubterraneaKml } from '../nucleo/subterranea.ts';
 import { conferirEtiquetas, conferirLocal } from '../nucleo/local.ts';
-import { incluirCamada as incluirCamadaNoNucleo, camadasCandidatas, marcarVao as marcarVaoNoNucleo, proporRedeDxf, proporRedeKml } from '../nucleo/rede.ts';
+import { incluirCamada as incluirCamadaNoNucleo, camadasCandidatas, marcarVao as marcarVaoNoNucleo, proporRedeDxf, proporRedeKml, redeNova } from '../nucleo/rede.ts';
+import { G } from '../nucleo/geom.ts';
+import { ERRO_LARGURA_RIO, ERRO_MARGEM_CRUZA, ERRO_MARGEM_CURTA, ERRO_RIO_SEM_REDE, NOME_RIO } from '../regras/textos-margem.ts';
 import type { Aviso, Pt, Rede, Situacao, TipoRede, Vao } from '../nucleo/tipos.ts';
-import type { CasoSalvo } from '../nucleo/caso-salvo.ts';
+import type { AppSalva, CasoSalvo } from '../nucleo/caso-salvo.ts';
 
 export interface Projeto { nome: string; os: string; detalhe: string }
 
 export type RespostaApp = 'pendente' | 'confirmada' | 'recusada';
 /** Uma APP proposta em volta de uma água, com a resposta do projetista. */
-export interface AppDoCaso { proposta: AppProposta; resposta: RespostaApp; erro: string | null }
+/** `revisar`: rio que estava confirmado e voltou a pendente sozinho, porque a rede ou o projeto mudou. */
+export interface AppDoCaso { proposta: AppProposta; resposta: RespostaApp; erro: string | null; revisar?: boolean }
 
-/** O que o clique no mapa faz agora: pôr uma árvore sem GPS, ou acrescentar um vértice da limpeza de faixa. */
-export type ModoMapa = { t: 'arvore'; id: string } | { t: 'limpeza'; pts: Pt[] } | null;
+/**
+ * O que o clique no mapa faz agora: pôr uma árvore sem GPS, acrescentar um vértice da limpeza de faixa, ou um ponto da
+ * margem de um rio (`id` da água; `null`: um rio novo).
+ */
+export type ModoMapa = { t: 'arvore'; id: string } | { t: 'limpeza'; pts: Pt[] } | { t: 'margem'; id: number | null; pts: Pt[] } | null;
+/** Os números de uma APP antes de confirmar: os mesmos que o caso dá depois. */
+export interface MedidasApp { metros: number; hectares: number; ateUc: number | null }
 /** De onde veio o ponto da árvore e o que o site avisou sobre a foto. */
 export interface InfoFoto { aviso: string | null; origem: 'gps' | 'mapa' | null }
 
@@ -54,6 +67,7 @@ export interface Retrato {
   avisosEmArea: Aviso[]; // árvore ou limpeza dentro de área protegida ou APP confirmada (passo 5)
   arvoresSemPonto: number;
   erroArvores: string | null;
+  erroMargem: string | null; // a margem desenhada no mapa não valeu
   malhas: Malha[]; // malhas de faixa de domínio carregadas (DNIT, SOP, ferrovia)
   avisosFaixa: Aviso[]; // faixa de domínio e malhas que faltam (passo 5); vazio sem caso
   erroMalha: string | null;
@@ -89,6 +103,26 @@ export interface Estado {
   reabrirApp(i: number): void;
   /** Só redesenha a APP `i` com outra largura, sem responder (para ver no mapa). */
   refazerApp(i: number, largura: number): void;
+  /** Troca a borda do rio da APP `i` (bolinha arrastada, criada ou apagada) e a marca como ajustada. */
+  mudarMargem(i: number, borda: Pt[]): void;
+  /** Largura do rio, em metros. A borda que a pessoa não ajustou se refaz com ela. */
+  mudarLarguraRio(i: number, metros: number): void;
+  /** O rio passa para o outro lado da borda. */
+  trocarLado(i: number): void;
+  /** Os próximos cliques no mapa desenham a borda de novo; `fecharMargem` (duplo clique) termina. */
+  redesenharMargem(i: number): void;
+  /** Volta à borda que o site sugeriu. Não existe para rio marcado à mão. */
+  voltarSugestao(i: number): void;
+  /** Os próximos cliques no mapa desenham a borda de um rio que o site não achou. */
+  marcarRio(): void;
+  /** Termina a borda que está sendo desenhada. Com menos de 2 pontos, descarta e avisa em `erroMargem`. */
+  fecharMargem(): void;
+  /** Nome do rio do CAD ou marcado à mão; sem "rio", "riacho" ou "córrego", ganha "Rio " na frente. */
+  nomearRio(i: number, nome: string): void;
+  /** Só o rio marcado à mão sai da lista; os outros se recusam. */
+  removerRio(i: number): void;
+  /** Metros, hectares e distância da borda até `uc`. `null` enquanto a APP não tem como ser confirmada. */
+  medidas(i: number, uc: Pt | null): MedidasApp | null;
   mudarM2Poste(id: string, m2: number): void;
   /** Lê o GPS de cada foto e cria uma árvore por foto (poda, sem espécie). Devolve os ids na ordem das fotos. */
   adicionarFotos(fotos: { nome: string; bytes: Uint8Array }[]): string[];
@@ -113,8 +147,14 @@ export interface Estado {
   /**
    * Repõe um caso salvo sobre o projeto aberto, na ordem do estado: camadas incluídas e marcas dos vãos, depois as APPs
    * propostas com as respostas salvas, depois postes, árvores, limpeza e a caixa da etiqueta. Avisa `aoMudar` uma vez.
+   * `outroProjeto`: o arquivo não é o do caso; rio confirmado volta a pendente, porque a margem pode não chegar à rede toda.
    */
-  restaurar(c: CasoSalvo): void;
+  restaurar(c: CasoSalvo, outroProjeto?: boolean): void;
+  /**
+   * O que a pessoa fez nos rios e não está em `apps` agora (a rede nova saiu, a obra está bloqueada): vai no caso salvo
+   * mesmo assim. `rios`: todos os marcados à mão.
+   */
+  riosGuardados(): { rios: NonNullable<CasoSalvo['rios']>; foraDaLista: AppSalva[] };
   /** Volta ao "KMZ carregado, sem projeto": tira projeto, rede e tudo o que veio dele; a base e as malhas ficam. Avisa `aoMudar`. */
   fecharProjeto(): void;
   /**
@@ -161,6 +201,15 @@ export function proximaMarca(v: Vao): { tipo: TipoRede | null; situacao: Situaca
   return { tipo: 'MT', situacao: 'novo' };
 }
 
+const TOL_CLIQUE = 0.05; // metros: o duplo clique repete o último ponto
+
+// a conferência do texto acha a água pelo nome: sem "rio", "riacho" ou "córrego" ela não seria achada
+export function nomeDeRio(nome: string): string {
+  const n = nome.trim().replace(/\s+/g, ' ');
+  if (!n) return NOME_RIO;
+  return /\b(RIO|RIACHO|CORREGO)\b/.test(semAcento(n)) ? n : `Rio ${n}`;
+}
+
 const semExtensao = (nome: string): string => nome.replace(/\.[^./\\]+$/, '');
 const mensagem = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -202,7 +251,13 @@ export function criarEstado(deps: Dependencias = {}): Estado {
   let datasBases: DatasBases = { kmz: null, DNIT: null, SOP: null, FERROVIA: null };
   let contaArvores = 0;
   // respostas dadas, por id da água: sobrevivem a marcar um vão (que propõe as APPs de novo)
-  let respostas = new Map<number, { resposta: RespostaApp; largura: number }>();
+  // `caixa`: a área da rede quando a resposta foi dada (só para rio confirmado)
+  let respostas = new Map<number, { resposta: RespostaApp; largura: number; margem?: MargemRio; caixa?: AppProposta['caixa']; revisar?: true }>();
+  let riosCad: Pt[][] = []; // linhas de rio do DXF
+  let nomeCad = NOME_RIO;
+  let riosManuais: { id: number; nome: string; margem: MargemRio }[] = [];
+  let ultimoRio = ID_RIO_CAD; // o próximo marcado à mão é ultimoRio - 1: número de rio removido não volta
+  let erroMargem: string | null = null;
   let atual: Retrato;
 
   // Contas pesadas guardadas pela entrada: só refazem quando o que elas usam muda (desempenho, revisão final I3).
@@ -215,8 +270,8 @@ export function criarEstado(deps: Dependencias = {}): Estado {
   let memoEmArea: { chave: Chave; avisos: Aviso[] } | null = null;
   const emArea = (): Aviso[] => {
     if (!base || (arvores.length === 0 && limpeza.length === 0)) return [];
-    // a APP confirmada vale pela água, pela largura e pelo recorte (a caixa da rede): é o que dá o polígono
-    const apps0 = apps.filter((a) => a.resposta === 'confirmada').map((a) => [a.proposta.agua.id, a.proposta.largura, ...a.proposta.caixa]);
+    // a APP confirmada vale pela água, pela largura, pela margem do rio e pelo recorte (a caixa da rede): é o que dá o polígono
+    const apps0 = apps.filter((a) => a.resposta === 'confirmada').map((a) => [a.proposta.agua.id, a.proposta.agua.nome, a.proposta.largura, a.proposta.margem, ...a.proposta.caixa]);
     const chave: Chave = [base, limpeza, JSON.stringify([arvores.map((a) => [a.ponto, a.intervencao]), apps0])];
     if (!memoEmArea || !iguais(memoEmArea.chave, chave)) {
       memoEmArea = { chave, avisos: avisosEmArea(arvores, limpeza, [...base.areas, ...confirmadas()]) };
@@ -236,7 +291,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
     base, rede, bloqueio, caso, ocupado, erro, erroPasso, trabalho, kmzNome, projeto, liberado,
     camadas: camadas(),
     apps, appsPendentes: apps.filter((a) => a.resposta === 'pendente').length, m2Postes,
-    arvores, infoFotos, limpeza, modoMapa, erroArvores, malhas, avisosFaixa: faixa, erroMalha, datasBases,
+    arvores, infoFotos, limpeza, modoMapa, erroArvores, erroMargem, malhas, avisosFaixa: faixa, erroMalha, datasBases,
     avisosArvores: avisosArvores(arvores), avisosEmArea: emArea(), arvoresSemPonto: arvores.filter((a) => a.ponto === null).length,
   });
   // a data de uma base só muda depois que ela foi lida e guardada; falha ao gravar a data não muda nada
@@ -247,6 +302,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
   };
   // outro KMZ ou outro projeto: as árvores eram de outra obra
   const limparArvores = () => { arvores = []; infoFotos = {}; limpeza = []; modoMapa = null; erroArvores = null; };
+  const limparRios = () => { riosCad = []; nomeCad = NOME_RIO; riosManuais = []; ultimoRio = ID_RIO_CAD; erroMargem = null; };
   const avisar = () => {
     atual = montar();
     for (const f of [...ouvintes]) f();
@@ -269,29 +325,68 @@ export function criarEstado(deps: Dependencias = {}): Estado {
   const calcular = () => {
     caso = null;
     if (!rede || !base || bloqueio) return;
-    try { caso = calcularCaso(rede, base, confirmadas(), m2Postes); } catch { falhou(); }
+    const semResposta = apps.filter((a) => a.proposta.origem && a.resposta === 'pendente').map((a) => a.proposta.agua);
+    try { caso = calcularCaso(rede, base, confirmadas(), m2Postes, semResposta); } catch { falhou(); }
   };
   // propõe as APPs de novo e devolve as respostas que ainda valem
   function propor() {
     apps = [];
     if (!rede || !base) return;
-    const chave: Chave = [base, desenhoDaRedeNova()];
-    if (!memoApps || !iguais(memoApps.chave, chave)) memoApps = { chave, apps: proporApps(rede, base) };
-    for (const p of memoApps.apps) {
+    const daRede = rede;
+    const chave: Chave = [base, desenhoDaRedeNova(), riosCad];
+    if (!memoApps || !iguais(memoApps.chave, chave)) {
+      const doCad = proporRioCad(riosCad, daRede);
+      memoApps = { chave, apps: [...(doCad ? [doCad] : []), ...proporApps(daRede, base)] };
+    }
+    const doMapa = riosManuais.map((r) => proporRioManual(r.id, r.nome, r.margem, daRede)).filter((p) => p !== null);
+    for (const feita of [...memoApps.apps, ...doMapa]) {
+      const p = feita.origem === 'cad' && feita.agua.nome !== nomeCad ? comNome(feita, nomeCad) : feita;
       const antes = respostas.get(p.agua.id);
       let proposta = p;
       let resposta: RespostaApp = 'pendente';
       if (antes) {
-        proposta = antes.largura === p.largura ? p : refazerAppNoNucleo(p, antes.largura);
         resposta = antes.resposta;
+        // a rede saiu da área em que o rio foi confirmado: a borda pode não chegar lá, a pessoa confere de novo
+        if (resposta === 'confirmada' && antes.margem) {
+          antes.caixa ??= p.caixa;
+          const [v, n] = [antes.caixa, p.caixa];
+          if (n[0] < v[0] || n[1] < v[1] || n[2] > v[2] || n[3] > v[3]) { resposta = 'pendente'; antes.resposta = 'pendente'; antes.revisar = true; }
+        }
+        // a borda que a pessoa ajustou ou confirmou fica; só a sugestão ainda não aceita acompanha a rede
+        if (antes.margem) {
+          proposta = antes.margem.ajustada || resposta === 'confirmada' ? comMargem(p, antes.margem) : resugerir(p, antes.margem.larguraRio, daRede);
+        }
+        if (antes.largura !== proposta.largura) proposta = refazerAppNoNucleo(proposta, antes.largura);
         if (resposta === 'confirmada') {
           try { confirmarAppNoNucleo(proposta); } catch { resposta = 'pendente'; }
         }
       }
-      apps.push({ proposta, resposta, erro: proposta.semDesenho ? ERRO_APP_SEM_DESENHO : null });
+      apps.push({ proposta, resposta, erro: semDesenho(proposta), ...(antes?.revisar ? { revisar: true } : {}) });
     }
   }
-  const guardarResposta = (a: AppDoCaso) => respostas.set(a.proposta.agua.id, { resposta: a.resposta, largura: a.proposta.largura });
+  const comNome = (p: AppProposta, nome: string): AppProposta => ({ ...p, agua: { ...p.agua, nome } });
+  const semDesenho = (p: AppProposta): string | null => (!p.semDesenho ? null : p.margem ? ERRO_MARGEM_CRUZA : ERRO_APP_SEM_DESENHO);
+  const guardarResposta = (a: AppDoCaso) => {
+    const { proposta: p, resposta } = a;
+    delete a.revisar; // a pessoa respondeu ou mexeu
+    respostas.set(p.agua.id, { resposta, largura: p.largura, ...(p.margem ? { margem: p.margem, caixa: p.caixa } : {}) });
+    if (p.origem === 'manual' && p.margem) {
+      const { margem } = p;
+      riosManuais = riosManuais.map((r) => (r.id === p.agua.id ? { ...r, margem } : r));
+    }
+  };
+  // a margem ou a faixa mudou: a resposta de antes não vale mais
+  const trocarProposta = (a: AppDoCaso, p: AppProposta) => {
+    a.proposta = p;
+    a.resposta = 'pendente';
+    a.erro = semDesenho(p);
+    guardarResposta(a);
+    calcular();
+    avisar();
+  };
+  const semRedeNova = (r: Rede): boolean => redeNova(r).length === 0 && !r.postes.some((p) => p.novo); // sem ela não há APP a propor
+  const semRepetidos = (pts: Pt[]): Pt[] => pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > TOL_CLIQUE);
+  const memoMedidas = new WeakMap<AppProposta, { rede: Rede; m2: Record<string, number>; metros: number; hectares: number }>();
 
   function recalcular() {
     bloqueio = null;
@@ -382,7 +477,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         kmzNome = nome;
         rede = null; dxf = null; subterraneas = []; projeto = null; liberado = false; chaveEtiqueta = '';
         bytesProjeto = null; camadasIncluidas = [];
-        respostas = new Map(); m2Postes = {}; limparArvores();
+        respostas = new Map(); m2Postes = {}; limparArvores(); limparRios();
         recalcular();
         if (armazem) {
           let guardou = false;
@@ -440,6 +535,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         let novoDxf: DxfGeo | null = null;
         let detalhe: string;
         let achadas: string[];
+        let rios: Pt[][] = [];
         if (/\.(kml|kmz)$/i.test(nome)) {
           // os kits reais dão o tipo (MT, BT) pelo nome do arquivo: ele vira a pasta de cima
           const pasta = semExtensao(nome);
@@ -451,6 +547,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
           novoDxf = lerDxfGeometria(bytes);
           achadas = temSubterraneaDxf(novoDxf);
           novaRede = proporRedeDxf(novoDxf);
+          rios = acharRiosDxf(bytes);
           detalhe = `${novoDxf.linhas.length} linhas · ${novaRede.postes.length} postes · ${novoDxf.cotas.length} textos de cota`;
         }
         rede = novaRede;
@@ -459,7 +556,8 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         projeto = { nome, os: os.trim(), detalhe };
         bytesProjeto = bytes; camadasIncluidas = [];
         liberado = false; chaveEtiqueta = '';
-        respostas = new Map(); m2Postes = {}; limparArvores();
+        respostas = new Map(); m2Postes = {}; limparArvores(); limparRios();
+        riosCad = rios;
         recalcular();
       } catch (e) {
         erro = mensagem(e); erroPasso = 2;
@@ -504,7 +602,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         a.erro = null;
       } catch (e) {
         a.resposta = 'pendente';
-        a.erro = mensagem(e);
+        a.erro = semDesenho(a.proposta) ?? mensagem(e);
       }
       guardarResposta(a);
       calcular();
@@ -534,11 +632,119 @@ export function criarEstado(deps: Dependencias = {}): Estado {
       if (!a) return;
       if (!Number.isFinite(largura) || largura <= 0) { a.erro = ERRO_LARGURA; avisar(); return; }
       a.proposta = refazerAppNoNucleo(a.proposta, largura);
-      a.erro = a.proposta.semDesenho ? ERRO_APP_SEM_DESENHO : null;
+      a.erro = semDesenho(a.proposta);
       if (a.resposta === 'confirmada') a.resposta = 'pendente'; // a largura mudou: precisa confirmar de novo
       guardarResposta(a);
       calcular();
       avisar();
+    },
+
+    mudarMargem(i, borda) {
+      const a = apps[i];
+      if (!a || !rede) return;
+      const limpa = semRepetidos(borda);
+      if (limpa.length < BORDA_CURTA) return; // a tela não deixa apagar a penúltima bolinha
+      const m = a.proposta.margem;
+      trocarProposta(a, comMargem(a.proposta, { borda: limpa, larguraRio: m?.larguraRio ?? null, lado: m?.lado ?? ladoDoRio(limpa, rede), ajustada: true }));
+    },
+
+    mudarLarguraRio(i, metros) {
+      const a = apps[i];
+      if (!a || !rede) return;
+      if (!Number.isFinite(metros) || metros <= 0) { a.erro = ERRO_LARGURA_RIO; avisar(); return; }
+      const m = a.proposta.margem;
+      if (!m) { a.erro = ERRO_APP_SEM_DESENHO; avisar(); return; } // a fonte não deu borda: só redesenhando
+      if (m.larguraRio === metros) { a.erro = semDesenho(a.proposta); avisar(); return; }
+      trocarProposta(a, m.ajustada ? comMargem(a.proposta, { ...m, larguraRio: metros }) : resugerir(a.proposta, metros, rede));
+    },
+
+    trocarLado(i) {
+      const a = apps[i];
+      const m = a?.proposta.margem;
+      if (!m) return;
+      trocarProposta(a, comMargem(a.proposta, { ...m, lado: m.lado === 1 ? -1 : 1, ajustada: true }));
+    },
+
+    redesenharMargem(i) {
+      const a = apps[i];
+      if (!a) return;
+      erroMargem = null; erroArvores = null;
+      modoMapa = { t: 'margem', id: a.proposta.agua.id, pts: [] };
+      avisar();
+    },
+
+    voltarSugestao(i) {
+      const a = apps[i];
+      if (!a || !rede || a.proposta.origem === 'manual') return;
+      trocarProposta(a, resugerir(a.proposta, a.proposta.margem?.larguraRio ?? null, rede));
+    },
+
+    marcarRio() {
+      if (!rede) return;
+      erroMargem = null; erroArvores = null;
+      if (semRedeNova(rede)) { erroMargem = ERRO_RIO_SEM_REDE; avisar(); return; }
+      modoMapa = { t: 'margem', id: null, pts: [] };
+      avisar();
+    },
+
+    fecharMargem() {
+      if (modoMapa?.t !== 'margem' || !rede) return;
+      const { id } = modoMapa;
+      const borda = semRepetidos(modoMapa.pts);
+      modoMapa = null;
+      if (borda.length < BORDA_CURTA) { erroMargem = ERRO_MARGEM_CURTA; avisar(); return; }
+      erroMargem = null;
+      const lado = ladoDoRio(borda, rede);
+      if (id === null) {
+        if (semRedeNova(rede)) { erroMargem = ERRO_RIO_SEM_REDE; avisar(); return; }
+        riosManuais = [...riosManuais, { id: --ultimoRio, nome: NOME_RIO, margem: { borda, larguraRio: null, lado, ajustada: true } }];
+        recalcular();
+        avisar();
+        return;
+      }
+      const a = apps.find((x) => x.proposta.agua.id === id);
+      if (!a) { avisar(); return; }
+      trocarProposta(a, comMargem(a.proposta, { borda, larguraRio: a.proposta.margem?.larguraRio ?? null, lado, ajustada: true }));
+    },
+
+    nomearRio(i, nome) {
+      const a = apps[i];
+      if (!a?.proposta.origem) return;
+      const novo = nomeDeRio(nome);
+      if (a.proposta.origem === 'cad') nomeCad = novo;
+      else riosManuais = riosManuais.map((r) => (r.id === a.proposta.agua.id ? { ...r, nome: novo } : r));
+      a.proposta = comNome(a.proposta, novo);
+      calcular();
+      avisar();
+    },
+
+    removerRio(i) {
+      const a = apps[i];
+      if (a?.proposta.origem !== 'manual') return;
+      const { id } = a.proposta.agua;
+      riosManuais = riosManuais.filter((r) => r.id !== id);
+      respostas.delete(id);
+      if (modoMapa?.t === 'margem' && modoMapa.id === id) modoMapa = null;
+      recalcular();
+      avisar();
+    },
+
+    medidas(i, uc) {
+      const p = apps[i]?.proposta;
+      if (!p || !rede || !base) return null;
+      let m = memoMedidas.get(p);
+      if (!m || m.rede !== rede || m.m2 !== m2Postes) {
+        try {
+          // a mesma conta do caso, só com esta APP
+          const iv = calcularCaso(rede, { ...base, areas: [], municipios: [] }, [confirmarAppNoNucleo(p)], m2Postes).intervencoes[0];
+          m = { rede, m2: m2Postes, metros: iv ? iv.metros.MT + iv.metros.BT + iv.metros.CONJ : 0, hectares: iv?.hectares ?? 0 };
+          memoMedidas.set(p, m);
+        } catch {
+          return null;
+        }
+      }
+      const ateUc = uc && p.margem ? G.distancia(G.ponto(uc), G.linha(p.margem.borda)) : null;
+      return { metros: m.metros, hectares: m.hectares, ateUc };
     },
 
     mudarM2Poste(id, m2) {
@@ -612,6 +818,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
     cancelarModo() {
       modoMapa = null;
       erroArvores = null;
+      erroMargem = null;
       avisar();
     },
 
@@ -623,7 +830,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         infoFotos = { ...infoFotos, [id]: { aviso: infoFotos[id]?.aviso ?? null, origem: 'mapa' } };
         modoMapa = null;
       } else {
-        modoMapa = { t: 'limpeza', pts: [...modoMapa.pts, p] };
+        modoMapa = { ...modoMapa, pts: [...modoMapa.pts, p] };
       }
       avisar();
     },
@@ -644,7 +851,15 @@ export function criarEstado(deps: Dependencias = {}): Estado {
 
     projetoAberto: () => (projeto && bytesProjeto ? { bytes: bytesProjeto, dxf, camadasIncluidas: [...camadasIncluidas] } : null),
 
-    restaurar(c) {
+    riosGuardados() {
+      const naLista = new Set(apps.map((a) => a.proposta.agua.id));
+      const foraDaLista = [...respostas].filter(([id, a]) => a.margem && !naLista.has(id) && (a.resposta !== 'pendente' || a.margem.ajustada || a.margem.larguraRio !== null)).map(([aguaId, { resposta, largura, margem }]): AppSalva => ({
+        aguaId, resposta, largura, ...(aguaId >= ID_RIO_CAD ? { margem } : {}), ...(aguaId === ID_RIO_CAD && nomeCad !== NOME_RIO ? { nome: nomeCad } : {}),
+      }));
+      return { rios: riosManuais, foraDaLista };
+    },
+
+    restaurar(c, outroProjeto = false) {
       if (!rede || !base || !projeto) return;
       let r = rede;
       const incluidas: { camada: string; tipo: TipoRede }[] = [];
@@ -658,7 +873,16 @@ export function criarEstado(deps: Dependencias = {}): Estado {
       }
       rede = r;
       camadasIncluidas = incluidas;
-      respostas = new Map(c.apps.map((a) => [a.aguaId, { resposta: a.resposta, largura: a.largura }]));
+      const copia = (m: MargemRio): MargemRio => ({ borda: m.borda.map((p) => [p[0], p[1]] as Pt), larguraRio: m.larguraRio, lado: m.lado, ajustada: m.ajustada });
+      riosManuais = (c.rios ?? []).map((x) => ({ id: x.id, nome: x.nome, margem: copia(x.margem) }));
+      nomeCad = c.apps.find((a) => a.aguaId === ID_RIO_CAD)?.nome ?? NOME_RIO;
+      // o número de um rio removido pode ter ficado na escolha do tipo de água
+      ultimoRio = Math.min(ID_RIO_CAD, ...riosManuais.map((x) => x.id), ...Object.keys(c.dados?.tipoAgua ?? {}).map(Number).filter(Number.isFinite));
+      respostas = new Map(c.apps.map((a) => {
+        const margem = a.margem ? copia(a.margem) : riosManuais.find((x) => x.id === a.aguaId)?.margem;
+        const revisar = outroProjeto && a.resposta === 'confirmada' && margem !== undefined;
+        return [a.aguaId, { resposta: revisar ? 'pendente' : a.resposta, largura: a.largura, ...(margem ? { margem } : {}), ...(revisar ? { revisar: true as const } : {}) }];
+      }));
       m2Postes = { ...c.m2Postes };
       arvores = c.arvores.map((a) => ({ ...a, ponto: a.ponto ? [a.ponto[0], a.ponto[1]] as Pt : null }));
       // a foto não vem no caso salvo: não se sabe mais se o ponto veio do GPS
@@ -668,7 +892,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
         if (n) contaArvores = Math.max(contaArvores, Number(n[1]));
       }
       limpeza = c.limpeza.map((l) => l.map((p) => [p[0], p[1]] as Pt));
-      modoMapa = null; erroArvores = null; erro = null; erroPasso = null;
+      modoMapa = null; erroArvores = null; erroMargem = null; erro = null; erroPasso = null;
       recalcular(); // acerta a chave da etiqueta para a rede reposta
       liberado = c.liberado;
       recalcular();
@@ -680,7 +904,7 @@ export function criarEstado(deps: Dependencias = {}): Estado {
       erro = null; erroPasso = null;
       rede = null; dxf = null; subterraneas = []; projeto = null; liberado = false; chaveEtiqueta = '';
       bytesProjeto = null; camadasIncluidas = [];
-      respostas = new Map(); m2Postes = {}; limparArvores();
+      respostas = new Map(); m2Postes = {}; limparArvores(); limparRios();
       recalcular();
       avisar();
     },

@@ -532,3 +532,281 @@ describe('estado: data de carga das bases', () => {
     expect(e.ler().datasBases.kmz).toBeNull();
   });
 });
+
+// ---- Margem do rio (17/12/2026) ----
+import { ERRO_LARGURA_RIO, ERRO_MARGEM_CRUZA, ERRO_MARGEM_CURTA, ERRO_RIO_SEM_REDE, NOME_RIO } from '../src/regras/textos-margem.ts';
+import { ERRO_SEM_LARGURA_RIO } from '../src/nucleo/app.ts';
+import { jpegSemExif } from './jpeg-gps.ts';
+
+// rio reto em x = 500150, a 40 m do fim da rede: com 15 m de largura a borda fica em 500142,5 e a faixa de 50 m pega 17,5 m de rede
+const RIO: AreaProtegida = {
+  id: 7, nome: 'Rio Inventado', pasta: ['Recursos Hídricos - COGERH', 'Rede Hidrográfica'], atributos: {},
+  poligonos: [], linhas: [[[500150, 9499000], [500150, 9501000]]], caixa: [500150, 9499000, 500150, 9501000],
+};
+const linhaRio = (x: number, camada = 'RIO'): Par[] => [[0, 'LINE'], [8, camada], [10, x], [20, 9499800], [11, x], [21, 9500300]];
+const REDE_OBRA: Par[] = [
+  ...lado([500010, 9500050], [500050, 9500050]), ...etiqueta([500030, 9500050]),
+  ...lado([500050, 9500050], [500110, 9500050]), ...etiqueta([500080, 9500050]),
+];
+const BORDA: Pt[] = [[500130, 9499700], [500130, 9500400]];
+async function comRio(extras: Par[] = [], areas: AreaProtegida[] = [RIO]) {
+  const e = criarEstado({ lerAreas: async () => ({ ...BASE, areas }) });
+  await e.carregarKmz(bytesDe('x'), 'Areas_Rev1.kmz');
+  await e.carregarProjeto(dxf([...REDE_OBRA, ...extras]), 'obra.dxf', '0000000001');
+  return e;
+}
+type E = Awaited<ReturnType<typeof comRio>>;
+const app = (e: E, i = 0) => e.ler().apps[i];
+const margem = (e: E, i = 0) => app(e, i).proposta.margem!;
+
+describe('estado: margem do rio', () => {
+  it('a sugestão sai sem largura e não confirma; a largura dá a faixa e põe a borda na beira', async () => {
+    const e = await comRio();
+    e.confirmarApp(0, 30);
+    expect(app(e)).toMatchObject({ resposta: 'pendente', erro: ERRO_SEM_LARGURA_RIO });
+    e.mudarLarguraRio(0, 15);
+    expect(app(e).erro).toBeNull();
+    expect(app(e).proposta.largura).toBe(50);
+    for (const p of margem(e).borda) expect(p[0]).toBeCloseTo(500142.5, 2);
+    e.confirmarApp(0, 50);
+    expect(app(e).resposta).toBe('confirmada');
+    expect(e.ler().caso!.intervencoes[0].metros.MT).toBeCloseTo(17.5, 1);
+  });
+
+  it('largura do rio ruim dá erro e não muda nada', async () => {
+    const e = await comRio();
+    e.mudarLarguraRio(0, 15);
+    for (const v of [Number.NaN, 0, -3]) {
+      e.mudarLarguraRio(0, v);
+      expect(app(e).erro).toBe(ERRO_LARGURA_RIO);
+      expect(margem(e).larguraRio).toBe(15);
+    }
+  });
+
+  it.each([
+    ['mover a borda', (e: E) => e.mudarMargem(0, BORDA)],
+    ['mudar a largura do rio', (e: E) => e.mudarLarguraRio(0, 20)],
+    ['trocar de lado', (e: E) => e.trocarLado(0)],
+    ['mudar a faixa', (e: E) => e.refazerApp(0, 60)],
+    ['voltar à sugestão', (e: E) => e.voltarSugestao(0)],
+  ])('%s depois de confirmar: volta a pendente e não deixa baixar', async (_n, muda) => {
+    const e = await comRio();
+    e.mudarLarguraRio(0, 15);
+    e.confirmarApp(0, 50);
+    expect(() => e.baixarPacote()).not.toThrow();
+    muda(e);
+    expect(app(e).resposta).toBe('pendente');
+    expect(e.ler().caso!.intervencoes).toEqual([]);
+    expect(() => e.baixarPacote()).toThrow(ERRO_APP_PENDENTE);
+  });
+
+  it('a borda ajustada fica igual quando um vão é marcado; a não ajustada se refaz', async () => {
+    const e = await comRio();
+    const ultimo = e.ler().rede!.vaos.find((v) => v.pts.some((p) => p[0] === 500110))!.id;
+    e.mudarLarguraRio(0, 15);
+    const antes = margem(e).borda;
+    e.marcarVao(ultimo, { situacao: 'existente' });
+    expect(margem(e)).toMatchObject({ larguraRio: 15, ajustada: false });
+    expect(margem(e).borda).toHaveLength(antes.length);
+    e.marcarVao(ultimo, { situacao: 'novo' });
+    e.mudarMargem(0, BORDA);
+    e.marcarVao(ultimo, { situacao: 'existente' });
+    e.marcarVao(ultimo, { situacao: 'novo' });
+    expect(margem(e)).toMatchObject({ borda: BORDA, larguraRio: 15, ajustada: true });
+  });
+
+  it('confirmada, continua confirmada se a rede encolhe; se a rede cresce para fora, pede para conferir de novo', async () => {
+    const e = await comRio();
+    const ultimo = e.ler().rede!.vaos.find((v) => v.pts.some((p) => p[0] === 500110))!.id;
+    const primeiro = e.ler().rede!.vaos.find((v) => v.id !== ultimo)!.id;
+    e.mudarLarguraRio(0, 15);
+    e.confirmarApp(0, 50);
+    const borda = margem(e).borda;
+    e.marcarVao(primeiro, { situacao: 'existente' });
+    expect(app(e).resposta).toBe('confirmada');
+    expect(margem(e).borda).toEqual(borda); // o que foi confirmado não muda sozinho
+    e.confirmarApp(0, 50);
+    expect(app(e).revisar).toBeUndefined();
+    e.marcarVao(primeiro, { situacao: 'novo' });
+    expect(app(e)).toMatchObject({ resposta: 'pendente', revisar: true }); // o cartão diz por quê
+    e.confirmarApp(0, 50);
+    expect(app(e).resposta).toBe('confirmada');
+    expect(app(e).revisar).toBeUndefined();
+  });
+
+  it('sem rede nova não deixa marcar um rio: avisa, em vez de guardar um rio que não aparece', async () => {
+    const e = await comRio([], []);
+    for (const v of e.ler().rede!.vaos) e.marcarVao(v.id, { situacao: 'existente' });
+    e.marcarRio();
+    expect(e.ler().modoMapa).toBeNull();
+    expect(e.ler().erroMargem).toBe(ERRO_RIO_SEM_REDE);
+  });
+
+  it('borda que se cruza: erro claro, não confirma, e a borda segue editável', async () => {
+    const e = await comRio();
+    e.mudarLarguraRio(0, 15);
+    e.mudarMargem(0, [[500130, 9500000], [500160, 9500100], [500160, 9500000], [500130, 9500100]]);
+    expect(app(e).erro).toBe(ERRO_MARGEM_CRUZA);
+    e.confirmarApp(0, 50);
+    expect(app(e)).toMatchObject({ resposta: 'pendente', erro: ERRO_MARGEM_CRUZA });
+    e.mudarMargem(0, BORDA);
+    expect(app(e).erro).toBeNull();
+  });
+
+  it('trocar de lado vira o rio e conta como ajuste; voltar à sugestão desfaz', async () => {
+    const e = await comRio();
+    e.mudarLarguraRio(0, 15);
+    const antes = margem(e);
+    e.trocarLado(0);
+    expect(margem(e)).toEqual({ ...antes, lado: -antes.lado, ajustada: true });
+    e.voltarSugestao(0);
+    expect(margem(e)).toEqual(antes);
+  });
+
+  it('medidas de uma APP pendente são as que o caso dá depois de confirmar', async () => {
+    const e = await comRio();
+    expect(e.medidas(0, null)).toBeNull(); // sem a largura do rio não há número que valha
+    e.mudarLarguraRio(0, 15);
+    e.mudarMargem(0, BORDA);
+    const m = e.medidas(0, [500100, 9500000])!;
+    expect(m.ateUc).toBeCloseTo(30, 3);
+    e.confirmarApp(0, 50);
+    const iv = e.ler().caso!.intervencoes[0];
+    expect(m.metros).toBe(iv.metros.MT + iv.metros.BT + iv.metros.CONJ);
+    expect(m.metros).toBeCloseTo(30, 1);
+    expect(m.hectares).toBe(iv.hectares);
+    expect(e.medidas(0, null)).toEqual({ ...m, ateUc: null });
+  });
+
+  it('mover a borda até a árvore refaz o aviso de árvore em APP', async () => {
+    const e = await comRio();
+    const [id] = e.adicionarFotos([{ nome: 'a.jpg', bytes: jpegSemExif() }]);
+    e.colocarArvore(id);
+    e.clicarNoMapa([500085, 9500050]);
+    e.mudarLarguraRio(0, 15);
+    e.confirmarApp(0, 50); // a faixa vai de 500092,5 para a direita: a árvore fica fora
+    expect(e.ler().avisosEmArea).toEqual([]);
+    e.mudarMargem(0, BORDA); // agora vai de 500080
+    e.confirmarApp(0, 50);
+    expect(e.ler().avisosEmArea.map((a) => a.codigo)).toEqual(['ARVORE_EM_AREA']);
+  });
+
+  it('redesenhar: os cliques viram a borda, com o rio do lado de lá da rede', async () => {
+    const e = await comRio();
+    e.mudarLarguraRio(0, 15);
+    e.redesenharMargem(0);
+    expect(e.ler().modoMapa).toEqual({ t: 'margem', id: 7, pts: [] });
+    for (const p of [[500135, 9499900], [500135, 9500200], [500135, 9500200]] as Pt[]) e.clicarNoMapa(p); // o duplo clique repete o último
+    e.fecharMargem();
+    expect(e.ler().modoMapa).toBeNull();
+    expect(margem(e)).toEqual({ borda: [[500135, 9499900], [500135, 9500200]], larguraRio: 15, lado: -1, ajustada: true });
+  });
+
+  it('a obra nova não herda margem nem rio da anterior', async () => {
+    const e = await comRio();
+    e.mudarLarguraRio(0, 15);
+    e.mudarMargem(0, BORDA);
+    marcar(e);
+    expect(e.ler().apps).toHaveLength(2);
+    await e.carregarProjeto(dxf(REDE_OBRA), 'outra.dxf', '0000000002');
+    expect(e.ler().apps).toHaveLength(1);
+    expect(margem(e)).toMatchObject({ larguraRio: null, ajustada: false });
+    marcar(e);
+    expect(app(e, 1).proposta.agua.id).toBe(-2);
+  });
+});
+
+function marcar(e: E) {
+  e.marcarRio();
+  e.clicarNoMapa([500120, 9499900]);
+  e.clicarNoMapa([500120, 9500200]);
+  e.fecharMargem();
+}
+
+describe('estado: rio do CAD e rio marcado à mão', () => {
+  it('o rio do CAD vem antes do da COGERH, num cartão só, com id -1', async () => {
+    const e = await comRio([...linhaRio(500140), ...linhaRio(500160)]);
+    expect(e.ler().apps.map((a) => [a.proposta.agua.id, a.proposta.agua.nome, a.proposta.origem])).toEqual([[-1, NOME_RIO, 'cad'], [7, 'Rio Inventado', undefined]]);
+    expect(app(e).proposta.agua.linhas).toHaveLength(2);
+    expect(app(e).proposta.outrosTrechos).toBe(true);
+    for (const p of margem(e).borda) expect(p[0]).toBeCloseTo(500140, 2);
+  });
+
+  it('rio do CAD a mais de 100 m da rede nova não vira cartão', async () => {
+    expect((await comRio(linhaRio(500215), [])).ler().apps).toEqual([]);
+  });
+
+  it('marcar um rio: dois cliques e fechar dão uma proposta com id -2', async () => {
+    const e = await comRio([], []);
+    e.marcarRio();
+    expect(e.ler().modoMapa).toEqual({ t: 'margem', id: null, pts: [] });
+    e.cancelarModo();
+    marcar(e);
+    expect(e.ler().apps).toHaveLength(1);
+    expect(app(e)).toMatchObject({ resposta: 'pendente', proposta: { origem: 'manual', agua: { id: -2, nome: NOME_RIO } } });
+    e.mudarLarguraRio(0, 5);
+    expect(margem(e).borda).toEqual([[500120, 9499900], [500120, 9500200]]); // a borda da pessoa não anda
+    e.confirmarApp(0, 30);
+    expect(e.ler().caso!.intervencoes[0].metros.MT).toBeCloseTo(20, 1);
+    e.voltarSugestao(0); // não existe para rio marcado à mão
+    expect(app(e).resposta).toBe('confirmada');
+  });
+
+  it('com um clique só: erro e nenhuma proposta', async () => {
+    const e = await comRio([], []);
+    e.marcarRio();
+    e.clicarNoMapa([500120, 9499900]);
+    e.clicarNoMapa([500120, 9499900]);
+    e.fecharMargem();
+    expect(e.ler().erroMargem).toBe(ERRO_MARGEM_CURTA);
+    expect(e.ler().apps).toEqual([]);
+    e.marcarRio();
+    expect(e.ler().erroMargem).toBeNull();
+  });
+
+  it('remover só o marcado à mão, e o número dele não volta', async () => {
+    const e = await comRio();
+    marcar(e);
+    e.removerRio(0);
+    expect(e.ler().apps).toHaveLength(2);
+    e.removerRio(1);
+    expect(e.ler().apps.map((a) => a.proposta.agua.id)).toEqual([7]);
+    marcar(e);
+    expect(app(e, 1).proposta.agua.id).toBe(-3);
+  });
+
+  it.each([['Beltrano', 'Rio Beltrano'], ['Riacho Fundo', 'Riacho Fundo'], ['Córrego do Sítio', 'Córrego do Sítio'], ['  ', NOME_RIO], ['Riozinho', 'Rio Riozinho']])('nome "%s" vira "%s"', async (digitado, fica) => {
+    const e = await comRio(linhaRio(500140));
+    e.mudarLarguraRio(0, 15);
+    e.confirmarApp(0, 50);
+    e.nomearRio(0, digitado);
+    expect(app(e).proposta.agua.nome).toBe(fica);
+    expect(e.ler().caso!.intervencoes[0].area.nome).toBe(`APP ${fica}`);
+    e.nomearRio(1, digitado); // o da COGERH não muda de nome
+    expect(app(e, 1).proposta.agua.nome).toBe('Rio Inventado');
+  });
+
+  it('o nome e a resposta ficam quando um vão é marcado', async () => {
+    const e = await comRio(linhaRio(500140), []);
+    e.nomearRio(0, 'Beltrano');
+    marcar(e);
+    e.nomearRio(1, 'Riacho Fundo');
+    e.recusarApp(1);
+    e.marcarVao(e.ler().rede!.vaos[0].id, { tipo: 'BT', situacao: 'novo' });
+    expect(e.ler().apps.map((a) => [a.proposta.agua.nome, a.resposta])).toEqual([['Rio Beltrano', 'pendente'], ['Riacho Fundo', 'recusada']]);
+  });
+});
+
+describe('estado: aviso do rio sem resposta', () => {
+  const possiveis = (e: E) => e.ler().caso!.avisos.filter((a) => a.codigo === 'APP_POSSIVEL').length;
+  it('rio do CAD e marcado à mão avisam enquanto estão pendentes', async () => {
+    const e = await comRio(linhaRio(500140), []);
+    expect(possiveis(e)).toBe(1);
+    marcar(e);
+    expect(possiveis(e)).toBe(2);
+    e.recusarApp(0);
+    e.mudarLarguraRio(1, 5);
+    e.confirmarApp(1, 30);
+    expect(possiveis(e)).toBe(0);
+  });
+});
