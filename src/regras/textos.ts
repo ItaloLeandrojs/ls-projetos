@@ -35,6 +35,7 @@ export const PORQUE_AVISO: Record<string, string> = {
   CRUZA_LINHA: 'Sem polígono, o site não calcula metros nem hectares nessa travessia.',
   MUNICIPIO_INCERTO: 'O município define quem licencia em alguns casos.',
   POSTE_A_CONFIRMAR: 'Um poste a mais ou a menos muda a área e a conta do caso.',
+  ETIQUETA_SEM_POSTE: 'Um poste novo a menos muda a área, a conta do caso e a relação dos postes.',
   SEM_REDE_NOVA: 'Sem rede nova marcada, o site não tem o que cruzar com as áreas protegidas.',
   CALCULO_FALHOU: 'Sem a conta, o site não sabe que áreas a rede nova cruza: o kit sairia sem elas.',
   AREA_NAO_CONFERIDA: 'Sem conferir, o site não sabe se a rede nova cruza a área: o processo dela pode faltar no kit.',

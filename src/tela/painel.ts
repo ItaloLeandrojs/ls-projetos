@@ -42,7 +42,7 @@ const PASSOS = [
   { n: 6, titulo: 'Baixar' },
   { n: 7, titulo: 'Conferir um zip' },
 ] as const;
-export const AVISOS_DA_REDE = new Set(['POSTE_A_CONFIRMAR', 'SEM_REDE_NOVA', 'VAO_SEM_TIPO', 'VAO_ETIQUETA', 'CAMADA_FORA_DO_PADRAO']); // aparecem no passo 3 e de novo no 5
+export const AVISOS_DA_REDE = new Set(['POSTE_A_CONFIRMAR', 'ETIQUETA_SEM_POSTE', 'SEM_REDE_NOVA', 'VAO_SEM_TIPO', 'VAO_ETIQUETA', 'CAMADA_FORA_DO_PADRAO']); // aparecem no passo 3 e de novo no 5
 // avisos das árvores que vão ao memorial: aparecem também no passo 5 e no resumo
 const AVISOS_ARVORE_NO_CASO = new Set(['ARVORE_CARNAUBA', 'ARVORE_SEM_ESPECIE']);
 const ERRO_M2_TELA = 'Os m² do poste precisam ser um número, zero ou maior.';
@@ -137,6 +137,7 @@ const TITULO_AVISO: Record<string, string> = {
   CRUZA_LINHA: 'Área só em linha',
   MUNICIPIO_INCERTO: 'Município incerto',
   POSTE_A_CONFIRMAR: 'Poste a confirmar',
+  ETIQUETA_SEM_POSTE: 'Etiqueta de poste novo sem poste',
   SEM_REDE_NOVA: 'Nenhuma rede nova marcada',
   APP_POSSIVEL: 'Possível APP',
   PROXIMA: 'Perto, sem cruzar',

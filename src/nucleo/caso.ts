@@ -225,6 +225,15 @@ export function calcularCaso(rede: Rede, base: BaseAreas, confirmadas: AreaConfi
       comoCorrigir: `No mapa, confira ${aConfirmar === 1 ? 'o ponto sem nome' : `os ${aConfirmar} pontos sem nome`} do KML de rede: se não for poste novo, tire o ponto do KML e abra o arquivo de novo.`,
     });
   }
+  const semPoste = rede.etiquetasSemPoste ?? [];
+  if (semPoste.length > 0) {
+    const lista = semPoste.map((e) => `${e.texto} (em ${Math.round(e.ponto[0])},${Math.round(e.ponto[1])})`).join('; ');
+    avisos.push({
+      nivel: 'amarelo', codigo: 'ETIQUETA_SEM_POSTE',
+      texto: `${semPoste.length === 1 ? 'Uma etiqueta de poste novo não ficou ligada a um poste só dela' : `${semPoste.length} etiquetas de poste novo não ficaram ligadas a um poste só delas`}: ${lista}`,
+      comoCorrigir: 'A contagem de postes novos pode estar a menos. No CAD, confira a seta e a coordenada escrita nessa etiqueta e abra o arquivo de novo.',
+    });
+  }
   for (const iv of intervencoes) {
     if (iv.orgao === null) {
       avisos.push({

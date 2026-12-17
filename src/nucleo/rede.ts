@@ -5,7 +5,8 @@
 import type { BlocoDxf, CotaDxf, DxfGeo, TextoDxf } from './dxf.ts';
 import { BLOCOS_POSTE } from '../regras/postes.ts';
 import { G } from './geom.ts';
-import type { Feicao, Poste, Pt, Rede, Situacao, TipoRede, Vao } from './tipos.ts';
+import { copiaDaSugestao } from './sugestao.ts';
+import type { EtiquetaSemPoste, Feicao, Poste, Pt, Rede, Situacao, TipoRede, Vao } from './tipos.ts';
 
 // Três regras decididas pelo Italo em 14/11/2026, depois de ver os DXFs reais:
 // (1) azul solto e sem etiqueta é legenda, não rede nova; (2) cota sem pontas casando acha o vão pelo meio e pelo comprimento;
@@ -76,11 +77,21 @@ function corEfetiva(l: { camada: string; cor: number | null }, d: DxfGeo): numbe
 
 interface Lado { id: string; camada: string; cor: number | null; pts: [Pt, Pt] }
 
-// todos os lados de todas as linhas, com id estável
+// o desenho sem os textos, cotas e setas da sugestão de aterramento; as linhas e os blocos ficam, porque os ids são a ordem
+// deles no arquivo: quem os percorre (lados, simbolosDePoste, postesDoDxf) pula os da cópia
+function semSugestao(d: DxfGeo): DxfGeo {
+  const c = copiaDaSugestao(d);
+  if (c.textos.size === 0) return d;
+  return { ...d, textos: d.textos.filter((t) => !c.textos.has(t)), cotas: d.cotas.filter((x) => !c.cotas.has(x)), setas: d.setas?.filter((s) => !c.setas.has(s)) };
+}
+
+// todos os lados de todas as linhas da obra, com id estável
 function lados(d: DxfGeo): Lado[] {
+  const copia = copiaDaSugestao(d).linhas;
   const r: Lado[] = [];
   let n = 0;
   for (const l of d.linhas) {
+    if (copia.has(l)) { n += Math.max(0, l.pts.length - 1); continue; }
     for (let i = 0; i + 1 < l.pts.length; i++) r.push({ id: `v${++n}`, camada: l.camada, cor: l.cor, pts: [l.pts[i], l.pts[i + 1]] });
   }
   return r;
@@ -439,6 +450,7 @@ const ehBlocoPoste = (b: BlocoDxf): boolean => sem(b.camada).includes('POSTE') |
 // dela decide; sem seta, a coordenada escrita nela; só depois o símbolo mais perto do texto. Nos DXFs reais a cauda fica a
 // até 3,4 m do texto e a ponta a até 5,2 m do símbolo.
 const RAIO_CAUDA = 5; // m: cauda da seta até a caixa do texto
+const RAIO_CAUDA_LONGE = 10; // m: cauda mais longe, que só vale quando o resto não resolve (caso real: 6,8 m)
 const RAIO_PONTA = 6; // m: ponta da seta até o símbolo
 const TOL_COORD_POSTE = 3; // m: coordenada escrita até o símbolo (a mesma folga dos rótulos da SOP)
 const RAIO_COORD_SOLTA = 12; // m: coordenada num texto só dela até a caixa da etiqueta (nos DXFs reais, até 9,9 m)
@@ -446,30 +458,41 @@ const COLUNA_COORD = 3; // m: a coordenada solta fica na mesma coluna da etiquet
 const RE_TIPO_POSTE = /(?:^|\))\s*\d{3,4}\/\d{1,2}/;
 const ENTRELINHA = 1.67; // altura da linha do MTEXT, em alturas de letra
 
+// o ponto visto do texto: origem no ponto dele, x ao longo da escrita, y para cima das letras
+function noTexto(t: DxfGeo['textos'][number], p: Pt): Pt {
+  const dx = p[0] - t.ponto[0], dy = p[1] - t.ponto[1];
+  if (!t.rotacao) return [dx, dy];
+  const c = Math.cos(t.rotacao), s = Math.sin(t.rotacao);
+  return [dx * c + dy * s, dy * c - dx * s];
+}
+
 // distância do ponto à caixa do texto (o ponto do texto é o canto de cima, à esquerda; largura estimada pelas letras)
 function distCaixaTexto(t: DxfGeo['textos'][number], p: Pt): number {
   const h = t.altura ?? 0;
   const largura = Math.max(0, ...t.linhas.map((l) => l.length)) * 0.8 * h;
-  const dx = Math.max(t.ponto[0] - p[0], 0, p[0] - t.ponto[0] - largura);
-  const dy = Math.max(t.ponto[1] - t.linhas.length * ENTRELINHA * h - p[1], 0, p[1] - t.ponto[1]);
+  const [x, y] = noTexto(t, p);
+  const dx = Math.max(-x, 0, x - largura);
+  const dy = Math.max(-t.linhas.length * ENTRELINHA * h - y, 0, y);
   return Math.hypot(dx, dy);
 }
 
 type Etiqueta = DxfGeo['textos'][number];
-interface Pistas { pontas: Pt[]; coord: Pt | null }
+// afastadas: pontas das setas com a cauda a até RAIO_CAUDA_LONGE, ou encostada em outro texto que não é de poste (nome do
+// poste, observação). Não decidem sozinhas: só separam duas etiquetas no mesmo poste e evitam criar poste no lugar do texto
+interface Pistas { pontas: Pt[]; afastadas: Pt[]; coord: Pt | null }
 
 // o que cada etiqueta de poste diz do lugar dele: as pontas das setas que saem dela e a coordenada escrita, na própria
 // etiqueta ou num texto só com a coordenada, que é da etiqueta de poste mais perto na mesma coluna
 function pistasDasEtiquetas(d: DxfGeo): Map<Etiqueta, Pistas> {
   const dePoste = d.textos.filter((t) => t.linhas.some((l) => RE_TIPO_POSTE.test(l)));
-  const r = new Map<Etiqueta, Pistas>(dePoste.map((t) => [t, { pontas: [], coord: coordDaEtiqueta(t.linhas) }]));
+  const r = new Map<Etiqueta, Pistas>(dePoste.map((t) => [t, { pontas: [], afastadas: [], coord: coordDaEtiqueta(t.linhas) }]));
   const donoDaSolta = new Map<Etiqueta, Etiqueta>();
   for (const c of d.textos) {
     if (c.linhas.length === 0 || !c.linhas.every((l) => RE_COORD.test(l))) continue;
     let dono: Etiqueta | null = null, menor = Infinity;
     for (const t of dePoste) {
       const dist = distCaixaTexto(t, c.ponto);
-      if (Math.abs(t.ponto[0] - c.ponto[0]) <= COLUNA_COORD && dist <= RAIO_COORD_SOLTA && dist < menor) { dono = t; menor = dist; }
+      if (Math.abs(noTexto(t, c.ponto)[0]) <= COLUNA_COORD && dist <= RAIO_COORD_SOLTA && dist < menor) { dono = t; menor = dist; }
     }
     if (!dono) continue;
     donoDaSolta.set(c, dono);
@@ -478,11 +501,17 @@ function pistasDasEtiquetas(d: DxfGeo): Map<Etiqueta, Pistas> {
   // cada seta é do texto mais perto da cauda dela; a da coordenada solta é da etiqueta dona
   for (const s of d.setas ?? []) {
     let dono: Etiqueta | null = null, menor = Infinity;
+    let dePosteAoLado: Etiqueta | null = null, menorDePoste = Infinity;
     for (const t of d.textos) {
       const dist = distCaixaTexto(t, s.cauda);
-      if (dist <= RAIO_CAUDA && dist < menor) { dono = donoDaSolta.get(t) ?? t; menor = dist; }
+      if (dist > RAIO_CAUDA_LONGE) continue;
+      const e = donoDaSolta.get(t) ?? t;
+      if (dist < menor) { dono = e; menor = dist; }
+      if (dist < menorDePoste && r.has(e)) { dePosteAoLado = e; menorDePoste = dist; }
     }
-    if (dono) r.get(dono)?.pontas.push(s.ponta);
+    const certa = menor <= RAIO_CAUDA && dono ? r.get(dono) : undefined;
+    if (certa) certa.pontas.push(s.ponta);
+    else if (dePosteAoLado) r.get(dePosteAoLado)!.afastadas.push(s.ponta);
   }
   return r;
 }
@@ -504,22 +533,65 @@ function coordDaEtiqueta(linhas: string[]): Pt | null {
   return null;
 }
 
-function postesDoDxf(d: DxfGeo, ls: Lado[]): Poste[] {
-  const postes: Poste[] = d.blocos
+// de onde veio o poste da etiqueta, da prova mais forte para a mais fraca
+type Degrau = 0 | 1 | 2; // seta, coordenada escrita, símbolo mais perto
+interface Ligacao { t: Etiqueta; p: Poste; degrau: Degrau }
+
+const textoDaEtiqueta = (t: Etiqueta) => t.linhas.join(' ').replace(/\s+/g, ' ').trim();
+// número do poste ou coordenada na etiqueta: duas com o mesmo texto são o mesmo poste etiquetado duas vezes
+const temIdentidade = (t: Etiqueta) => t.linhas.some((l) => RE_COORD.test(l) || /^P?\d+$/i.test(l.trim()));
+
+// Duas etiquetas no mesmo poste (17/12/2026, coordenada copiada do vizinho numa obra real): fica a de prova mais forte; a
+// outra vai para o poste da seta afastada dela. O que não se resolve volta em `sobras`, para o site avisar.
+function separarRepetidas(ligacoes: Ligacao[], simbolos: Poste[], pistas: Map<Etiqueta, Pistas>): { ligacoes: Ligacao[]; sobras: Etiqueta[] } {
+  const porPoste = new Map<Poste, Ligacao[]>();
+  for (const l of ligacoes) porPoste.set(l.p, [...(porPoste.get(l.p) ?? []), l]);
+  const afastadas = (t: Etiqueta) => pistas.get(t)?.afastadas ?? [];
+  const fora = new Set<Ligacao>();
+  const sobras: Etiqueta[] = [];
+  for (const grupo of [...porPoste.values()]) {
+    if (grupo.length < 2) continue;
+    // empate: sai primeiro quem tem para onde ir; depois vale a última do arquivo, como sempre foi
+    const [fica, ...saem] = [...grupo].reverse().sort((a, b) => a.degrau - b.degrau || Math.sign(afastadas(a.t).length) - Math.sign(afastadas(b.t).length));
+    for (const l of saem) {
+      const outro = simboloMaisPerto(simbolos.filter((q) => !porPoste.has(q)), afastadas(l.t), RAIO_PONTA);
+      if (outro) { l.p = outro; porPoste.set(outro, [l]); continue; }
+      fora.add(l);
+      if (textoDaEtiqueta(l.t) !== textoDaEtiqueta(fica.t) || !temIdentidade(l.t)) sobras.push(l.t);
+    }
+  }
+  return { ligacoes: ligacoes.filter((l) => !fora.has(l)), sobras };
+}
+
+function postesDoDxf(bruto: DxfGeo, ls: Lado[]): { postes: Poste[]; etiquetasSemPoste: EtiquetaSemPoste[] } {
+  const copia = copiaDaSugestao(bruto);
+  const d = semSugestao(bruto);
+  const lidos = bruto.blocos
     .filter(ehBlocoPoste)
-    .map((b, i) => ({ id: `p${i + 1}`, ponto: b.ponto, numero: null, novo: false, coordEscrita: null, etiqueta: null }));
-  const simbolos = [...postes];
+    .map((b, i) => ({ daCopia: copia.blocos.has(b), poste: { id: `p${i + 1}`, ponto: b.ponto, numero: null, novo: false, coordEscrita: null, etiqueta: null } as Poste }));
+  const simbolos = lidos.filter((x) => !x.daCopia).map((x) => x.poste);
+  const daCopia = lidos.filter((x) => x.daCopia).map((x) => x.poste);
+  const postes = [...simbolos];
   const pistas = pistasDasEtiquetas(d);
-  let n = simbolos.length;
+  const sobras: Etiqueta[] = [];
+  const ligacoes: Ligacao[] = [];
+  let n = lidos.length;
   for (const t of d.textos) {
     if (!t.linhas.some((l) => RE_POSTE_NOVO.test(l))) continue;
-    const { pontas, coord } = pistas.get(t) ?? { pontas: [], coord: null };
+    const { pontas, afastadas, coord } = pistas.get(t) ?? { pontas: [], afastadas: [], coord: null };
     const naPonta = simbolos.filter((q) => pontas.some((x) => distP(q.ponto, x) <= RAIO_PONTA));
     // dois símbolos na ponta da seta: a coordenada escrita desempata
-    let p = (coord && simboloMaisPerto(naPonta, [coord], TOL_COORD_POSTE))
-      ?? simboloMaisPerto(naPonta, pontas, RAIO_PONTA)
-      ?? (coord && simboloMaisPerto(simbolos, [coord], TOL_COORD_POSTE))
-      ?? simboloMaisPerto(simbolos, [t.ponto], RAIO_TEXTO_POSTE);
+    let p = (coord && simboloMaisPerto(naPonta, [coord], TOL_COORD_POSTE)) ?? simboloMaisPerto(naPonta, pontas, RAIO_PONTA);
+    let degrau: Degrau = 0;
+    if (!p && coord) { p = simboloMaisPerto(simbolos, [coord], TOL_COORD_POSTE); degrau = 1; }
+    if (!p) {
+      p = simboloMaisPerto(simbolos, [t.ponto], RAIO_TEXTO_POSTE);
+      degrau = 2;
+      // etiqueta escrita só na sugestão de aterramento: o poste dela é o da cópia, e não um poste da obra que esteja perto
+      const naCopia = copia.letraDaCopia(t) ? simboloMaisPerto(daCopia, [t.ponto], RAIO_TEXTO_POSTE) : null;
+      if (naCopia && (!p || distP(naCopia.ponto, t.ponto) < distP(p.ponto, t.ponto))) { sobras.push(t); continue; }
+      p ??= simboloMaisPerto(simbolos, afastadas, RAIO_PONTA);
+    }
     if (!p) {
       // sem símbolo perto: nasce na ponta mais perto do vão mais perto (até 30 m), senão no ponto do texto
       let ponto: Pt = t.ponto;
@@ -534,6 +606,10 @@ function postesDoDxf(d: DxfGeo, ls: Lado[]): Poste[] {
       p = { id: `p${++n}`, ponto, numero: null, novo: false, coordEscrita: null, etiqueta: null };
       postes.push(p);
     }
+    ligacoes.push({ t, p, degrau });
+  }
+  const separadas = separarRepetidas(ligacoes, simbolos, pistas);
+  for (const { t, p } of separadas.ligacoes) {
     p.novo = true;
     p.etiqueta = t.ponto;
     const ultima = /^P?(\d+)$/i.exec((t.linhas[t.linhas.length - 1] ?? '').trim());
@@ -541,7 +617,7 @@ function postesDoDxf(d: DxfGeo, ls: Lado[]): Poste[] {
     const escrita = coordDaEtiqueta(t.linhas); // só a da própria etiqueta, como sempre foi
     if (escrita) p.coordEscrita = escrita;
   }
-  return postes;
+  return { postes, etiquetasSemPoste: [...sobras, ...separadas.sobras].map((t) => ({ texto: textoDaEtiqueta(t), ponto: t.ponto })) };
 }
 
 // Rede em camada fora do padrão (decisão do Italo, 01/12/2026, medida nos DXFs reais em 02/12): um lado vira vão
@@ -565,7 +641,10 @@ function posteAPoste([a, b]: [Pt, Pt], postes: Pt[], grade: GradePontos): boolea
   return grade.perto(a).some((i) => distP(a, postes[i]) <= TOL_PONTA_POSTE && pb.some((j) => j !== i));
 }
 
-const simbolosDePoste = (d: DxfGeo): Pt[] => d.blocos.filter(ehBlocoPoste).map((b) => b.ponto);
+const simbolosDePoste = (d: DxfGeo): Pt[] => {
+  const copia = copiaDaSugestao(d).blocos;
+  return d.blocos.filter((b) => ehBlocoPoste(b) && !copia.has(b)).map((b) => b.ponto);
+};
 const tipoDoLado = (l: Lado) => tipoDaCamada(l.camada) ?? tipoNoNome(l.camada);
 
 // lados já aceitos, para ver se outro lado os repete (pelas pontas)
@@ -596,7 +675,8 @@ function lerLados(d: DxfGeo): { todos: Lado[]; ls: Lado[]; fora: Set<string>; et
   }
   // (b) sinal de rede; a etiqueta conta depois da ordem de destino (vão padrão primeiro)
   const ls1 = todos.filter((l) => tipoDaCamada(l.camada) !== null || candidatos.has(l.id));
-  const et1 = etiquetar(d, ls1, tipoDoLado, candidatos);
+  const limpo = semSugestao(d);
+  const et1 = etiquetar(limpo, ls1, tipoDoLado, candidatos);
   const fora = new Set<string>();
   // (c)
   for (const l of ls1) {
@@ -610,14 +690,14 @@ function lerLados(d: DxfGeo): { todos: Lado[]; ls: Lado[]; fora: Set<string>; et
   const ls = ls1.filter((l) => tipoDaCamada(l.camada) !== null || fora.has(l.id));
   // as etiquetas e cotas só mudam se caiu candidato que tinha alguma; senão vale a conta de (b)
   const caiuMarcado = [...candidatos].some((id) => !fora.has(id) && (et1.recebidos.has(id) || et1.r.has(id)));
-  const etiquetas = caiuMarcado ? etiquetar(d, ls, tipoDoLado, fora) : et1;
+  const etiquetas = caiuMarcado ? etiquetar(limpo, ls, tipoDoLado, fora) : et1;
   return { todos, ls, fora, etiquetas, aceitos };
 }
 
 export function proporRedeDxf(d: DxfGeo): Rede {
   const { ls, fora, etiquetas } = lerLados(d);
-  const postes = postesDoDxf(d, ls.filter((l) => !fora.has(l.id)));
-  return { origem: 'dxf', vaos: juntarConjugadas(paraVaos(d, ls, tipoDoLado, ls, simbolosDePoste(d), fora, etiquetas)), postes };
+  const { postes, etiquetasSemPoste } = postesDoDxf(d, ls.filter((l) => !fora.has(l.id)));
+  return { origem: 'dxf', vaos: juntarConjugadas(paraVaos(d, ls, tipoDoLado, ls, simbolosDePoste(d), fora, etiquetas)), postes, ...(etiquetasSemPoste.length ? { etiquetasSemPoste } : {}) };
 }
 
 // camadas fora do padrão que ainda têm lado de 5 m ou mais fora da rede proposta (e que não repete um vão dela):
@@ -632,7 +712,7 @@ export function camadasCandidatas(d: DxfGeo): string[] {
 export function incluirCamada(r: Rede, d: DxfGeo, camada: string, tipo: TipoRede): Rede {
   const ls = lados(d).filter((l) => l.camada === camada);
   const ids = new Set(r.vaos.map((v) => v.id));
-  const novos = paraVaos(d, ls, () => tipo, [...r.vaos, ...ls], simbolosDePoste(d)).filter((v) => !ids.has(v.id));
+  const novos = paraVaos(semSugestao(d), ls, () => tipo, [...r.vaos, ...ls], simbolosDePoste(d)).filter((v) => !ids.has(v.id));
   return { ...r, vaos: juntarConjugadas([...r.vaos, ...novos]) };
 }
 

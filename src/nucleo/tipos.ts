@@ -14,6 +14,8 @@ export interface Vao {
 }
 // aConfirmar: poste proposto sem prova (ponto sem nome no KML de rede); o caso pede a confirmação no mapa
 export interface Poste { id: string; ponto: Pt; numero: string | null; novo: boolean; coordEscrita: Pt | null; etiqueta: Pt | null; aConfirmar?: boolean }
-export interface Rede { origem: 'dxf' | 'kml'; vaos: Vao[]; postes: Poste[] }
+// etiquetasSemPoste: etiqueta de poste novo que o site não conseguiu ligar a um poste só dela (o caso avisa)
+export interface EtiquetaSemPoste { texto: string; ponto: Pt }
+export interface Rede { origem: 'dxf' | 'kml'; vaos: Vao[]; postes: Poste[]; etiquetasSemPoste?: EtiquetaSemPoste[] }
 export type Nivel = 'verde' | 'amarelo' | 'vermelho';
 export interface Aviso { nivel: Nivel; codigo: string; texto: string; comoCorrigir: string }

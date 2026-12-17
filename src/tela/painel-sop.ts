@@ -118,8 +118,8 @@ export function dataValida(s: string): boolean {
   return d.getUTCFullYear() === a && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
 }
 
-/** Obra sem vão novo: o procedimento da Enel (Rev 02) não trata de poste sozinho; a forma de declarar foi perguntada à Enel. */
-const TEXTO_SO_POSTE = 'A obra só tem poste novo, sem rede nova. Poste dentro da faixa de domínio (20 m de cada lado do eixo na pista simples, 30 m na dupla) também precisa da permissão da SOP, mas o site ainda não monta esse processo: confirme com a Enel como declarar a ocupação e faça os documentos à mão.';
+/** Obra sem vão novo: poste em rede existente, só paralelismo, é dispensado pela Enel (e-mail de 21/10/2026, confirmado em 17/12/2026). */
+const TEXTO_SO_POSTE = 'A obra só tem poste novo, sem rede nova. Se o poste entra em rede existente, no mesmo traçado e em paralelismo com a rodovia, a Enel dispensa o processo da SOP, mesmo sem atender às distâncias da NT 01.1 (orientação de 21/10/2026). Se for travessia ou se o traçado mudar, confirme com a Enel antes.';
 
 /** O aviso FAIXA_DOMINIO que vem de uma malha da SOP (o órgão vai entre parênteses no "como corrigir"). */
 export const temFaixaSop = (avisos: Aviso[]): boolean => avisos.some((a) => a.codigo === 'FAIXA_DOMINIO' && a.comoCorrigir.includes('(SOP)'));

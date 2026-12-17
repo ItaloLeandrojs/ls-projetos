@@ -7,7 +7,7 @@ import { linhasDoTexto } from './mtext.ts';
 
 export interface LinhaDxf { camada: string; cor: number | null; pts: Pt[] }
 export interface BlocoDxf { camada: string; nome: string; ponto: Pt }
-export interface TextoDxf { camada: string; linhas: string[]; ponto: Pt; cor: number | null; altura?: number }
+export interface TextoDxf { camada: string; linhas: string[]; ponto: Pt; cor: number | null; altura?: number; /** inclinação, em radianos; ausente = reto */ rotacao?: number }
 /** Seta (LEADER): ponta = primeiro vértice (no poste), cauda = último (junto do texto). */
 export interface SetaDxf { ponta: Pt; cauda: Pt }
 export interface CotaDxf { camada: string; estilo: string; modelo: string; p1: Pt; p2: Pt; medida: number }
@@ -52,13 +52,20 @@ interface Entidade {
   y14: number
   fechada: boolean
   altura: number
+  graus: number
   pts: Pt[]
 }
 
 const nova = (tipo: string): Entidade => ({
   tipo, camada: '', cor: null, papel: false, x: 0, y: 0, x2: 0, y2: 0, nome: '', bruto: '', continuacao: '',
-  estilo: '', medida: 0, x13: 0, y13: 0, x14: 0, y14: 0, fechada: false, altura: 0, pts: [],
+  estilo: '', medida: 0, x13: 0, y13: 0, x14: 0, y14: 0, fechada: false, altura: 0, graus: 0, pts: [],
 });
+
+// inclinação do texto: no MTEXT a direção (códigos 11 e 21) vale; no TEXT esse código é outra coisa e vale o ângulo (50)
+function inclinacao(e: Entidade): number | undefined {
+  const r = e.tipo === 'MTEXT' && (e.x2 !== 0 || e.y2 !== 0) ? Math.atan2(e.y2, e.x2) : (e.graus * Math.PI) / 180;
+  return Number.isFinite(r) && Math.hypot(Math.sin(r), Math.cos(r) - 1) > 1e-6 ? r : undefined;
+}
 
 const TIPOS = ['LINE', 'LWPOLYLINE', 'POLYLINE', 'INSERT', 'TEXT', 'MTEXT', 'DIMENSION', 'LEADER'];
 
@@ -113,9 +120,11 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
         blocos.push({ camada: e.camada, nome: e.nome, ponto: [e.x, e.y] });
         break;
       case 'TEXT':
-      case 'MTEXT':
-        textos.push({ camada: e.camada, linhas: linhasDoTexto(e.continuacao + e.bruto), ponto: [e.x, e.y], cor: e.cor, ...(e.altura > 0 ? { altura: e.altura } : {}) });
+      case 'MTEXT': {
+        const rotacao = inclinacao(e);
+        textos.push({ camada: e.camada, linhas: linhasDoTexto(e.continuacao + e.bruto), ponto: [e.x, e.y], cor: e.cor, ...(e.altura > 0 ? { altura: e.altura } : {}), ...(rotacao !== undefined ? { rotacao } : {}) });
         break;
+      }
       case 'LEADER':
         if (e.pts.length >= 2) setas.push({ ponta: e.pts[0], cauda: e.pts[e.pts.length - 1] });
         break;
@@ -228,6 +237,9 @@ export function lerDxfGeometria(bytes: Uint8Array): DxfGeo {
         break;
       case '40':
         if (ent.tipo === 'TEXT' || ent.tipo === 'MTEXT') ent.altura = Number(valor);
+        break;
+      case '50':
+        if (ent.tipo === 'TEXT' || ent.tipo === 'MTEXT') ent.graus = Number(valor);
         break;
       case '42':
         if (ent.tipo === 'DIMENSION') ent.medida = Number(valor);

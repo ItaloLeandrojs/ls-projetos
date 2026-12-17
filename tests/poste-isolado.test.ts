@@ -69,6 +69,76 @@ describe('etiqueta de poste novo ligada ao poste certo', () => {
   });
 });
 
+describe('duas etiquetas no mesmo poste: nenhuma some calada', () => {
+  const OUTRO: Pt = [500200, 9600000];
+  const dupla = (extra: Partial<DxfGeo> = {}): DxfGeo => ({
+    versao: 'AC1027', linhas: [], cotas: [],
+    blocos: [CERTO, OUTRO].map((ponto) => ({ camada: 'LINHABT', nome: 'PI', ponto })),
+    textos: [
+      { ...t(['(1)600/12 N1', '(500100,9600000)', 'P1'], [500110, 9600010]), altura: 1 },
+      { ...t(['(1)600/12 N2', '(500100,9600000)', 'P2'], [500160, 9600010]), altura: 1 }, // coordenada copiada da P1
+    ],
+    setas: [{ ponta: CERTO, cauda: [500109, 9600008] }, { ponta: [500199, 9600001], cauda: [500181, 9600008] }], // a da P2 sai a uns 8 m do texto
+    ...extra,
+  });
+  it('a seta afastada leva a etiqueta ao poste dela', () => {
+    const r = proporRedeDxf(dupla());
+    expect(r.postes.map((p) => [p.numero, p.novo])).toEqual([['1', true], ['2', true]]);
+    expect(r.etiquetasSemPoste ?? []).toEqual([]);
+  });
+  it('vale também quando a etiqueta de coordenada errada vem antes no arquivo', () => {
+    const d = dupla();
+    d.textos.reverse();
+    expect(proporRedeDxf(d).postes.map((p) => p.numero)).toEqual(['1', '2']);
+  });
+  it('sem seta que resolva, o poste fica com uma e a outra é avisada', () => {
+    const d = dupla();
+    d.setas!.pop();
+    const r = proporRedeDxf(d);
+    expect(r.postes.map((p) => p.numero)).toEqual(['1', null]);
+    expect(r.etiquetasSemPoste).toEqual([{ texto: '(1)600/12 N2 (500100,9600000) P2', ponto: [500160, 9600010] }]);
+  });
+  it('cauda encostada numa observação ao lado: a seta ainda serve para separar as duas', () => {
+    const d = dupla();
+    d.textos.push({ ...t(['OBS: POSTE SEM REDE'], [500180, 9600009]), altura: 1 });
+    expect(proporRedeDxf(d).postes.map((p) => p.numero)).toEqual(['1', '2']);
+  });
+  it('sem símbolo perto do texto, a seta afastada vale antes de criar um poste no lugar do texto', () => {
+    const d = dupla();
+    d.textos = [{ ...t(['(1)600/12 N2', 'P2'], [500160, 9600030]), altura: 1 }, { ...t(['P2 BIS'], [500175, 9600028]), altura: 1 }];
+    d.setas = [{ ponta: [500199, 9600001], cauda: [500177, 9600027] }];
+    const r = proporRedeDxf(d);
+    expect(r.postes).toHaveLength(2);
+    expect(r.postes[1]).toMatchObject({ ponto: OUTRO, novo: true, numero: '2' });
+  });
+  it('a mesma etiqueta repetida no mesmo poste é uma só, sem aviso', () => {
+    const d = dupla({ setas: [] });
+    d.textos[1] = { ...d.textos[0], ponto: [500112, 9600020] };
+    expect(proporRedeDxf(d).etiquetasSemPoste ?? []).toEqual([]);
+  });
+});
+
+describe('texto inclinado', () => {
+  it('a cauda da seta é medida no fim do texto inclinado, e não como se ele fosse reto', () => {
+    const d = obra({ setas: [{ ponta: CERTO, cauda: [500066, 9599984] }] }); // 20 m abaixo do ponto: é o fim do texto a -90 graus
+    d.textos = [{ ...t(['(1)600/12 N1'], [500065, 9600004]), altura: 2, rotacao: -Math.PI / 2 }];
+    expect(novos(d)).toEqual([CERTO]);
+  });
+  it('o leitor traz a inclinação do TEXT (graus) e do MTEXT (direção)', () => {
+    const pares: [number, string | number][] = [
+      [0, 'SECTION'], [2, 'ENTITIES'],
+      [0, 'TEXT'], [8, 'D'], [10, 1], [20, 2], [40, 1.7], [1, 'a'], [50, 450], [11, 7], [21, 7],
+      [0, 'MTEXT'], [8, 'D'], [10, 1], [20, 2], [40, 1.7], [1, 'b'], [11, 0], [21, -1], [31, 0],
+      [0, 'MTEXT'], [8, 'D'], [10, 1], [20, 2], [40, 1.7], [1, 'c'], [11, 1], [21, 0], [31, 0],
+      [0, 'ENDSEC'], [0, 'EOF'],
+    ];
+    const d = lerDxfGeometria(new TextEncoder().encode(pares.map(([c, v]) => `${c}\n${v}`).join('\n') + '\n'));
+    expect(Math.sin(d.textos[0].rotacao!)).toBeCloseTo(1, 9);
+    expect(d.textos[1].rotacao).toBeCloseTo(-Math.PI / 2, 9);
+    expect(d.textos[2].rotacao).toBeUndefined();
+  });
+});
+
 describe('leitura das setas do DXF', () => {
   it('LEADER: o primeiro vértice é a ponta e o último é a cauda; a da folha de impressão fica fora', () => {
     const pares: [number, string | number][] = [

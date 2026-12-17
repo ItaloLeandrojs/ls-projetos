@@ -351,6 +351,14 @@ describe('calcularCaso', () => {
     expect(caso.intervencoes[0].hectares).toBeCloseTo(0.0002856, 10);
   });
 
+  it('etiqueta de poste novo sem poste: amarelo ETIQUETA_SEM_POSTE com o texto e o lugar', () => {
+    const r = { ...rede([vao('a', 'BT', [pt(10, 50), pt(55, 50)])]), etiquetasSemPoste: [{ texto: '(1)600/12 N2 P2', ponto: [500160.4, 9600010.2] as Pt }] };
+    const aviso = calcularCaso(r, base([]), []).avisos.find((a) => a.codigo === 'ETIQUETA_SEM_POSTE');
+    expect(aviso?.nivel).toBe('amarelo');
+    expect(aviso?.texto).toContain('(1)600/12 N2 P2 (em 500160,9600010)');
+    expect(calcularCaso(rede([vao('a', 'BT', [pt(10, 50), pt(55, 50)])]), base([]), []).avisos.map((a) => a.codigo)).not.toContain('ETIQUETA_SEM_POSTE');
+  });
+
   it('vão novo sem tipo: vermelho VAO_SEM_TIPO dizendo quantos ficaram fora da conta', () => {
     const uc = area('UC Inventada', UC_ESTADUAL, 0, 0, 100, 100);
     const semTipo = (id: string, pts: Pt[]): Vao => ({ id, pts, camada: 'C', tipo: null, situacao: 'novo', motivo: '' });

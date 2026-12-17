@@ -135,11 +135,14 @@ describe('painel da SOP', () => {
     expect(t).toContain('esquerdo');
   });
 
-  it('obra só de poste novo: diz que o site não monta esse processo, e não que a rede passa longe da faixa', () => {
+  it('obra só de poste novo: fala da dispensa da Enel, e não que a rede passa longe da faixa', () => {
     const p = montar({ r: retrato({ rede: { ...REDE, vaos: [], postes: [poste('P1', [263, 8])] } }) });
     expect(el().querySelector<HTMLElement>('[data-sop]')!.hidden).toBe(false);
     const t = el().textContent!;
     expect(t).toContain('só tem poste novo');
+    expect(t).toContain('a Enel dispensa o processo da SOP');
+    expect(t).toContain('Se for travessia ou se o traçado mudar, confirme com a Enel antes.');
+    expect(t).not.toContain('ainda não monta');
     expect(t).not.toContain('não entra na faixa');
     expect(p.legenda()).toBe('só poste novo');
   });
