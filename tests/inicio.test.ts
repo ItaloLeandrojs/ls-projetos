@@ -17,7 +17,7 @@ describe('início do LS Projetos', () => {
     montar();
     const cartoes = [...el.querySelectorAll<HTMLButtonElement>('button.cartao-ferr')];
     expect(cartoes.map((c) => c.dataset.ferramenta)).toEqual(['licencas', 'mapa']);
-    expect(cartoes.map((c) => c.querySelector('h2')!.textContent)).toEqual(['Licenças e autorizações', 'Mapa de situação']);
+    expect(cartoes.map((c) => c.querySelector('.titulo')!.textContent)).toEqual(['Licenças e autorizações', 'Mapa de situação']);
     const etiquetas = [...cartao('licencas').querySelectorAll('.etiquetas span')].map((s) => s.textContent);
     expect(etiquetas).toEqual(['Licença ambiental', 'Travessia SOP', 'Paralelismo SOP']);
     expect(el.querySelector('h1')!.textContent).toBe('O que vamos fazer hoje?');
@@ -39,6 +39,9 @@ describe('início do LS Projetos', () => {
     expect(document.activeElement).toBe(cartao('licencas'));
     ini.esconder();
     expect(el.hidden).toBe(true);
+    ini.mostrar('mapa');
+    expect(document.activeElement).toBe(cartao('mapa'));
+    expect(el.querySelector('button h2, button h1')).toBeNull();
   });
 
   it('avisarMapa põe um alerta no cartão do mapa, sem repetir', () => {

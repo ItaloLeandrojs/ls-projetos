@@ -30,15 +30,15 @@ const comSvg = (classe: string, svg: string): HTMLElement => {
   return s;
 };
 
-export function criarInicio(el: HTMLElement, deps: DepsInicio): { mostrar(): void; esconder(): void; avisarMapa(texto: string): void } {
+export function criarInicio(el: HTMLElement, deps: DepsInicio): { mostrar(foco?: Ferramenta['id']): void; esconder(): void; avisarMapa(texto: string): void } {
   el.classList.add('inicio');
   const acao: Record<Ferramenta['id'], () => void> = { licencas: () => deps.aoLicencas(), mapa: () => deps.aoMapa() };
 
   const caixas = FERRAMENTAS.map((f) => h('div', { class: 'caixa-ferr', 'data-ferramenta-caixa': f.id },
-    h('button', { type: 'button', class: 'cartao-ferr', 'data-ferramenta': f.id, 'aria-describedby': `ferr-${f.id}-texto`, onclick: acao[f.id] },
+    h('button', { type: 'button', class: 'cartao-ferr', 'data-ferramenta': f.id, onclick: acao[f.id] },
       comSvg('pict', f.icone),
-      h('h2', {}, f.titulo),
-      h('span', { class: 'texto', id: `ferr-${f.id}-texto` }, f.texto),
+      h('span', { class: 'titulo' }, f.titulo), // dentro de botão só cabe texto corrido: título é span, não h2
+      h('span', { class: 'texto' }, f.texto),
       h('span', { class: 'etiquetas' }, ...f.etiquetas.map((t) => h('span', {}, t))),
       h('span', { class: 'abrir' }, 'Abrir', comSvg('seta', SETA)))));
 
@@ -52,9 +52,10 @@ export function criarInicio(el: HTMLElement, deps: DepsInicio): { mostrar(): voi
       h('div', { class: 'cartoes-ferr' }, ...caixas)));
 
   return {
-    mostrar() {
+    // o foco volta ao cartão de onde a pessoa saiu (do Mapa, cai no cartão do Mapa)
+    mostrar(foco = 'licencas') {
       el.hidden = false;
-      el.querySelector<HTMLElement>('button.cartao-ferr')?.focus();
+      el.querySelector<HTMLElement>(`button.cartao-ferr[data-ferramenta="${foco}"]`)?.focus();
     },
     esconder() { el.hidden = true; },
     avisarMapa(texto) {

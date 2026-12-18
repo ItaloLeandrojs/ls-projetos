@@ -210,7 +210,7 @@ export const OBRIGATORIOS_KIT = {
 
 // caso salvo em arquivo local (desenho §6)
 export const TEXTOS_CASO_SALVO = {
-  naoEhCaso: 'Este arquivo não é um caso salvo do Kit Ambiental.',
+  naoEhCaso: 'Este arquivo não é um caso salvo de Licenças e autorizações.',
   versaoNova: 'Este caso foi salvo por uma versão mais nova do site.',
   // brief da Tarefa 17: hash do projeto diferente do salvo
   outroProjeto: 'este caso foi salvo com outro arquivo de projeto; confira a rede',

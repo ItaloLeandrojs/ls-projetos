@@ -936,6 +936,8 @@ svg.mapa .satelite image { pointer-events: none; }
 /* enquanto o site lê a obra guardada, nada da obra aparece: só o fundo do Início (antes a tela do Kit piscava ao recarregar) */
 body[data-carregando] .app, body[data-carregando] .entrada, body[data-carregando] .tela-mapa { visibility: hidden; }
 body[data-carregando] { background: var(--fundo); }
+/* o código do mapa baixa na 1ª vez: enquanto isso a obra não aparece por trás */
+body[data-tela="mapa"] .app { visibility: hidden; }
 .inicio { position: fixed; inset: 0; z-index: 45; overflow-y: auto; background: var(--fundo); display: grid; grid-template-rows: auto 1fr; padding: 0 48px 32px; }
 .inicio[hidden] { display: none; }
 .inicio-topo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 26px 0; }
@@ -958,7 +960,7 @@ body[data-carregando] { background: var(--fundo); }
 .cartao-ferr .pict { width: 56px; height: 56px; display: grid; place-items: center; background: var(--tinta); color: #fff; border-radius: 10px; }
 .cartao-ferr .pict svg { width: 30px; height: 30px; }
 .cartao-ferr .pict svg.larga { width: 42px; height: 27px; }
-.cartao-ferr h2 { margin: 6px 0 0; font: 650 22px var(--fonte-titulo); }
+.cartao-ferr .titulo { display: block; margin: 6px 0 0; font: 650 22px var(--fonte-titulo); }
 .cartao-ferr .texto { color: var(--texto-2); font-size: 14.5px; }
 .cartao-ferr .etiquetas { display: flex; flex-wrap: wrap; gap: 6px; align-self: start; }
 .cartao-ferr .etiquetas span { font-size: 12.5px; padding: 2px 9px; border: 1px solid var(--linha); border-radius: 99px; color: var(--texto-2); }

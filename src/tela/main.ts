@@ -215,15 +215,15 @@ function montarCasca(): void {
   // Início do LS Projetos: um cartão por ferramenta; o site sempre abre nele
   const inicio = criarInicio(document.getElementById('inicio')!, {
     aoLicencas: () => { inicio.esconder(); casca.mostrarEntrada(true); },
-    aoMapa: () => { inicio.esconder(); abrirMapa(irAoInicio, () => inicio.avisarMapa(ERRO_MAPA_SEM_CODIGO)); },
+    aoMapa: () => { inicio.esconder(); abrirMapa(() => irAoInicio('mapa'), () => inicio.avisarMapa(ERRO_MAPA_SEM_CODIGO)); },
   });
-  function irAoInicio(): void {
+  function irAoInicio(foco: 'licencas' | 'mapa' = 'licencas'): void {
     document.getElementById('entrada')!.hidden = true;
     document.getElementById('tela-mapa')!.hidden = true;
     document.body.dataset.tela = 'inicio';
     document.querySelector('.app')!.setAttribute('inert', '');
     delete document.body.dataset.carregando;
-    inicio.mostrar();
+    inicio.mostrar(foco);
   }
   const entrada = criarEntrada(document.getElementById('entrada')!, {
     guardar: guardarSozinho,

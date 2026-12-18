@@ -41,7 +41,7 @@ describe('caso salvo', () => {
   });
 
   it('JSON de outra coisa lança o erro', () => {
-    const erro = 'Este arquivo não é um caso salvo do Kit Ambiental.';
+    const erro = 'Este arquivo não é um caso salvo de Licenças e autorizações.';
     expect(() => lerCasoSalvo('isto não é json')).toThrow(erro);
     expect(() => lerCasoSalvo('{"a":1}')).toThrow(erro);
     expect(() => lerCasoSalvo('[]')).toThrow(erro);
@@ -88,6 +88,6 @@ describe('caso salvo: margem do rio', () => {
   });
 
   it('rios que não é lista é recusado', () => {
-    expect(() => lerCasoSalvo(JSON.stringify({ ...exemplo(), rios: 'x' }))).toThrow('Este arquivo não é um caso salvo do Kit Ambiental.');
+    expect(() => lerCasoSalvo(JSON.stringify({ ...exemplo(), rios: 'x' }))).toThrow('Este arquivo não é um caso salvo de Licenças e autorizações.');
   });
 });

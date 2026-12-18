@@ -1221,7 +1221,7 @@ describe('estado da Parte 2: margem do rio no caso salvo', () => {
     const { base, kit } = await aberto();
     const antes = resumo(base);
     await kit.abrirCaso(texto);
-    expect(kit.ler().erro).toBe('Este arquivo não é um caso salvo do Kit Ambiental.');
+    expect(kit.ler().erro).toBe('Este arquivo não é um caso salvo de Licenças e autorizações.');
     expect(resumo(base)).toEqual(antes);
   });
 });
