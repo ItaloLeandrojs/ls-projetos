@@ -2,8 +2,9 @@
 // Tela do mapa de situação dentro do LS Projetos: monta a marcação, o estado, o painel, a prévia e o arrasto
 // na primeira vez que a tela abre. O kit carrega este arquivo só quando a pessoa escolhe o mapa na entrada.
 import type { Buscar, Indice } from '../nucleo/base.ts';
+import { ligarAnimacao } from './animacao.ts';
 import { ligarArrasto, FATOR_ZOOM } from './arrasto.ts';
-import { criarEstado, type Estado } from './estado.ts';
+import { caixaDoDetalheNaTela, criarEstado, type Estado } from './estado.ts';
 import { ligarGavetas } from './gavetas.ts';
 import { idMapa, MARCACAO_MAPA } from './marcacao.ts';
 import { montarPainel } from './painel.ts';
@@ -40,12 +41,17 @@ function montar(raiz: HTMLElement): void {
   const vista = ligarArrasto(palco, estado);
   const painel = montarPainel(estado, vista, FATOR_ZOOM, raiz);
 
-  // a prévia só é refeita quando muda o que ela mostra
+  // movimento: cartão das etapas, traço ao abrir e fio nos ajustes (sem movimento se a pessoa pediu menos)
+  const menosMovimento = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const animacao = ligarAnimacao(raiz, menosMovimento);
+  estado.aoEtapa((x) => animacao.etapa(x));
+
+  // a prévia só é refeita quando muda o que ela mostra; devolve o SVG novo quando trocou
   let mostrado: unknown = null;
-  function mostrarPrevia(e: Estado) {
+  function mostrarPrevia(e: Estado): SVGSVGElement | null {
     palco.classList.toggle('ocupado', e.ocupado);
     const fonte = e.desenho ?? (e.arquivo && !e.obra ? e.candidatos : null);
-    if (fonte === mostrado) return;
+    if (fonte === mostrado) return null;
     mostrado = fonte;
     let svg: SVGSVGElement | null = null;
     if (e.desenho) {
@@ -62,6 +68,7 @@ function montar(raiz: HTMLElement): void {
       svg.setAttribute('role', 'img');
       palco.replaceChildren(svg);
     } else palco.replaceChildren();
+    return svg;
   }
 
   const gavetas = ligarGavetas($('doca'));
@@ -74,7 +81,8 @@ function montar(raiz: HTMLElement): void {
       gavetas.fechar();
     }
     painel.mostrar(e);
-    mostrarPrevia(e);
+    const svgNovo = mostrarPrevia(e);
+    animacao.mudou({ ocupado: e.ocupado, aviso: e.aviso, desenho: e.desenho, detalhe: caixaDoDetalheNaTela(e) }, svgNovo);
   });
   painel.mostrar(estado.ler());
 
