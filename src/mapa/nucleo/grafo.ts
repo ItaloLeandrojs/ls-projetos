@@ -1,3 +1,4 @@
+import { encaixar, type Encaixe } from './indice-segmentos.ts';
 import type { Aresta, Base, Janela, Pt } from './tipos.ts';
 
 export interface PontoRede { nome: string; ponto: Pt; tipo: 'cidade' | 'obra' }
@@ -94,23 +95,6 @@ function maiorComponente(arestas: Aresta[]): Aresta[] {
   let qual = 0;
   for (const [r, t] of tamanho) if (t > maior) [maior, qual] = [t, r];
   return arestas.filter((a) => raiz(a.a) === qual);
-}
-
-interface Encaixe { aresta: Aresta; ao: number; q: Pt; dist: number } // ao: metros de desenho desde a ponta a
-
-function encaixar(p: Pt, arestas: Aresta[]): Encaixe | null {
-  let melhor: Encaixe | null = null;
-  for (const aresta of arestas) {
-    let ao = 0;
-    for (let k = 1; k < aresta.pts.length; k++) {
-      const { t, q } = projetar(p, aresta.pts[k - 1], aresta.pts[k]);
-      const l = distancia(aresta.pts[k - 1], aresta.pts[k]);
-      const dist = distancia(p, q);
-      if (!melhor || dist < melhor.dist) melhor = { aresta, ao: ao + t * l, q, dist };
-      ao += l;
-    }
-  }
-  return melhor;
 }
 
 // corta as arestas nos pontos encaixados; m de cada parte na proporção do comprimento desenhado
