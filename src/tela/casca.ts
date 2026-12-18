@@ -221,7 +221,8 @@ export function criarCasca(deps: DepsCasca): Casca {
     deps.aoMostrarEntrada?.();
     app.setAttribute('inert', '');
     coluna.abrirPorCima(false);
-    entrada.querySelector<HTMLElement>('button:not([disabled])')?.focus();
+    // o foco vai para o 1º caminho (Começar obra nova), não para o LS da barra preta que volta ao Início
+    (entrada.querySelector<HTMLElement>('.entrada-miolo button:not([disabled])') ?? entrada.querySelector<HTMLElement>('button:not([disabled])'))?.focus();
   }
 
   // ---------- teclas ----------
