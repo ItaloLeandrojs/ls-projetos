@@ -1,4 +1,5 @@
 import { encaixar, type Encaixe } from './indice-segmentos.ts';
+import { lembrar } from './lembrar.ts';
 import type { Aresta, Base, Janela, Pt } from './tipos.ts';
 
 export interface PontoRede { nome: string; ponto: Pt; tipo: 'cidade' | 'obra' }
@@ -290,7 +291,10 @@ function segmentoTocaJanela(p: Pt, q: Pt, j: Janela): boolean {
 
 const tocaJanela = (pts: Pt[], j: Janela) => pts.some((p, k) => k > 0 && segmentoTocaJanela(pts[k - 1], p, j));
 
-export function montarRede(base: Base, pontos: PontoRede[], janela: Janela, mPorU: number): Rede {
+// a rede não depende do detalhe nem do crédito: mexer só neles não refaz a rede
+export const montarRede = lembrar(montarRedeAgora, (base, pontos, janela, mPorU) => ({ objetos: [base], valores: [pontos, janela, mPorU] }), 2);
+
+function montarRedeAgora(base: Base, pontos: PontoRede[], janela: Janela, mPorU: number): Rede {
   const componente = maiorComponente(base.arestas);
   const encaixes = pontos.map((p) => {
     const e = encaixar(p.ponto, componente);

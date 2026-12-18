@@ -7,6 +7,7 @@ import { textoCoordenada } from './obra.ts';
 import {
   bloco, candidatosEmVolta, colocaEmVolta, larguraTexto, localDaObra, Ocupacao, textoKm, textosDasSaidas, type Texto,
 } from './rotulos.ts';
+import { lembrar } from './lembrar.ts';
 import { saidas } from './saidas.ts';
 import { tracar } from './tracado.ts';
 import type { Alfinete, Base, Canto, Estradinha, Janela, Primitiva, Pt, PtU, Quadro } from './tipos.ts';
@@ -157,9 +158,16 @@ export const referencias = (alfinetes: Alfinete[], obra: Pt): Alfinete[] =>
   alfinetes.filter((a) => a.nome !== '' && !a.doGoogle && !(a.ponto[0] === obra[0] && a.ponto[1] === obra[1]));
 
 // comporDetalhe calcula as viradas com viradas(chegada, terra); a tela usa a mesma função para a lista
-export function comporDetalhe(e: {
-  base: Base; obra: Pt; alfinetes: Alfinete[]; ligados: string[]; quadro: Quadro; detalhe: EntradaDetalhe;
-}): Primitiva[] {
+type EntradaComporDetalhe = { base: Base; obra: Pt; alfinetes: Alfinete[]; ligados: string[]; quadro: Quadro; detalhe: EntradaDetalhe };
+
+// o detalhe não depende da área do mapa geral nem do crédito: afastar, aproximar, arrastar a área e o crédito
+// não refazem o detalhe
+export const comporDetalhe = lembrar(comporDetalheAgora, (e: EntradaComporDetalhe) => ({
+  objetos: [e.base, e.detalhe.terra, e.detalhe.chegada, e.alfinetes],
+  valores: [e.obra, e.ligados, e.quadro, e.detalhe.opcoes],
+}), 2);
+
+function comporDetalheAgora(e: EntradaComporDetalhe): Primitiva[] {
   const { terra, opcoes } = e.detalhe;
   // caminho sugerido ainda não aceito: o desenho é o de sem caminho, e o caminho entra só na prévia
   const chegada = opcoes.sugestaoPendente ? null : e.detalhe.chegada;
