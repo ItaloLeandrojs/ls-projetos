@@ -14,6 +14,9 @@ import { escala, escalaNaCaixa, MEDIDAS } from '../nucleo/medidas.ts';
 import { candidatosObra, escolherObra as obraAutomatica, type CandidatoObra } from '../nucleo/obra.ts';
 import type { ArquivoGoogle, Base, Canto, Desenho, Estradinha, Janela, Lugar, Primitiva, Pt, PtU, Quadro } from '../nucleo/tipos.ts';
 
+/** Etapas do cartão da tela ao abrir um arquivo ou escolher a obra: cada aviso diz que a etapa começou (as anteriores
+ * terminaram). pronto: desenho publicado; escolher: arquivo sem obra, esperando a escolha. */
+export type Etapa = 'ler' | 'estradas' | 'rota' | 'desenho' | 'pronto' | 'escolher';
 export type Sugestao = 'nenhuma' | 'pendente' | 'aceita' | 'recusada';
 export interface Estado {
   arquivo: ArquivoGoogle | null; obra: Pt | null; candidatos: CandidatoObra[];
@@ -230,6 +233,10 @@ export function criarEstado(buscar: Buscar) {
     ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false, detalhe: DETALHE_VAZIO,
   };
   const ouvintes: ((e: Estado) => void)[] = [];
+  const ouvintesEtapa: ((e: Etapa) => void)[] = [];
+  const etapa = (x: Etapa) => {
+    for (const f of ouvintesEtapa) f(x);
+  };
   let base: Base | null = null;
   let cobre: Janela | null = null; // área em que a base carregada vale
   let terra: Estradinha[] | null = null;
@@ -491,9 +498,13 @@ export function criarEstado(buscar: Buscar) {
 
   // obra nova: área proposta de novo, detalhe refeito do zero e ajustes de texto limpos
   async function comObra(e: Escolhas, obra: Pt): Promise<void> {
+    etapa('estradas');
     const { b, janela } = await areaProposta(e, obra);
+    etapa('rota');
     const detalhe = await detalheDaObra(b, e.arquivo!, obra, e.quadro);
+    etapa('desenho');
     await aplicar({ ...e, obra, janela, ajustes: {}, detalhe }, 'tudo');
+    etapa('pronto'); // aplicar que dá erro não chega aqui: a fila vira aviso
   }
 
   // arquivo novo: tudo do zero; com a obra marcada no arquivo, já compõe
@@ -504,7 +515,10 @@ export function criarEstado(buscar: Buscar) {
     };
     const auto = obraAutomatica(arquivo);
     if (auto) await comObra(novo, auto.ponto);
-    else await aplicar(novo, 'tudo'); // sem obra: a prévia mostra a rota e os candidatos
+    else {
+      await aplicar(novo, 'tudo'); // sem obra: a prévia mostra a rota e os candidatos
+      etapa('escolher');
+    }
   }
 
   const comJanela = (f: (j: Janela, e: Escolhas) => Janela) =>
@@ -529,12 +543,18 @@ export function criarEstado(buscar: Buscar) {
       ouvintes.push(f);
     },
 
+    aoEtapa(f: (e: Etapa) => void): void {
+      ouvintesEtapa.push(f);
+    },
+
     abrirArquivo(bytes: Uint8Array): Promise<void> {
+      etapa('ler');
       return executar(async () => abrirLido(lerArquivoGoogle(bytes)));
     },
 
     // o arquivo já lido (no navegador a leitura do KML fica na página: o DOMParser não existe no worker)
     abrirArquivoLido(arquivo: ArquivoGoogle): Promise<void> {
+      etapa('ler');
       return executar(async () => abrirLido(arquivo));
     },
 

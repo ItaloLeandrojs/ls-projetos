@@ -5,7 +5,7 @@
 // - chaves clicadas (lugar, virada, referência, detalhe, crédito): ficam como clicadas até o pedido terminar.
 import { lerArquivoGoogle } from '../nucleo/kml.ts';
 import type { ArquivoGoogle, Desenho, Janela, PtU, Quadro } from '../nucleo/tipos.ts';
-import { comAjuste, desenhoAjustado, type Ajustes, type Estado, type EstadoDaTela } from './estado.ts';
+import { comAjuste, desenhoAjustado, type Ajustes, type Estado, type EstadoDaTela, type Etapa } from './estado.ts';
 
 /** O que a tela do mapa (painel, arrasto, prévia) usa do estado: criarEstado e a ponte têm esta cara. */
 export type TelaDoMapa = Omit<EstadoDaTela, 'retrato' | 'abrirArquivoLido' | 'avisarErro'>;
@@ -20,7 +20,7 @@ export interface WorkerLike {
 export const ERRO_CALCULO = 'O cálculo do mapa parou. Recarregue a página para continuar';
 
 // métodos que o worker atende: os que voltam quando o mapa fica pronto e os imediatos (não esperam a fila)
-export type MetodoFila = Exclude<keyof EstadoDaTela, 'ler' | 'aoMudar' | 'retrato' | 'ajustarTexto' | 'desfazerAjustes' | 'abrirArquivo'>;
+export type MetodoFila = Exclude<keyof EstadoDaTela, 'ler' | 'aoMudar' | 'aoEtapa' | 'retrato' | 'ajustarTexto' | 'desfazerAjustes' | 'abrirArquivo'>;
 export type PedidoAoWorker =
   | { seq: number; metodo: MetodoFila; args: unknown[] }
   | { seq: number; imediato: 'ajustarTexto'; args: [string, PtU, { janela: Janela; quadro: Quadro }] }
@@ -33,7 +33,8 @@ export type RespostaDoWorker =
     versao: number; // muda quando o desenho, o semAjustes ou os ajustes mudam
     imediatos: number; // último ajuste/desfazer que o worker já aplicou
   }
-  | { tipo: 'feito'; seq: number };
+  | { tipo: 'feito'; seq: number }
+  | { tipo: 'etapa'; etapa: Etapa }; // cartão da tela ao abrir: o worker avisa cada etapa que começa
 
 // o ajuste guarda a área e o quadro do desenho em que o nome foi arrastado
 type Imediato = { seq: number; tipo: 'ajuste'; id: string; centro: PtU; janela: Janela; quadro: Quadro } | { seq: number; tipo: 'desfazer' };
@@ -54,6 +55,10 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
   const chaves = new Map<number, Chave>(); // pedidos de chave ainda não terminados
   const esperando = new Map<number, () => void>();
   const ouvintes: ((e: Estado) => void)[] = [];
+  const ouvintesEtapa: ((e: Etapa) => void)[] = [];
+  const etapa = (x: Etapa) => {
+    for (const f of ouvintesEtapa) f(x);
+  };
   let visto: Estado = {
     arquivo: null, obra: null, candidatos: [], janela: null, quadro: { w: 124.6, h: 113 }, ligados: [], lugaresNaJanela: [],
     ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false,
@@ -91,6 +96,10 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
 
   worker.onmessage = ({ data }) => {
     const r = data as RespostaDoWorker;
+    if (r.tipo === 'etapa') {
+      if (!parou) etapa(r.etapa);
+      return;
+    }
     if (r.tipo === 'estado') {
       recebido = r;
       if ('semAjustes' in r) semAjustes = r.semAjustes ?? null;
@@ -138,7 +147,11 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
     aoMudar(f: (e: Estado) => void): void {
       ouvintes.push(f);
     },
+    aoEtapa(f: (e: Etapa) => void): void {
+      ouvintesEtapa.push(f);
+    },
     abrirArquivo(bytes: Uint8Array): Promise<void> {
+      if (!parou) etapa('ler'); // a leitura é aqui na página
       let arquivo: ArquivoGoogle;
       try {
         arquivo = lerArquivo(bytes);
@@ -220,6 +233,10 @@ export function atenderPonte(estado: EstadoDaTela, postar: (m: RespostaDoWorker)
     postar(m);
   };
   estado.aoMudar(mandar);
+  // o ler a página já avisou (ela lê o arquivo); as outras etapas vão na ordem, antes do "feito" do pedido
+  estado.aoEtapa((etapa) => {
+    if (etapa !== 'ler') postar({ tipo: 'etapa', etapa });
+  });
   return (p) => {
     if ('imediato' in p) {
       imediatos = p.seq;

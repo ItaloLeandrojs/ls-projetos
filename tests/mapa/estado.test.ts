@@ -9,7 +9,7 @@ import { ERRO_CARGA_TERRA } from '../../src/mapa/nucleo/estradinhas';
 import { escala } from '../../src/mapa/nucleo/medidas';
 import { paraUtm } from '../../src/mapa/nucleo/utm';
 import type { ArquivoGoogle, Canto, Desenho, Janela, Primitiva, Pt, PtU, Quadro } from '../../src/mapa/nucleo/tipos';
-import { aplicarAjustes, criarEstado, idsDoBloco, type EstadoDaTela } from '../../src/mapa/tela/estado';
+import { aplicarAjustes, criarEstado, idsDoBloco, type EstadoDaTela, type Etapa } from '../../src/mapa/tela/estado';
 import { casoAfastado, semRiscado } from './fixtures/chegada';
 
 // comporDetalhe de verdade; com falha.detalhe ligado, lança como o JSTS numa área difícil (TopologyException)
@@ -842,4 +842,53 @@ describe('cliques seguidos viram um cálculo só (LS Projetos)', () => {
     expect(rapido.ler().aviso).toBe(avisoDevagar);
     expect(paraDxf(rapido.ler().desenho!)).toEqual(antes);
   }, 120000);
+});
+
+describe('etapas ao abrir o arquivo (cartão da tela)', () => {
+  const comEtapas = () => {
+    const e = criarEstado(buscarDoDisco);
+    const etapas: Etapa[] = [];
+    e.aoEtapa((x) => etapas.push(x));
+    return { e, etapas };
+  };
+
+  // ce397.kml tem a obra na beira da rodovia: passa por rota mesmo sem detalhe
+  it('abrir arquivo com obra marcada avisa ler, estradas, rota, desenho, pronto (obra na beira também)', async () => {
+    const { e, etapas } = comEtapas();
+    await e.abrirArquivo(KML_CE397);
+    expect(e.ler().detalhe.disponivel).toBe(false);
+    expect(etapas).toEqual(['ler', 'estradas', 'rota', 'desenho', 'pronto']);
+  }, 30000);
+
+  it('abrir arquivo sem obra avisa ler e escolher', async () => {
+    const { e, etapas } = comEtapas();
+    await e.abrirArquivo(SEM_ALFINETE);
+    expect(etapas).toEqual(['ler', 'escolher']);
+  });
+
+  it('escolher a obra avisa estradas, rota, desenho, pronto', async () => {
+    const { e, etapas } = comEtapas();
+    await e.abrirArquivo(SEM_ALFINETE);
+    etapas.length = 0;
+    await e.escolherObra(e.ler().candidatos[0].ponto);
+    expect(etapas).toEqual(['estradas', 'rota', 'desenho', 'pronto']);
+  }, 30000);
+
+  it('ajustes (moverArea, ligarLugar, mudarQuadro) não avisam etapa', async () => {
+    const { e, etapas } = comEtapas();
+    await e.abrirArquivo(KML_CE397);
+    etapas.length = 0;
+    await e.moverArea(100, 0);
+    await e.ligarLugar(e.ler().lugaresNaJanela[0].nome, false);
+    await e.mudarQuadro({ w: 150, h: 100 });
+    expect(etapas).toEqual([]);
+  }, 60000);
+
+  it('arquivo que não lê avisa ler e nada mais', async () => {
+    const { e, etapas } = comEtapas();
+    await e.abrirArquivo(new Uint8Array([1, 2, 3]));
+    expect(etapas).toEqual(['ler']);
+    expect(e.ler().aviso).not.toBeNull();
+    expect(e.ler().ocupado).toBe(false);
+  });
 });

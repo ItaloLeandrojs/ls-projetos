@@ -181,3 +181,28 @@ test('worker que morre: aviso, chave volta, nenhuma promessa fica pendurada e pe
   await ponte.aproximarArea(2); // resolve na hora
   expect(ponte.ler().aviso).toBe(ERRO_CALCULO);
 }, 120000);
+
+test('a ponte avisa ler na hora e repassa as etapas do worker na ordem', async () => {
+  const ponte = criarPonte(workerDeMentira().w);
+  const etapas: string[] = [];
+  ponte.aoEtapa((e) => etapas.push(e));
+  const feito = ponte.abrirArquivo(KML_CE397);
+  expect(etapas).toEqual(['ler']); // antes de qualquer resposta do worker
+  await feito;
+  expect(etapas).toEqual(['ler', 'estradas', 'rota', 'desenho', 'pronto']);
+}, 120000);
+
+test('worker que quebra no meio da abertura não deixa etapa pendente', async () => {
+  const m = workerDeMentira();
+  const ponte = criarPonte(m.w);
+  const etapas: string[] = [];
+  ponte.aoEtapa((e) => etapas.push(e));
+  m.segurar();
+  const feito = ponte.abrirArquivo(KML_CE397);
+  expect(ponte.ler().ocupado).toBe(true);
+  m.w.onerror?.(new Error('morreu'));
+  await feito;
+  expect(etapas).toEqual(['ler']);
+  expect(ponte.ler().ocupado).toBe(false);
+  expect(ponte.ler().aviso).toBe(ERRO_CALCULO);
+}, 120000);
