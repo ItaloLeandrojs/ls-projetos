@@ -90,9 +90,15 @@ function uniao(gs: Geo[]): Geo {
 }
 
 // o overlay do JSTS não aceita GeometryCollection: opera parte a parte
+function caixasEncostam(a: Geo, b: Geo): boolean {
+  const ea = j(a).getEnvelopeInternal(), eb = j(b).getEnvelopeInternal();
+  return ea.getMinX() <= eb.getMaxX() && eb.getMinX() <= ea.getMaxX() && ea.getMinY() <= eb.getMaxY() && eb.getMinY() <= ea.getMaxY();
+}
+
 function diferenca(a: Geo, b: Geo): Geo {
   const tira = partes(j(b));
-  return uniao(partes(j(a)).map((pa) => tira.reduce<Geo>((r, pb) => (j(r).isEmpty() ? r : tiraDe(r, pb)), pa)));
+  // parte de b cuja caixa nem encosta na de r não tira nada: pula o overlay (conferido: DXF iguais byte a byte)
+  return uniao(partes(j(a)).map((pa) => tira.reduce<Geo>((r, pb) => (j(r).isEmpty() || !caixasEncostam(r, pb) ? r : tiraDe(r, pb)), pa)));
 }
 
 // OverlayOp.difference de a por b. Num Multi* com partes que se tocam (uma termina em cima da outra) o JSTS pode
