@@ -117,14 +117,14 @@ describe('conferirSop', () => {
   it('falta ART, memorial, CAD e croqui: vermelho; detalhamento só na travessia', () => {
     const r = conferirSop([], ocup('paralelismo'), []);
     expect(r.every((x) => x.nivel === 'vermelho')).toBe(true);
-    expect(codigos(r)).toEqual(['SOP_FALTA_ART', 'SOP_FALTA_MEMORIAL', 'SOP_FALTA_CAD_GERAL_DWG', 'SOP_FALTA_CAD_GERAL_PDF', 'SOP_FALTA_CROQUI']);
+    expect(codigos(r)).toEqual(['SOP_FALTA_ART', 'SOP_FALTA_MEMORIAL', 'SOP_FALTA_CAD_GERAL_DWG', 'SOP_FALTA_CAD_GERAL_PDF', 'SOP_FALTA_CROQUI', 'SOP_SEM_SINALIZACAO']);
     expect(codigos(conferirSop([], ocup('travessia'), []))).toContain('SOP_FALTA_DETALHAMENTO_DWG');
   });
-  it('travessia sem sinalização = amarelo; paralelismo = nada', () => {
+  it('sem sinalização = vermelho em todo tipo (Enel, 17/12)', () => {
     const sem = todos.filter((p) => p !== 'sinalizacao-pdf');
-    const t = conferirSop(sem, ocup('travessia'), [croqui]);
-    expect(t.map((x) => [x.nivel, x.codigo])).toEqual([['amarelo', 'SOP_SEM_SINALIZACAO']]);
-    expect(conferirSop(sem, ocup('paralelismo'), [croqui])).toEqual([]);
+    for (const tipo of ['travessia', 'paralelismo', 'transversal'] as const) {
+      expect(conferirSop(sem, ocup(tipo), [croqui]).map((x) => [x.nivel, x.codigo])).toEqual([['vermelho', 'SOP_SEM_SINALIZACAO']]);
+    }
   });
   it('croqui de 1 KB = vermelho SOP_CROQUI_VAZIO', () => {
     const r = conferirSop(todos, ocup('paralelismo'), [{ ...croqui, tamanho: 1024 }]);

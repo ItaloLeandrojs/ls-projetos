@@ -30,7 +30,8 @@ export function reconhecerSop(nome: string): PapelSop | null {
   // o croqui do site sai <OS>_CAD_OCUPAÇÃO.dxf; o PDF que o ZWCAD plota dele tem o mesmo nome
   if (tem('OCUPA') && pdf) return 'croqui-pdf';
   if (tem('OCUPA')) return dwg ? 'ocupacao-dwg' : jpg ? 'ocupacao-jpg' : null;
-  if (tem('DETALHAMENTO') && tem('SINALIZ')) return pdf ? 'sinalizacao-pdf' : null;
+  // a sinalização do paralelismo não tem DETALHAMENTO no nome (Enel, e-mail de 17/12)
+  if (tem('SINALIZ')) return pdf ? 'sinalizacao-pdf' : null;
   if (tem('DETALHAMENTO')) return dwg ? 'detalhamento-dwg' : pdf ? 'detalhamento-pdf' : null;
   if (pdf && /(^|[^A-Z])ART([^A-Z]|$)/.test(n)) return 'art';
   if (tem('PLANILHA') && pdf) return 'planilha-pdf';
@@ -122,9 +123,10 @@ export function conferirSop(
     itens.push(item('vermelho', 'SOP_CROQUI_VAZIO', 'O croqui em PDF está vazio', 'O PDF do croqui tem menos de 20 KB, então quase certamente saiu sem desenho.',
       'PDF vazio: confira o LIMITS do desenho no CAD e gere o PDF de novo.'));
   }
-  if (o.tipo === 'travessia' && !tem.has('sinalizacao-pdf')) {
-    itens.push(item('amarelo', 'SOP_SEM_SINALIZACAO', 'Falta o detalhamento de sinalização em PDF', 'A travessia costuma levar a sinalização junto com o detalhamento (P8).',
-      'Solte o PDF do detalhamento de sinalização, se a SOP pedir para esta travessia.'));
+  // Enel/DNIT (e-mail de 17/12, correção da paralelismo 3094): a sinalização vale para todo processo, não só a travessia
+  if (!tem.has('sinalizacao-pdf')) {
+    itens.push(item('vermelho', 'SOP_SEM_SINALIZACAO', 'Falta o detalhamento de sinalização em PDF', 'A SOP pede o projeto de sinalização da obra também no paralelismo e na ocupação sem travessia, não só na travessia.',
+      'Solte o PDF do detalhamento de sinalização (com SINALIZAÇÃO no nome).'));
   }
   const temJpg = tem.has('ocupacao-jpg') || soltos.some((s) => ['jpg', 'jpeg'].includes(extensao(s.nome)));
   if (tem.has('ocupacao-dwg') && !temJpg) {

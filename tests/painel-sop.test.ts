@@ -112,6 +112,7 @@ const OBRIGATORIOS = [
   { nome: 'CAD GERAL.dwg', bytes: new Uint8Array(10) },
   { nome: 'CAD GERAL.pdf', bytes: new Uint8Array(10) },
   { nome: 'CROQUI DE LOCALIZAÇÃO.pdf', bytes: new Uint8Array(25 * 1024) },
+  { nome: 'DETALHAMENTO SINALIZAÇÃO.pdf', bytes: new Uint8Array(10) }, // vermelho sem ela em todo tipo (Enel, 17/12)
 ];
 const soltarObrigatorios = () => escolherArquivos(campo('Escolher os arquivos do processo da SOP'), OBRIGATORIOS);
 const esperar = async () => { for (let i = 0; i < 20; i++) await new Promise((res) => setTimeout(res, 0)); };
