@@ -29,7 +29,11 @@ describe('marcação da tela do mapa', () => {
 
 describe('estilo da tela do mapa', () => {
   it('todo seletor começa com #tela-mapa (nada vaza para o kit)', () => {
-    const css = readFileSync(join(raiz, 'src', 'mapa', 'tela', 'estilo.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    // os passos de um @keyframes (from, to) não escolhem elemento: saem antes de olhar os seletores
+    const css = readFileSync(join(raiz, 'src', 'mapa', 'tela', 'estilo.css'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/@keyframes[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, '');
+    expect(css).not.toContain('@keyframes');
     const seletores: string[] = [];
     // tira os blocos de declaração; o que sobra antes de cada { é seletor (ou @media)
     for (const m of css.matchAll(/([^{}]+)\{/g)) {
@@ -59,7 +63,9 @@ describe('abrirTelaMapa', () => {
     expect(el.hidden).toBe(false);
     expect(el.querySelectorAll('#mapa-baixar').length).toBe(1);
     expect((el.querySelector('#mapa-baixar') as HTMLButtonElement).disabled).toBe(true);
-    el.querySelector<HTMLButtonElement>('.logo')!.click();
+    const logo = el.querySelector('img[alt="LS Projetos"]')!.closest<HTMLButtonElement>('button.logo')!;
+    expect(logo.querySelector('img')!.getAttribute('src')).toMatch(/marca\/ls-projetos\.svg$/);
+    logo.click();
     expect(voltar).toHaveBeenCalledTimes(1);
   });
 

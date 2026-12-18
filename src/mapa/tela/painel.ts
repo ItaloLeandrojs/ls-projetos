@@ -1,4 +1,4 @@
-// painel da esquerda, barra de status e aviso: liga os controles ao estado e mostra o estado
+// topo, gavetas, faixa de aviso e Baixar: liga os controles ao estado e mostra o estado
 import { paraDxf, nomeDoArquivo } from '../nucleo/dxf.ts';
 import { MEDIDAS } from '../nucleo/medidas.ts';
 import { textoCoordenada } from '../nucleo/obra.ts';
@@ -25,7 +25,8 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
     mostrar(estado.ler());
   }
 
-  // arquivo: botão Abrir ou soltar em qualquer lugar da tela do mapa
+  // arquivo: Escolher arquivo (prancha vazia), Trocar (topo) ou soltar em qualquer lugar da tela do mapa
+  $('escolher').addEventListener('click', () => entrada.click());
   $('abrir').addEventListener('click', () => entrada.click());
   entrada.addEventListener('change', () => {
     const f = entrada.files?.[0];
@@ -46,8 +47,26 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
     if (f) void abrir(f);
   });
 
+  // ficha da obra no topo: abre a lista dos pontos do arquivo
+  const ficha = $<HTMLButtonElement>('obra-ficha');
+  const caixa = $('obra-lista-caixa');
+  function listaAberta(aberta: boolean) {
+    caixa.hidden = !aberta;
+    ficha.setAttribute('aria-expanded', String(aberta));
+  }
+  ficha.addEventListener('click', () => listaAberta(caixa.hidden !== false));
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !caixa.hidden) {
+      listaAberta(false);
+      ficha.focus();
+    }
+  });
+  document.addEventListener('pointerdown', (ev) => {
+    if (!caixa.hidden && !ficha.parentElement!.contains(ev.target as Node)) listaAberta(false);
+  });
+
   // área
-  for (const [id, f] of [['afastar', 1 / fatorZoom], ['aproximar', fatorZoom], ['menos', 1 / fatorZoom], ['mais', fatorZoom]] as const) {
+  for (const [id, f] of [['afastar', 1 / fatorZoom], ['aproximar', fatorZoom]] as const) {
     $(id).addEventListener('click', () => vista.aproximar(f));
   }
   $('proposta').addEventListener('click', () => void estado.propostaArea());
@@ -99,9 +118,8 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
         ? (escolhido?.rotulo ?? 'Ponto escolhido')
         : 'Escolha a obra na prévia ou na lista';
     $('obra-coord').textContent = e.obra ? textoCoordenada(e.obra) : '';
-    const outros = $<HTMLDetailsElement>('obra-outros');
-    outros.hidden = e.candidatos.length === 0;
-    if (!e.obra && e.arquivo) outros.open = true;
+    ficha.disabled = e.candidatos.length === 0;
+    if (ficha.disabled) listaAberta(false);
     $('obra-lista').replaceChildren(
       ...e.candidatos.map((c) => {
         const li = document.createElement('li');
@@ -112,7 +130,10 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
         const code = document.createElement('code');
         code.textContent = textoCoordenada(c.ponto);
         b.append(code);
-        b.addEventListener('click', () => void estado.escolherObra(c.ponto));
+        b.addEventListener('click', () => {
+          listaAberta(false);
+          void estado.escolherObra(c.ponto);
+        });
         li.append(b);
         return li;
       }),
@@ -120,33 +141,33 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
   }
 
   // ficha de liga e desliga; chave: o que identifica a ficha entre uma mostra e outra, para o foco ficar nela
-  function ficha(chave: string, texto: string, ligado: boolean, aoMudar: (v: boolean) => void, classe = 'm-ficha', titulo = '') {
+  function fichaLiga(chave: string, texto: string, ligado: boolean, aoMudar: (v: boolean) => void, classe = 'm-ficha', titulo = '') {
     const foco = (document.activeElement as HTMLInputElement | null)?.dataset?.ficha;
     const li = document.createElement('li');
     const label = document.createElement('label');
     label.className = classe;
     if (titulo) label.title = titulo;
-    const caixa = document.createElement('input');
-    caixa.type = 'checkbox';
-    caixa.checked = ligado;
-    caixa.dataset.ficha = chave;
-    caixa.addEventListener('change', () => aoMudar(caixa.checked));
+    const marca = document.createElement('input');
+    marca.type = 'checkbox';
+    marca.checked = ligado;
+    marca.dataset.ficha = chave;
+    marca.addEventListener('change', () => aoMudar(marca.checked));
     const span = document.createElement('span');
     span.textContent = texto;
-    label.append(caixa, span);
+    label.append(marca, span);
     li.append(label);
-    if (chave === foco) queueMicrotask(() => caixa.focus());
+    if (chave === foco) queueMicrotask(() => marca.focus());
     return li;
   }
 
   function mostrarFichas(e: Estado) {
     const ligados = new Set(e.ligados);
     const nomes = [...new Set(e.lugaresNaJanela.map((l) => l.nome))];
-    $('contagem').textContent = nomes.length ? `${nomes.filter((n) => ligados.has(n)).length} de ${nomes.length} ligadas` : '';
+    $('contagem').textContent = nomes.length ? `${nomes.filter((n) => ligados.has(n)).length}/${nomes.length}` : '';
     $('fichas').replaceChildren(
       ...nomes.map((nome) => {
         const sede = e.lugaresNaJanela.find((l) => l.nome === nome)!.tipo === 'sede';
-        return ficha(`lugar:${nome}`, nome, ligados.has(nome), (v) => void estado.ligarLugar(nome, v),
+        return fichaLiga(`lugar:${nome}`, nome, ligados.has(nome), (v) => void estado.ligarLugar(nome, v),
           sede ? 'm-ficha' : 'm-ficha m-distrito', sede ? 'Sede de município' : 'Distrito');
       }),
     );
@@ -163,22 +184,27 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
       b.setAttribute('aria-pressed', String(b.dataset.canto === 'auto' ? d.automatico : !d.automatico && b.dataset.canto === d.canto));
     }
     for (const id of ['det-afastar', 'det-aproximar', 'det-proposta']) $<HTMLButtonElement>(id).disabled = !d.ligado;
-    $('det-sugestao').hidden = !d.ligado || d.sugestao !== 'pendente';
+    const pendente = d.ligado && d.sugestao === 'pendente';
+    $('det-sugestao').hidden = !pendente;
+    const botao = raiz.querySelector<HTMLElement>('[data-gaveta="detalhe"]')!;
+    if (pendente) botao.dataset.pendente = 'sim';
+    else delete botao.dataset.pendente;
     const desligadas = new Set(d.viradasDesligadas);
     $('det-viradas-grupo').hidden = !d.ligado || d.viradas.length === 0;
     $('det-viradas').replaceChildren(
-      ...d.viradas.map((v) => ficha(`virada:${v.id}`, textoCoordenada(v.ponto), !desligadas.has(v.id), (on) => void estado.ligarVirada(v.id, on))),
+      ...d.viradas.map((v) => fichaLiga(`virada:${v.id}`, textoCoordenada(v.ponto), !desligadas.has(v.id), (on) => void estado.ligarVirada(v.id, on))),
     );
     const refsDesligadas = new Set(d.refsDesligadas);
     $('det-refs-grupo').hidden = !d.ligado || d.refs.length === 0;
     $('det-refs').replaceChildren(
-      ...d.refs.map((nome) => ficha(`ref:${nome}`, nome, !refsDesligadas.has(nome), (on) => void estado.ligarRef(nome, on))),
+      ...d.refs.map((nome) => fichaLiga(`ref:${nome}`, nome, !refsDesligadas.has(nome), (on) => void estado.ligarRef(nome, on))),
     );
   }
 
   function mostrar(e: Estado) {
-    $('arquivo-nome').textContent = e.arquivo ? nomeArquivo || 'Arquivo aberto' : 'Nenhum arquivo';
-    $('arquivo-det').textContent = e.arquivo ? 'Solte outro KML ou KMZ aqui' : 'Solte o KML ou KMZ do Google Earth aqui';
+    raiz.classList.toggle('m-com-arquivo', e.arquivo !== null);
+    $('topo-arquivo').hidden = e.arquivo === null;
+    $('arquivo-nome').textContent = e.arquivo ? nomeArquivo || 'Arquivo aberto' : '';
     mostrarObra(e);
     mostrarFichas(e);
     mostrarDetalhe(e);
@@ -186,23 +212,25 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
     if (document.activeElement !== altura) altura.value = decimal(e.quadro.h);
     $<HTMLInputElement>('credito').checked = e.credito;
 
+    // a prancha tem a proporção do quadro do desenho que está nela
+    const q = e.desenho?.quadro ?? e.quadro;
+    $('prancha').style.setProperty('--proporcao', String(q.w / q.h));
+
     const semArea = !e.janela;
-    for (const id of ['afastar', 'aproximar', 'proposta', 'menos', 'mais', 'centralizar']) {
+    for (const id of ['afastar', 'aproximar', 'proposta', 'centralizar']) {
       $<HTMLButtonElement>(id).disabled = semArea;
     }
+    $('area-km').textContent = e.janela
+      ? `${decimal((e.janela.x1 - e.janela.x0) / 1000)} × ${decimal((e.janela.y1 - e.janela.y0) / 1000)} km`
+      : '';
     $<HTMLButtonElement>('desfazer').disabled = Object.keys(e.ajustes).length === 0;
+    $('doca').hidden = !e.desenho;
     $<HTMLButtonElement>('baixar').disabled = !e.desenho || e.ocupado;
 
     const aviso = $('aviso');
     aviso.hidden = e.aviso === null;
     aviso.textContent = e.aviso ?? '';
-
-    $('st-obra').textContent = e.obra ? textoCoordenada(e.obra) : 'sem obra';
-    $('st-area').textContent = e.janela
-      ? `${decimal((e.janela.x1 - e.janela.x0) / 1000)} × ${decimal((e.janela.y1 - e.janela.y0) / 1000)} km`
-      : 'sem área';
-    $('st-quadro').textContent = `${decimal(e.quadro.w)} × ${decimal(e.quadro.h)}`;
-    $('st-situacao').textContent = e.ocupado ? 'Compondo o mapa' : e.aviso ? 'Com aviso' : e.desenho ? 'Pronto' : 'Aguardando';
+    $('faixa').hidden = aviso.hidden && $('det-sugestao').hidden;
   }
 
   return { mostrar };

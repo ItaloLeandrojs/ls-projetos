@@ -36,7 +36,6 @@ function montar(raiz: HTMLElement): void {
   const $ = (id: string) => document.getElementById(idMapa(id))!;
   const estado = criarCalculo();
   const palco = $('palco');
-  const vazio = $('vazio');
   const vista = ligarArrasto(palco, estado);
   const painel = montarPainel(estado, vista, FATOR_ZOOM, raiz);
 
@@ -57,12 +56,11 @@ function montar(raiz: HTMLElement): void {
       svg.classList.add('escolha');
       svg.setAttribute('aria-label', 'Rota do arquivo: escolha o ponto da obra');
     }
+    // a proporção da prancha vem do quadro (o painel põe); o "Solte o KMZ aqui" fica por baixo do palco
     if (svg) {
       svg.setAttribute('role', 'img');
-      const [, , w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number);
-      palco.style.setProperty('--proporcao', String(w / h));
       palco.replaceChildren(svg);
-    } else palco.replaceChildren(vazio);
+    } else palco.replaceChildren();
   }
 
   estado.aoMudar((e) => {
@@ -92,5 +90,7 @@ export function abrirTelaMapa(raiz: HTMLElement, aoVoltar: () => void): void {
     raiz.dataset.montada = 'sim';
   }
   raiz.hidden = false;
-  raiz.querySelector<HTMLButtonElement>(`#${idMapa('abrir')}`)?.focus();
+  // foco no botão de abrir arquivo que estiver à vista: Escolher arquivo (prancha vazia) ou Trocar (topo)
+  const comArquivo = raiz.classList.contains('m-com-arquivo');
+  raiz.querySelector<HTMLButtonElement>(`#${idMapa(comArquivo ? 'abrir' : 'escolher')}`)?.focus();
 }
