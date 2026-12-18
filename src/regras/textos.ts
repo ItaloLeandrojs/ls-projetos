@@ -135,6 +135,6 @@ export const TEXTOS_FAIXA = {
   apagarConfirma: 'Apagar o que está guardado da OS {os} neste navegador? Não tem como desfazer.',
   naoGuardou: 'Não consegui guardar o preenchimento neste navegador. O "Salvar o caso" em arquivo continua funcionando.',
   naoRepos: 'Não deu para continuar a OS {os}: {motivo}. O guardado continua aqui; abra o projeto de novo na fase Obra, aba Projeto. Se não voltar, aperte Apagar para começar esta OS do zero.',
-  esperandoKmz: 'A OS {os} está guardada. Carregue o KMZ em Bases do computador e ela volta sozinha.',
+  esperandoKmz: 'A OS {os} está guardada. Carregue o KMZ em Bases do computador e ela aparece pronta em Continuar.',
   comecouDoZero: 'Você abriu o projeto da OS {nova}, então o formulário começou do zero para ela. A OS {anterior} continua guardada neste navegador.',
 } as const;

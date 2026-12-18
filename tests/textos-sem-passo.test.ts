@@ -12,7 +12,7 @@ describe('textos sem "passo 1/2/3"', () => {
   });
   it('mensagens do guardado apontam para Bases e para a fase Obra', () => {
     expect(TEXTOS_FAIXA.naoRepos).toContain('abra o projeto de novo na fase Obra, aba Projeto.');
-    expect(TEXTOS_FAIXA.esperandoKmz).toContain('Carregue o KMZ em Bases do computador e ela volta sozinha.');
+    expect(TEXTOS_FAIXA.esperandoKmz).toContain('Carregue o KMZ em Bases do computador e ela aparece pronta em Continuar.');
   });
   it('guia da Obra fala em aba Árvores', () => {
     const t = JSON.stringify(TEXTOS_GUIA.obra);

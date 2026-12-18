@@ -5,7 +5,7 @@ import type { Desenho } from '../../src/mapa/nucleo/tipos';
 import type { Estado } from '../../src/mapa/tela/estado';
 import { MARCACAO_MAPA } from '../../src/mapa/tela/marcacao';
 import { montarPainel } from '../../src/mapa/tela/painel';
-import type { TelaDoMapa } from '../../src/mapa/tela/ponte';
+import { ERRO_CALCULO, type TelaDoMapa } from '../../src/mapa/tela/ponte';
 
 const DESENHO: Desenho = { quadro: { w: 124.6, h: 113 }, prims: [] };
 const VAZIO: Estado = {
@@ -64,6 +64,11 @@ describe('tela nova do mapa', () => {
 
   it('com ocupado o Baixar fica apagado', () => {
     montar({ ...PRONTO, ocupado: true });
+    expect($<HTMLButtonElement>('baixar').disabled).toBe(true);
+  });
+
+  it('cálculo que parou com um desenho antigo na tela apaga o Baixar (não baixa o desenho de antes)', () => {
+    montar({ ...PRONTO, aviso: ERRO_CALCULO });
     expect($<HTMLButtonElement>('baixar').disabled).toBe(true);
   });
 

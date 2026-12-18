@@ -4,7 +4,7 @@ import { MEDIDAS } from '../nucleo/medidas.ts';
 import { textoCoordenada } from '../nucleo/obra.ts';
 import type { Canto, Pt } from '../nucleo/tipos.ts';
 import type { Estado } from './estado.ts';
-import type { TelaDoMapa } from './ponte.ts';
+import { ERRO_CALCULO, type TelaDoMapa } from './ponte.ts';
 import { idMapa } from './marcacao.ts';
 
 // os elementos da tela do mapa têm ids "mapa-" (o kit usa os mesmos nomes)
@@ -225,7 +225,8 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
       : '';
     $<HTMLButtonElement>('desfazer').disabled = Object.keys(e.ajustes).length === 0;
     $('doca').hidden = !e.desenho;
-    $<HTMLButtonElement>('baixar').disabled = !e.desenho || e.ocupado;
+    // cálculo parado: o desenho na tela é o de antes do último pedido, não pode sair como DXF
+    $<HTMLButtonElement>('baixar').disabled = !e.desenho || e.ocupado || e.aviso === ERRO_CALCULO;
 
     const aviso = $('aviso');
     aviso.hidden = e.aviso === null;
