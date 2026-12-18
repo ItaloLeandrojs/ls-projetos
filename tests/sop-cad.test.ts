@@ -42,8 +42,17 @@ type Texto = Extract<EntidadeNova, { t: 'texto' }>;
 const linhas = (es: EntidadeNova[], camada: string): Linha[] => es.filter((e): e is Linha => e.t === 'linha' && e.camada === camada);
 const textos = (es: EntidadeNova[]): string[] => es.flatMap((e) => (e.t === 'texto' ? [e.texto] : e.t === 'mtexto' ? e.linhas : []));
 const perto = (a: Pt, b: Pt, tol = 1e-6): boolean => Math.hypot(a[0] - b[0], a[1] - b[1]) <= tol;
-// linha principal da cota de um poste: a linha de COTA_FAIXA que começa no centro dele
-const cotaDo = (es: EntidadeNova[], p: Pt): Linha | undefined => linhas(es, 'COTA_FAIXA').find((l) => perto(l.pts[0], p));
+// linha principal da cota de um poste: a linha de COTA_FAIXA que começa na borda do símbolo dele (1,5 m do centro, na
+// direção da cota) ou, com o poste quase no bordo, no centro
+const FOLGA_POSTE = 1.5;
+const cotaDo = (es: EntidadeNova[], p: Pt): Linha | undefined => linhas(es, 'COTA_FAIXA').find((l) => {
+  if (l.pts.length !== 2) return false;
+  if (perto(l.pts[0], p)) return true;
+  const [a, b] = l.pts, d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (d === 0) return false;
+  const volta: Pt = [a[0] - ((b[0] - a[0]) / d) * FOLGA_POSTE, a[1] - ((b[1] - a[1]) / d) * FOLGA_POSTE];
+  return perto(volta, p);
+});
 const numBr = (n: number) => n.toFixed(2).replace('.', ',');
 
 describe('entidadesCadGeral', () => {
@@ -65,29 +74,36 @@ describe('entidadesCadGeral', () => {
     expect(ls[0].pts[ls[0].pts.length - 1][0]).toBeCloseTo(o.eixo[o.eixo.length - 1][0], 6);
   });
 
-  it('uma cota por poste, do centro dele ao bordo do lado dele, com o texto igual ao distBordo', () => {
+  it('uma cota por poste, da borda do símbolo dele ao bordo do lado dele, com o texto igual ao distBordo (medido do centro)', () => {
     const { o, postes } = caso(PARALELA, 6);
     const es = entidadesCadGeral(o, postes, 6).entidades;
     for (const p of postes) {
       const c = cotaDo(es, p.poste.ponto)!;
       expect(c).toBeDefined();
+      expect(perto(c.pts[0], p.poste.ponto)).toBe(false); // não sai do centro: o traço cortaria o símbolo do poste
       expect(c.pts[1][0]).toBeCloseTo(p.poste.ponto[0], 6);
       expect(c.pts[1][1]).toBeCloseTo(3, 6); // bordo de cima: eixo + 6/2
-      expect(Math.hypot(c.pts[1][0] - c.pts[0][0], c.pts[1][1] - c.pts[0][1])).toBeCloseTo(p.distBordo!, 6);
+      expect(Math.hypot(c.pts[1][0] - c.pts[0][0], c.pts[1][1] - c.pts[0][1])).toBeCloseTo(p.distBordo! - FOLGA_POSTE, 6);
     }
     expect(postes.map((p) => p.distBordo)).toEqual([5, 5, 5]);
     expect(textos(es).filter((t) => t === '5,00m')).toHaveLength(3);
   });
 
-  it('cota com dois traços de ponta, perpendiculares à linha da cota', () => {
+  it('cota do poste com traço só na ponta do bordo, perpendicular à linha da cota (nada em cima do símbolo do poste)', () => {
     const { o, postes } = caso(PARALELA, 6);
     const es = entidadesCadGeral(o, postes, 6).entidades;
     const c = cotaDo(es, postes[0].poste.ponto)!;
-    for (const ponta of c.pts) {
-      const traco = linhas(es, 'COTA_FAIXA').find((l) => l !== c && perto([(l.pts[0][0] + l.pts[1][0]) / 2, (l.pts[0][1] + l.pts[1][1]) / 2], ponta));
-      expect(traco).toBeDefined();
-      expect(Math.abs(traco!.pts[0][1] - traco!.pts[1][1])).toBeLessThan(1e-9); // a cota é vertical, o traço horizontal
-    }
+    const tracoEm = (ponta: Pt) => linhas(es, 'COTA_FAIXA').find((l) => l !== c && perto([(l.pts[0][0] + l.pts[1][0]) / 2, (l.pts[0][1] + l.pts[1][1]) / 2], ponta));
+    const traco = tracoEm(c.pts[1]);
+    expect(traco).toBeDefined();
+    expect(Math.abs(traco!.pts[0][1] - traco!.pts[1][1])).toBeLessThan(1e-9); // a cota é vertical, o traço horizontal
+    expect(tracoEm(c.pts[0])).toBeUndefined();
+    // nenhuma linha de cota chega a menos de 1,4 m do centro do poste (meia diagonal do bloco de 2,50 x 1,25 m)
+    const dPonto = (q: Pt, a: Pt, b: Pt): number => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], t = Math.max(0, Math.min(1, ((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(q[0] - a[0] - t * dx, q[1] - a[1] - t * dy);
+    };
+    for (const p of postes) for (const l of linhas(es, 'COTA_FAIXA')) expect(dPonto(p.poste.ponto, l.pts[0], l.pts[l.pts.length - 1])).toBeGreaterThan(1.4);
   });
 
   it('travessia: a cota de cada poste vai ao bordo do lado dele, nunca ao do outro lado da pista', () => {
@@ -250,8 +266,8 @@ describe('entidadesCadGeral', () => {
 });
 
 // F3-3: o corte AA da travessia dentro do CAD geral, numa moldura do lado de fora da faixa
-// hashes (sha256, 16 primeiros) da saída de antes da Tarefa 6, para provar que nada mudou sem o corte
-const HASH_PARALELISMO = 'effb7808b72b389e', HASH_TRANSVERSAL = '66c23c80e2dae8e3', HASH_TRAVESSIA = 'be956b506e2b36d9';
+// hashes (sha256, 16 primeiros) da saída sem o corte (refeitos em 18/12: a cota do poste sai da borda do símbolo), para provar que o corte não muda o resto
+const HASH_PARALELISMO = '2c870e4bf300deb0', HASH_TRANSVERSAL = '5bc766a64470d9ef', HASH_TRAVESSIA = '8d96fd2841fbb628';
 describe('entidadesCadGeral: corte AA da travessia', () => {
   const sha = (x: unknown): string => createHash('sha256').update(JSON.stringify(x)).digest('hex').slice(0, 16);
   const corteDe = (t: { o: OcupacaoSop; postes: PosteSop[] }) =>

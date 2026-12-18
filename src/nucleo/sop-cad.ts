@@ -11,6 +11,10 @@ import { FAIXA } from '../regras/faixas.ts';
 import { ALTURA_TEXTO_CAD as H, CAMADAS_CAD_SOP as CAM, DIST_MIN_PLATAFORMA, OCUPACAO_CAD, TEXTOS_CAD_SOP as T } from '../regras/sop.ts';
 
 const TRACO = 1; // m: comprimento do traço de ponta da cota (como no rascunho de 28/11)
+// m: a cota do poste ao bordo sai da borda do símbolo do poste, não do centro. O bloco de poste da Enel tem 2,50 x 1,25 m
+// (meia diagonal 1,40 m): saindo do centro, o traço da ponta cortava o retângulo e ele virava o "Poste Substituído"
+// da legenda (Italo, 18/12). O número da cota continua medido do centro (distBordo).
+const FOLGA_POSTE = 1.5;
 const FOLGA_FORA = 5; // m: do limite da faixa até as caixas, a OBS e a relação
 const PASSO_FORA = 2; // m: caixa que cai em cima de outra é afastada de tanto em tanto
 const LARG_LETRA = 0.9; // fração da altura: largura média de uma letra maiúscula (estimativa para o tamanho das caixas)
@@ -118,13 +122,13 @@ function faixaDesenhada(o: OcupacaoSop): { eixo: Pt[]; limites: [Pt[], Pt[]] } {
   return { eixo, limites: [deslocada(eixo, o.larguras[0]), deslocada(eixo, -o.larguras[1])] };
 }
 
-/** Cota: linha de a até b, um traço em cada ponta (perpendicular a ela) e o texto. */
-function cota(a: Pt, b: Pt, texto: string, ondeTexto: { ponto: Pt; rotacao: number }): EntidadeNova[] {
+/** Cota: linha de a até b, um traço em cada ponta (perpendicular a ela) e o texto. semTracoEmA: sem o traço da ponta a. */
+function cota(a: Pt, b: Pt, texto: string, ondeTexto: { ponto: Pt; rotacao: number }, semTracoEmA = false): EntidadeNova[] {
   const u = unit([b[0] - a[0], b[1] - a[1]]);
   const n = normal(u);
   const traco = (p: Pt): EntidadeNova => ({ t: 'linha', camada: CAM.cota.nome, pts: [soma(p, n, -TRACO / 2), soma(p, n, TRACO / 2)] });
   return [
-    { t: 'linha', camada: CAM.cota.nome, pts: [a, b] }, traco(a), traco(b),
+    { t: 'linha', camada: CAM.cota.nome, pts: [a, b] }, ...(semTracoEmA ? [] : [traco(a)]), traco(b),
     { t: 'texto', camada: CAM.cota.nome, ponto: ondeTexto.ponto, altura: H, texto, rotacao: ondeTexto.rotacao, alinhamento: 'centro' },
   ];
 }
@@ -199,9 +203,12 @@ export function entidadesCadGeral(o: OcupacaoSop, postes: PosteSop[], plataforma
     const texto = preencher(T.cota, { valor: numBr(p.distBordo) });
     const { n: nn } = distanciaAoEixo(eixo, p.poste.ponto);
     const { ang, dir } = legivel([nn[1], -nn[0]]); // direção do eixo perto do poste
-    const meio: Pt = [(p.poste.ponto[0] + b.pe[0]) / 2, (p.poste.ponto[1] + b.pe[1]) / 2];
+    // da borda do símbolo do poste até o bordo, sem traço do lado do poste (FOLGA_POSTE); poste quase no bordo fica do centro
+    const d = Math.hypot(b.pe[0] - p.poste.ponto[0], b.pe[1] - p.poste.ponto[1]);
+    const inicio = d > 2 * FOLGA_POSTE ? soma(p.poste.ponto, unit([b.pe[0] - p.poste.ponto[0], b.pe[1] - p.poste.ponto[1]]), FOLGA_POSTE) : p.poste.ponto;
+    const meio: Pt = [(inicio[0] + b.pe[0]) / 2, (inicio[1] + b.pe[1]) / 2];
     const ponto = soma(soma(meio, dir, -(larguraTexto(texto) / 2 + 0.6)), normal(dir), -H / 2);
-    es.push(...cota(p.poste.ponto, b.pe, texto, { ponto, rotacao: ang }));
+    es.push(...cota(inicio, b.pe, texto, { ponto, rotacao: ang }, true));
   }
 
   // lado de fora: o oposto ao da rede (na travessia, ao lado que a rede ocupa mais)
