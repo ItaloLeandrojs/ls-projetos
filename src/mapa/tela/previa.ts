@@ -7,10 +7,10 @@ const SVG = 'http://www.w3.org/2000/svg';
 export const FUNDO_PREVIA = '#ffffff'; // a prancha em papel; o DXF continua com as cores do AutoCAD
 const TINTA = '#17181a';
 
-// cor de cada camada na tela, em papel claro: o branco do DXF (7) vira tinta, o amarelo (2) vira ouro escuro;
+// cor de cada camada na tela, em papel claro: o branco do DXF (7) vira tinta (o eixo, cinza), o amarelo (2) vira ouro escuro;
 // laranja (30) e vermelho (1) ficam mais fechados para ler no branco. O carroçal tem a cor da estrada.
 export const CORES: Record<Camada, string> = {
-  ESTRADA: '#e8740c', ESTRADA_EIXO: '#ffffff', 'CARROÇAL': '#e8740c', ROTA: '#c99a06', CIDADE: TINTA,
+  ESTRADA: '#e8740c', ESTRADA_EIXO: '#8a8d92', 'CARROÇAL': '#e8740c', ROTA: '#c99a06', CIDADE: TINTA,
   TEXTO: TINTA, LOCAL_DA_OBRA: '#d42a20', TITULO: TINTA,
 };
 const CAMADAS = Object.keys(CORES) as Camada[];

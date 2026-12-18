@@ -26,7 +26,7 @@ test('desenharSvg: uma <g> por camada, texto com o id em data-id, y invertido', 
   ]);
   const cor = (c: string) => svg.querySelector(`g[data-camada="${c}"]`)!.getAttribute('stroke');
   expect([cor('ESTRADA'), cor('ESTRADA_EIXO'), cor('CARROÇAL'), cor('ROTA'), cor('LOCAL_DA_OBRA')]).toEqual([
-    '#e8740c', '#ffffff', '#e8740c', '#c99a06', '#d42a20',
+    '#e8740c', '#8a8d92', '#e8740c', '#c99a06', '#d42a20',
   ]);
 
   const t = svg.querySelector('text[data-id="cidade:JARDIM"]')!;
