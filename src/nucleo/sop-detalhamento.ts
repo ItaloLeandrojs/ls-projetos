@@ -75,6 +75,32 @@ export function valoresDoDetalhamento(
   return v;
 }
 
+const marcasTexto = (ns: string[]): string => ns.map((n) => `{{${n}}}`).join(', ');
+
+/** Troca as marcas (as dos quadros viram vazio); null quando o modelo não é DXF ou não tem nenhuma marca. */
+function trocarComQuadros(modelo: Uint8Array, valores: Record<string, string>): NonNullable<ReturnType<typeof trocarMarcas>> | null {
+  const comQuadros: Record<string, string> = { ...valores };
+  for (const q of QUADROS_DETALHAMENTO) comQuadros[q] = '';
+  const t = trocarMarcas(modelo, comQuadros);
+  return !t || (t.achadas.size === 0 && t.desconhecidas.size === 0) ? null : t;
+}
+
+/** Avisos amarelos das marcas: as que faltam no modelo (só entre `marcas`), as que o site não conhece e as que saíram [PREENCHER]. */
+function avisosDasMarcas(t: NonNullable<ReturnType<typeof trocarMarcas>>, valores: Record<string, string>, marcas: readonly MarcaDetalhamento[]): Aviso[] {
+  const avisos: Aviso[] = [];
+  const faltam = marcas.filter((n) => !t.achadas.has(n) && !t.desconhecidas.has(n));
+  if (faltam.length) avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_MARCA', texto: troca(A.marca.texto, { marcas: marcasTexto(faltam) }), comoCorrigir: A.marca.como });
+  if (t.desconhecidas.size) {
+    avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_MARCA_DESCONHECIDA', texto: troca(A.desconhecida.texto, { marcas: marcasTexto([...t.desconhecidas]) }), comoCorrigir: A.desconhecida.como });
+  }
+  const vazias = marcas.filter((n) => t.achadas.has(n) && (valores[n] ?? '').includes('[PREENCHER'));
+  if (vazias.length) {
+    const campos = vazias.map((n) => ROTULO_DETALHAMENTO[n] ?? (n in ROTULO_MARCA ? ROTULO_MARCA[n as keyof typeof ROTULO_MARCA] : n)).join(', ');
+    avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_PREENCHER', texto: troca(A.preencher.texto, { campos }), comoCorrigir: A.preencher.como });
+  }
+  return avisos;
+}
+
 const FIGURA: Record<QuadroDetalhamento, 'perfil' | 'projecao' | 'corte'> = { QUADRO_PERFIL: 'perfil', QUADRO_PROJECAO: 'projecao', QUADRO_CORTE: 'corte' };
 const RE_QUADRO = /\{\{(QUADRO_[A-Z]+)\}\}/;
 
@@ -125,26 +151,13 @@ export function preencherDetalhamento(
   const intacto = (): { nome: string; bytes: Uint8Array; avisos: Aviso[] } =>
     ({ nome, bytes: modelo, avisos: [{ nivel: 'vermelho', codigo: 'DETALHAMENTO_MODELO', texto: A.modelo.texto, comoCorrigir: A.modelo.como }] });
 
-  const comQuadros: Record<string, string> = { ...valores };
-  for (const q of QUADROS_DETALHAMENTO) comQuadros[q] = '';
-  const t = trocarMarcas(modelo, comQuadros);
-  if (!t || (t.achadas.size === 0 && t.desconhecidas.size === 0)) return intacto();
+  const t = trocarComQuadros(modelo, valores);
+  if (!t) return intacto();
 
   const achados = acharQuadros(t.p);
-  const marcas = (ns: string[]): string => ns.map((n) => `{{${n}}}`).join(', ');
-  const avisos: Aviso[] = [];
-  const faltam = MARCAS_DETALHAMENTO.filter((n) => !t.achadas.has(n) && !t.desconhecidas.has(n));
-  if (faltam.length) avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_MARCA', texto: troca(A.marca.texto, { marcas: marcas(faltam) }), comoCorrigir: A.marca.como });
-  if (t.desconhecidas.size) {
-    avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_MARCA_DESCONHECIDA', texto: troca(A.desconhecida.texto, { marcas: marcas([...t.desconhecidas]) }), comoCorrigir: A.desconhecida.como });
-  }
-  const vazias = MARCAS_DETALHAMENTO.filter((n) => t.achadas.has(n) && (valores[n] ?? '').includes('[PREENCHER'));
-  if (vazias.length) {
-    const campos = vazias.map((n) => ROTULO_DETALHAMENTO[n] ?? (n in ROTULO_MARCA ? ROTULO_MARCA[n as keyof typeof ROTULO_MARCA] : n)).join(', ');
-    avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_PREENCHER', texto: troca(A.preencher.texto, { campos }), comoCorrigir: A.preencher.como });
-  }
+  const avisos = avisosDasMarcas(t, valores, MARCAS_DETALHAMENTO);
   const semQuadro = QUADROS_DETALHAMENTO.filter((q) => !achados[q]);
-  if (semQuadro.length) avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_QUADRO', texto: troca(A.quadro.texto, { quadros: marcas([...semQuadro]) }), comoCorrigir: A.quadro.como });
+  if (semQuadro.length) avisos.push({ nivel: 'amarelo', codigo: 'DETALHAMENTO_QUADRO', texto: troca(A.quadro.texto, { quadros: marcasTexto([...semQuadro]) }), comoCorrigir: A.quadro.como });
 
   const trocado = gravarTroca(t.linhas, t.novas, t.eol);
   const caixas: { perfil?: Caixa; projecao?: Caixa; corte?: Caixa } = {};
@@ -153,4 +166,44 @@ export function preencherDetalhamento(
   if (entidades.length === 0) return { nome, bytes: trocado, avisos };
   const r = acrescentarAoDxf(trocado, camadas, entidades);
   return { nome, bytes: r.bytes, avisos: [...avisos, ...r.avisos] };
+}
+
+// ---------- sinalização do paralelismo e da ocupação sem travessia (Enel/DNIT, e-mail de 17/12) ----------
+// O mesmo modelo do detalhamento: o site preenche o carimbo e o desenho da sinalização e entrega o arquivo inteiro (Italo, 18/12).
+// A folha da travessia continua no modelo, com as marcas dela vazias e sem figura nos quadros; o projetista plota só a aba
+// SINALIZAÇÃO 01.
+
+/** <OS>_CAD_SINALIZACAO.dxf */
+export const nomeDaSinalizacao = (os: string): string => `${os}_CAD_SINALIZACAO.dxf`;
+
+/** As marcas que só a folha da travessia usa: fora da travessia saem vazias. */
+export const MARCAS_SO_TRAVESSIA: readonly MarcaDetalhamento[] = [
+  'TITULO_TRAVESSIA', 'TRECHO', 'LOCAL', 'TENSAO_NOMINAL', 'FASES', 'CABO', 'COND_MATERIAL', 'COND_CODIGO', 'COND_FORMACAO', 'COND_SECAO',
+  'COND_DIAMETRO', 'COND_RUPTURA', 'COND_PESO', 'VAO', 'TRACAO', 'LEG_SEGURANCA',
+];
+export const MARCAS_SINALIZACAO: readonly MarcaDetalhamento[] = MARCAS_DETALHAMENTO.filter((n) => !MARCAS_SO_TRAVESSIA.includes(n));
+
+/** Valores da sinalização: o carimbo do croqui, a coordenada da UC e os textos do desenho; as marcas da travessia, vazias. */
+export function valoresDaSinalizacao(
+  os: string, o: OcupacaoSop, postes: PosteSop[], dados: DadosObra, extra: ExtraCroqui,
+): Record<MarcaDetalhamento, string> {
+  const croqui = valoresDoCroqui(os, o, postes, dados, extra);
+  const v = {} as Record<MarcaDetalhamento, string>;
+  for (const k of MARCAS_CARIMBO) v[k] = croqui[k as keyof typeof croqui];
+  for (const k of MARCAS_SO_TRAVESSIA) v[k] = '';
+  const uc = extra.uc;
+  v.COORD_UC_X = uc ? String(Math.round(uc[0])).padStart(7, '0') : P.ucCoordenada;
+  v.COORD_UC_Y = uc ? String(Math.round(uc[1])) : P.ucCoordenada;
+  v.RODOVIA = o.rodovia;
+  v.SIN_REDE = T.sinRede[o.tensao];
+  v.SIN_LEG_REDE = T.sinLegRede[o.tensao];
+  return v;
+}
+
+/** Preenche o modelo do detalhamento só com a sinalização: troca as marcas e não desenha nada nos quadros. */
+export function preencherSinalizacao(modelo: Uint8Array, valores: Record<string, string>): { nome: string; bytes: Uint8Array; avisos: Aviso[] } {
+  const nome = nomeDaSinalizacao(valores.OS?.trim() || 'SINALIZACAO');
+  const t = trocarComQuadros(modelo, valores);
+  if (!t) return { nome, bytes: modelo, avisos: [{ nivel: 'vermelho', codigo: 'DETALHAMENTO_MODELO', texto: A.modelo.texto, comoCorrigir: A.modelo.como }] };
+  return { nome, bytes: gravarTroca(t.linhas, t.novas, t.eol), avisos: avisosDasMarcas(t, valores, MARCAS_SINALIZACAO) };
 }

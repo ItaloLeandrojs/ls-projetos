@@ -8,7 +8,7 @@ import { numeroDoNome } from '../nucleo/figuras.ts';
 import { montarMemorialSop, nomeDoMemorialSop } from '../nucleo/memorial-sop.ts';
 import { dadosVazios, type DadosObra, type Empresa, type Imagem, type Responsavel } from '../nucleo/obra.ts';
 import { cadGeralSop } from '../nucleo/sop-cad.ts';
-import { preencherDetalhamento, valoresDoDetalhamento } from '../nucleo/sop-detalhamento.ts';
+import { nomeDaSinalizacao, preencherDetalhamento, preencherSinalizacao, valoresDaSinalizacao, valoresDoDetalhamento } from '../nucleo/sop-detalhamento.ts';
 import { corteComVermelho, corteSemVermelho, type CorteTravessia } from '../nucleo/sop-travessia.ts';
 import { carimboDoDxf, nomeDaFotoDoCroqui, preencherCroqui, valoresDoCroqui, type ExtraCroqui } from '../nucleo/sop-croqui.ts';
 import { caboDaOcupacao, kmlFotoCroqui, kmzFigurasSop } from '../nucleo/sop-kml.ts';
@@ -88,7 +88,7 @@ const TEXTO_ZWCAD = 'Depois: abra no ZWCAD, salve como DWG e plote em PDF.';
 const TEXTO_WORD = 'Depois: abra no Word, confira os [PREENCHER] e salve em PDF.';
 
 interface ImagemSolta { nome: string; bytes: Uint8Array; img: Imagem | null }
-type Botao = 'cad' | 'kml' | 'croqui' | 'kmz' | 'memorial' | 'detalhamento';
+type Botao = 'cad' | 'kml' | 'croqui' | 'kmz' | 'memorial' | 'detalhamento' | 'sinalizacao';
 const PAV_DE_VALOR: Record<string, boolean | null> = { sim: true, nao: false, 'nao-sei': null };
 
 export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
@@ -170,6 +170,18 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       avisos.detalhamento = r.avisos;
       if (r.avisos.some((a) => a.nivel === 'vermelho')) return;
       entregar('detalhamento', r.nome, r.bytes);
+    });
+  }
+
+  /** Paralelismo e ocupação sem travessia: o modelo do detalhamento inteiro, com o carimbo e a sinalização preenchidos. */
+  function baixarSinalizacao(e: EntradaDesenhos): void {
+    if (!e.os || !e.o || !e.rede || !e.detalhamento || !e.data) return;
+    rodar('sinalizacao', () => {
+      const valores = valoresDaSinalizacao(e.os!, e.o!, e.postes, kitDados().dados, extraCroqui(e));
+      const r = preencherSinalizacao(e.detalhamento!.bytes, valores);
+      avisos.sinalizacao = r.avisos;
+      if (r.avisos.some((a) => a.nivel === 'vermelho')) return;
+      entregar('sinalizacao', r.nome, r.bytes);
     });
   }
 
@@ -287,6 +299,14 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       acao('croqui', 'sop:croqui-baixar', 'Baixar croqui (DXF)', motivo([...(modelo ? [] : ['Falta o modelo do croqui']), ...semData]),
         `Baixa ${e.os ?? '<OS>'}_CROQUI.zip com o DXF e a foto lado a lado (não separe os dois). ${TEXTO_ZWCAD}`, () => baixarCroqui(fresco(e))),
 
+      ...(e.o && e.o.tipo !== 'travessia' ? [
+        h('h4', { class: 'sub-desenho' }, 'Sinalização'),
+        campoDetalhamento(e),
+        acao('sinalizacao', 'sop:sinalizacao-baixar', 'Baixar sinalização (DXF)', motivo([...(e.detalhamento ? [] : ['Falta o modelo do detalhamento']), ...semData]),
+          `Sai o modelo do detalhamento inteiro com o carimbo e a sinalização preenchidos (a folha da travessia fica vazia). Abra no ZWCAD, salve como DWG e plote só a aba SINALIZAÇÃO 01 em ${(e.os ? nomeDaSinalizacao(e.os) : '<OS>_CAD_SINALIZACAO.dxf').replace('SINALIZACAO.dxf', 'SINALIZAÇÃO.pdf')}.`,
+          () => baixarSinalizacao(fresco(e))),
+      ] : []),
+
       h('h4', { class: 'sub-desenho' }, 'Memorial'),
       acao('kmz', 'sop:memorial-kmz', 'Baixar KMZ das figuras 1 a 3', motivo(),
         'Abra no Google Earth, vá a cada pasta (Figura 1, 2 e 3), salve a imagem e solte aqui embaixo com o número da figura no nome.', () => baixarKmz(e)),
@@ -309,16 +329,22 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
   }
 
   /** O bloco Travessia: campos e resultado (painel-sop-travessia.ts), o modelo do detalhamento e o botão que baixa a prancha. */
-  function montarBloco(e: EntradaDesenhos, o: OcupacaoSop, c: CorteTravessia | null, pav: boolean | null): HTMLElement {
+  /** O modelo do detalhamento guardado (o mesmo na travessia e na sinalização das outras ocupações). */
+  function campoDetalhamento(e: EntradaDesenhos): HTMLElement {
     const modelo = e.detalhamento;
     const rotuloModelo = 'Escolher o modelo do detalhamento (DXF)';
-    const campoModelo = modelo
+    return modelo
       ? h('div', { class: 'arquivo' },
         h('div', {}, h('div', { class: 'nome' }, 'Modelo do detalhamento'), h('div', { class: 'det' }, h('code', {}, modelo.nome))),
         h('div', { class: 'acoes' },
           botaoTrocar('.dxf', (f) => guardarDetalhamento(f), rotuloModelo, 'trocar'),
           h('button', { type: 'button', class: 'link', 'aria-label': 'apagar o modelo do detalhamento guardado', onclick: () => d.guardarDetalhamento(null) }, 'apagar')))
       : zona('Solte aqui o modelo do detalhamento (DXF com as marcas {{...}} e os quadros): fica guardado neste navegador', '.dxf', (f) => guardarDetalhamento(f), rotuloModelo);
+  }
+
+  function montarBloco(e: EntradaDesenhos, o: OcupacaoSop, c: CorteTravessia | null, pav: boolean | null): HTMLElement {
+    const modelo = e.detalhamento;
+    const campoModelo = campoDetalhamento(e);
     const faltas = [
       ...(e.os ? [] : ['Falta a OS do projeto']), ...(e.o ? [] : ['Falta a ocupação da rodovia']),
       ...(modelo ? [] : ['Falta o modelo do detalhamento']),

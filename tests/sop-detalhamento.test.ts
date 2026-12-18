@@ -3,7 +3,9 @@ import type { Caixa } from '../src/nucleo/caso.ts';
 import { dadosVazios } from '../src/nucleo/obra.ts';
 import type { OcupacaoSop, PosteSop } from '../src/nucleo/sop.ts';
 import { corteDaTravessia, type CorteTravessia } from '../src/nucleo/sop-travessia.ts';
-import { MARCAS_DETALHAMENTO, preencherDetalhamento, valoresDoDetalhamento } from '../src/nucleo/sop-detalhamento.ts';
+import {
+  MARCAS_DETALHAMENTO, MARCAS_SINALIZACAO, MARCAS_SO_TRAVESSIA, preencherDetalhamento, preencherSinalizacao, valoresDaSinalizacao, valoresDoDetalhamento,
+} from '../src/nucleo/sop-detalhamento.ts';
 import type { ExtraCroqui } from '../src/nucleo/sop-croqui.ts';
 import type { Poste, Pt } from '../src/nucleo/tipos.ts';
 import { caboTravessia } from '../src/regras/cabos-travessia.ts';
@@ -277,5 +279,43 @@ describe('detalhamento: guardado no navegador', () => {
     expect((await lerGuardadosSop(a)).detalhamento).toEqual({ nome: 'modelo.dxf', bytes: new Uint8Array([1, 2]) });
     await guardarSop('detalhamento', null, a);
     expect((await lerGuardadosSop(a)).detalhamento).toBeNull();
+  });
+});
+
+describe('sinalização do paralelismo (modelo do detalhamento inteiro)', () => {
+  const paralelismo = (tensao: 'BT' | 'MT' = 'BT'): OcupacaoSop => ({ ...ocupacao(tensao), tipo: 'paralelismo' });
+
+  it('as marcas da travessia saem vazias; carimbo, UC e textos da sinalização preenchidos', () => {
+    const v: Record<string, string> = valoresDaSinalizacao(OS, paralelismo('MT'), postes(), dadosVazios(), extra());
+    expect(Object.keys(v).sort()).toEqual([...MARCAS_DETALHAMENTO].sort());
+    for (const k of MARCAS_SO_TRAVESSIA) expect(v[k], k).toBe('');
+    expect(MARCAS_SINALIZACAO).toHaveLength(MARCAS_DETALHAMENTO.length - MARCAS_SO_TRAVESSIA.length);
+    expect(v.OS).toBe(OS);
+    expect(v.RODOVIA).toBe('CE-000');
+    expect(v.SIN_REDE).toBe('LINHA DE DISTRIBUIÇÃO DE MÉDIA TENSÃO');
+    expect(v.SIN_LEG_REDE).toBe('MT NOVA');
+    expect(v.COORD_UC_X).toBe('0123457');
+  });
+
+  it('troca as marcas, apaga as dos quadros e não desenha nada; nome <OS>_CAD_SINALIZACAO.dxf', () => {
+    const m = modeloMinimo();
+    const r = preencherSinalizacao(m, valoresDaSinalizacao(OS, paralelismo(), postes(), dadosVazios(), extra()));
+    expect(r.nome).toBe(`${OS}_CAD_SINALIZACAO.dxf`);
+    const s = latin1(r.bytes);
+    expect(s).not.toContain('{{');
+    expect(s).toContain('CE-000');
+    expect(s).toContain('PESO: }');
+    // as linhas do arquivo são as mesmas: nenhuma entidade nova
+    expect(s.split('\r\n')).toHaveLength(latin1(m).split('\r\n').length);
+    expect(codigos(r)).not.toContain('DETALHAMENTO_QUADRO');
+    // a marca do cabo (só travessia) ausente do modelo não vira aviso
+    expect(r.avisos.find((a) => a.codigo === 'DETALHAMENTO_MARCA')?.texto ?? '').not.toContain('COND_PESO');
+  });
+
+  it('modelo sem marca: vermelho e o arquivo não muda', () => {
+    const m = modeloMinimo({ marcas: false, quadros: [] });
+    const r = preencherSinalizacao(m, valoresDaSinalizacao(OS, paralelismo(), postes(), dadosVazios(), extra()));
+    expect(codigos(r)).toEqual(['DETALHAMENTO_MODELO']);
+    expect(r.bytes).toBe(m);
   });
 });
