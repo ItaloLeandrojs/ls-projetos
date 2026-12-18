@@ -754,3 +754,92 @@ test('caminho sugerido recusado ou pendente fica fora do mapa geral com o detalh
   // o mapa grande é o do arquivo sem caminho nenhum aceito
   expect(e.ler().desenho).toEqual(await semDetalheDireto(e));
 }, 240000);
+
+describe('cliques seguidos viram um cálculo só (LS Projetos)', () => {
+  // quantas vezes a tela ficou ocupada (cada etapa da fila liga o ocupado uma vez)
+  function contarEtapas(e: EstadoDaTela) {
+    let n = 0, antes = false;
+    e.aoMudar((s) => { if (s.ocupado && !antes) n++; antes = s.ocupado; });
+    return () => n;
+  }
+  const kmlAfastado = () => KML_AFASTADO;
+
+  test('três Afastar, um Aproximar e mover o detalhe sem esperar: um cálculo só, e o DXF é o de clicar devagar', async () => {
+    const devagar = criarEstado(buscarDoDisco);
+    await devagar.abrirArquivo(kmlAfastado());
+    for (const f of [1 / 1.25, 1 / 1.25, 1 / 1.25, 1.25]) await devagar.aproximarArea(f);
+    await devagar.moverDetalhe(4, -2);
+
+    const rapido = criarEstado(buscarDoDisco);
+    await rapido.abrirArquivo(kmlAfastado());
+    const etapas = contarEtapas(rapido);
+    const feitos = [1 / 1.25, 1 / 1.25, 1 / 1.25, 1.25].map((f) => rapido.aproximarArea(f));
+    feitos.push(rapido.moverDetalhe(4, -2));
+    await Promise.all(feitos);
+    expect(etapas()).toBe(1);
+    expect(rapido.ler().aviso).toBe(devagar.ler().aviso);
+    expect(rapido.ler().janela).toEqual(devagar.ler().janela);
+    expect(paraDxf(rapido.ler().desenho!)).toEqual(paraDxf(devagar.ler().desenho!));
+  }, 120000);
+
+  test('chaves clicadas em seguida (lugar, crédito, virada) dão o mesmo DXF de clicar devagar', async () => {
+    const devagar = criarEstado(buscarDoDisco);
+    await devagar.abrirArquivo(kmlAfastado());
+    const lugar = devagar.ler().lugaresNaJanela.find((l) => !devagar.ler().ligados.includes(l.nome))!.nome;
+    const virada = devagar.ler().detalhe.viradas[0]!.id;
+    await devagar.moverArea(5, 0);
+    await devagar.ligarLugar(lugar, true);
+    devagar.mudarCredito(false);
+    await devagar.ligarVirada(virada, false);
+
+    const rapido = criarEstado(buscarDoDisco);
+    await rapido.abrirArquivo(kmlAfastado());
+    const etapas = contarEtapas(rapido);
+    const feitos = [rapido.moverArea(5, 0), rapido.ligarLugar(lugar, true)];
+    rapido.mudarCredito(false);
+    feitos.push(rapido.ligarVirada(virada, false));
+    await Promise.all(feitos);
+    expect(etapas()).toBe(1);
+    expect(rapido.ler().ligados).toEqual(devagar.ler().ligados);
+    expect(paraDxf(rapido.ler().desenho!)).toEqual(paraDxf(devagar.ler().desenho!));
+  }, 120000);
+
+  test('abrir arquivo corta a fila: o que veio antes não se junta com o que vem depois', async () => {
+    const e = criarEstado(buscarDoDisco);
+    await e.abrirArquivo(KML_CE397);
+    const etapas = contarEtapas(e);
+    const feitos = [e.aproximarArea(1 / 1.25), e.aproximarArea(1 / 1.25), e.abrirArquivo(KML_CE397), e.aproximarArea(1.25)];
+    await Promise.all(feitos);
+    expect(etapas()).toBe(3); // os dois afastar juntos | abrir | aproximar: nada se junta através do abrir
+    const so = criarEstado(buscarDoDisco);
+    await so.abrirArquivo(KML_CE397);
+    await so.aproximarArea(1.25);
+    expect(paraDxf(e.ler().desenho!)).toEqual(paraDxf(so.ler().desenho!));
+  }, 120000);
+
+  test('erro com cliques juntados: refaz um por um e o aviso é o de clicar devagar', async () => {
+    let falhar = false;
+    const buscar: Buscar = async (c) => {
+      if (falhar && c.startsWith('rodovias/')) throw new Error('sem rede');
+      return buscarDoDisco(c);
+    };
+    const devagar = criarEstado(buscar);
+    await devagar.abrirArquivo(KML_CE397);
+    const antes = paraDxf(devagar.ler().desenho!);
+    falhar = true;
+    await devagar.moverArea(2000, 0); // sai da área carregada: precisa da base, que falha
+    await devagar.moverArea(2000, 0);
+    const avisoDevagar = devagar.ler().aviso;
+    expect(avisoDevagar).not.toBeNull();
+
+    falhar = false;
+    const rapido = criarEstado(buscar);
+    await rapido.abrirArquivo(KML_CE397);
+    falhar = true;
+    const etapas = contarEtapas(rapido);
+    await Promise.all([rapido.aproximarArea(1), rapido.moverArea(2000, 0), rapido.moverArea(2000, 0)]);
+    expect(etapas()).toBe(4); // os três juntos (erro) | refeitos um por um
+    expect(rapido.ler().aviso).toBe(avisoDevagar);
+    expect(paraDxf(rapido.ler().desenho!)).toEqual(antes);
+  }, 120000);
+});

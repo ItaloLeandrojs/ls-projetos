@@ -6,6 +6,7 @@ import { ligarArrasto, FATOR_ZOOM } from './arrasto.ts';
 import { criarEstado, type Estado } from './estado.ts';
 import { idMapa, MARCACAO_MAPA } from './marcacao.ts';
 import { montarPainel } from './painel.ts';
+import { criarPonte, type TelaDoMapa, type WorkerLike } from './ponte.ts';
 import { desenharEscolha, desenharSvg } from './previa.ts';
 import './estilo.css';
 
@@ -18,11 +19,22 @@ const buscar: Buscar = async (caminho) => {
 
 let voltar: () => void = () => {};
 
+// o cálculo roda num Web Worker (a página não congela); sem Worker (navegador antigo, testes) roda na página
+function criarCalculo(): TelaDoMapa {
+  if (typeof Worker === 'undefined') return criarEstado(buscar);
+  try {
+    const w = new Worker(new URL('./trabalhador-mapa.ts', import.meta.url), { type: 'module' });
+    return criarPonte(w as unknown as WorkerLike);
+  } catch {
+    return criarEstado(buscar);
+  }
+}
+
 function montar(raiz: HTMLElement): void {
   raiz.innerHTML = MARCACAO_MAPA;
   raiz.querySelector<HTMLButtonElement>('.logo')!.addEventListener('click', () => voltar());
   const $ = (id: string) => document.getElementById(idMapa(id))!;
-  const estado = criarEstado(buscar);
+  const estado = criarCalculo();
   const palco = $('palco');
   const vazio = $('vazio');
   const vista = ligarArrasto(palco, estado);

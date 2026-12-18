@@ -1,9 +1,10 @@
 // painel da esquerda, barra de status e aviso: liga os controles ao estado e mostra o estado
 import { paraDxf, nomeDoArquivo } from '../nucleo/dxf.ts';
-import { escala, MEDIDAS } from '../nucleo/medidas.ts';
+import { MEDIDAS } from '../nucleo/medidas.ts';
 import { textoCoordenada } from '../nucleo/obra.ts';
 import type { Canto, Pt } from '../nucleo/tipos.ts';
-import type { Estado, EstadoDaTela } from './estado.ts';
+import type { Estado } from './estado.ts';
+import type { TelaDoMapa } from './ponte.ts';
 import { idMapa } from './marcacao.ts';
 
 // os elementos da tela do mapa têm ids "mapa-" (o kit usa os mesmos nomes)
@@ -12,7 +13,7 @@ const decimal = (v: number) => String(Number(v.toFixed(2))).replace('.', ',');
 const mesmoPonto = (a: Pt | null, b: Pt) => a !== null && a[0] === b[0] && a[1] === b[1];
 
 // raiz: a tela do mapa; soltar arquivo só vale dentro dela
-export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: number): void }, fatorZoom: number, raiz: HTMLElement) {
+export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: number): void }, fatorZoom: number, raiz: HTMLElement) {
   const entrada = $<HTMLInputElement>('entrada');
   const largura = $<HTMLInputElement>('largura');
   const altura = $<HTMLInputElement>('altura');
@@ -50,12 +51,8 @@ export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: num
     $(id).addEventListener('click', () => vista.aproximar(f));
   }
   $('proposta').addEventListener('click', () => void estado.propostaArea());
-  $('centralizar').addEventListener('click', () => {
-    const { obra, janela, quadro } = estado.ler();
-    if (!obra || !janela) return;
-    const k = escala(janela, quadro).k;
-    void estado.moverArea((obra[0] - (janela.x0 + janela.x1) / 2) * k, (obra[1] - (janela.y0 + janela.y1) / 2) * k);
-  });
+  // a área e o quadro de quando o pedido for atendido (pode haver cálculo na fila): o estado resolve
+  $('centralizar').addEventListener('click', () => void estado.centralizarNaObra());
   $('desfazer').addEventListener('click', () => estado.desfazerAjustes());
 
   // quadro: só aceita medida que deixa área útil para o mapa
@@ -69,7 +66,7 @@ export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: num
   }
   largura.addEventListener('change', lerQuadro);
   altura.addEventListener('change', lerQuadro);
-  $<HTMLInputElement>('credito').addEventListener('change', (ev) => estado.mudarCredito((ev.target as HTMLInputElement).checked));
+  $<HTMLInputElement>('credito').addEventListener('change', (ev) => void estado.mudarCredito((ev.target as HTMLInputElement).checked));
 
   // detalhe da chegada
   $<HTMLInputElement>('det-ligado').addEventListener('change', (ev) => void estado.ligarDetalhe((ev.target as HTMLInputElement).checked));

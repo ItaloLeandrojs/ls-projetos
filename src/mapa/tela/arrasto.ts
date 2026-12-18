@@ -2,13 +2,14 @@
 // Dentro do quadrinho do detalhe, o fundo e a roda mexem na área do detalhe
 import { MEDIDAS } from '../nucleo/medidas.ts';
 import type { PtU } from '../nucleo/tipos.ts';
-import { caixaDoDetalheNaTela, idsDoBloco, type EstadoDaTela } from './estado.ts';
+import { caixaDoDetalheNaTela, idsDoBloco } from './estado.ts';
+import type { TelaDoMapa } from './ponte.ts';
 
 export const FATOR_ZOOM = 1.25;
 const ESPERA = 150; // ms sem mexer antes de recompor
 const MINIMO = 3; // px: menos que isso é clique, não arrasto
 
-export function ligarArrasto(palco: HTMLElement, estado: EstadoDaTela) {
+export function ligarArrasto(palco: HTMLElement, estado: TelaDoMapa) {
   // o que já foi pedido e ainda não foi composto: deslocamento em px na tela e fator de aproximação
   let pendente = { tx: 0, ty: 0, fator: 1 };
   let relogio: ReturnType<typeof setTimeout> | undefined;

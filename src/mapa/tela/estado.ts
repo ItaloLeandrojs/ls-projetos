@@ -119,7 +119,7 @@ export function aplicarAjustes(d: Desenho, ajustes: Record<string, PtU>): Desenh
 // nome de cidade, de estrada e da obra anda com o mapa: o ajuste fica guardado em metros (UTM);
 // SEM ESCALA, crédito e P/ ficam presos à borda: o ajuste fica em unidade da prancha
 const presoAoMapa = (id: string) => /^(cidade|trecho|obra):/.test(id);
-type Ajustes = Record<string, Pt | PtU>; // id -> centro em metros (presoAoMapa) ou em unidade da prancha
+export type Ajustes = Record<string, Pt | PtU>; // id -> centro em metros (presoAoMapa) ou em unidade da prancha
 
 // os ajustes guardados em unidade da prancha para a área e o quadro de agora
 function naPrancha(ajustes: Ajustes, j: Janela, q: Quadro): Record<string, PtU> {
@@ -162,6 +162,23 @@ function religarTrechos(ajustes: Ajustes, d: Desenho, esc: ReturnType<typeof esc
     novos[melhor] = guardado;
   }
   return novos;
+}
+
+// os ajustes depois de arrastar o texto `id` para `centro` (unidade da prancha do desenho que está na tela).
+// Puro: a página usa o mesmo cálculo para mostrar o arrasto na hora, sem esperar o cálculo do mapa
+export function comAjuste(ajustes: Ajustes, j: Janela, q: Quadro, semAjustes: Desenho, id: string, centro: PtU): Ajustes {
+  const guardado = presoAoMapa(id) ? escala(j, q).paraMetros(centro) : centro;
+  // a lista anda inteira com um ajuste só: o da linha arrastada por último
+  const outros = id.startsWith(LISTA)
+    ? Object.fromEntries(Object.entries(ajustes).filter(([k]) => !k.startsWith(LISTA)))
+    : ajustes;
+  return soOsDoDesenho({ ...outros, [id]: guardado }, semAjustes);
+}
+
+// o desenho com os ajustes, e os ajustes em unidade da prancha (o que a tela mostra)
+export function desenhoAjustado(semAjustes: Desenho, ajustes: Ajustes, j: Janela, q: Quadro): { ajustes: Record<string, PtU>; desenho: Desenho } {
+  const naTela = naPrancha(ajustes, j, q);
+  return { ajustes: naTela, desenho: aplicarAjustes(semAjustes, naTela) };
 }
 
 // sem os ajustes dos textos do detalhe (que ficam em unidade da prancha, presos ao quadrinho)
@@ -216,7 +233,6 @@ export function criarEstado(buscar: Buscar) {
   let terra: Estradinha[] | null = null;
   let cobreTerra: Janela | null = null; // área em que as estradinhas carregadas valem
   let semAjustes: Desenho | null = null; // último desenho composto, antes dos ajustes de texto
-  let fila: Promise<void> = Promise.resolve();
 
   const ler = (): Estado => ({ ...s });
   const avisar = () => {
@@ -307,8 +323,9 @@ export function criarEstado(buscar: Buscar) {
   // o desenho atual com os ajustes de agora
   function reaplicar() {
     if (!semAjustes || !atual.janela) return;
-    s.ajustes = naPrancha(atual.ajustes, atual.janela, atual.quadro);
-    s.desenho = aplicarAjustes(semAjustes, s.ajustes);
+    const r = desenhoAjustado(semAjustes, atual.ajustes, atual.janela, atual.quadro);
+    s.ajustes = r.ajustes;
+    s.desenho = r.desenho;
   }
 
   // compõe com as escolhas novas; se der erro nada muda e o desenho anterior continua.
@@ -366,23 +383,102 @@ export function criarEstado(buscar: Buscar) {
     });
   }
 
-  // uma etapa por vez; erro vira aviso e a tela segue
-  function executar(etapa: () => Promise<void>): Promise<void> {
-    fila = fila.then(async () => {
-      s.ocupado = true;
-      s.aviso = null;
-      avisar();
-      try {
-        await etapa();
-      } catch (erro) {
-        s.aviso = erro instanceof Error ? erro.message : String(erro);
-      } finally {
-        s.ocupado = false;
-        avisar();
+  // Fila dos pedidos. Uma etapa por vez; erro vira aviso e a tela segue.
+  // Cliques seguidos viram um cálculo só: os pedidos "juntáveis" que chegam enquanto um cálculo roda mudam as
+  // escolhas um depois do outro (cada um sobre o resultado do anterior, como se tivesse composto) e o mapa é
+  // composto uma vez, com as escolhas finais. As cargas da base e das estradinhas seguem o passo a passo, para a
+  // base em memória no fim ser a mesma. Abrir arquivo, escolher obra e Proposta da área cortam a fila.
+  // Se o cálculo juntado der erro, os pedidos são refeitos um por um, como antes.
+  type Juntavel = (e: Escolhas) => { e: Escolhas; limpa: Limpa } | null;
+  type Pedido = { juntavel: Juntavel } | { etapa: () => Promise<void> };
+  const fila: { p: Pedido; feito: () => void }[] = [];
+  let rodando = false;
+
+  function pedir(p: Pedido): Promise<void> {
+    return new Promise<void>((feito) => {
+      fila.push({ p, feito });
+      if (!rodando) {
+        rodando = true;
+        queueMicrotask(() => void rodar());
       }
     });
-    return fila;
   }
+
+  async function umaEtapa(f: () => Promise<void>): Promise<void> {
+    s.ocupado = true;
+    s.aviso = null;
+    avisar();
+    try {
+      await f();
+    } catch (erro) {
+      s.aviso = erro instanceof Error ? erro.message : String(erro);
+    } finally {
+      s.ocupado = false;
+      avisar();
+    }
+  }
+
+  // as cargas que a composição destas escolhas faria (base e estradinhas), sem compor
+  async function cargas(e: Escolhas): Promise<void> {
+    if (!e.arquivo || !e.obra || !e.janela) return;
+    await baseQueCobre(e.janela);
+    const d = e.detalhe;
+    if (d.disponivel && d.ligado && d.janela && !d.falhou) {
+      try {
+        await terraQueCobre(d.janela);
+      } catch {
+        // a composição deste passo sairia sem o detalhe, com aviso; a carga de verdade tenta de novo
+      }
+    }
+  }
+
+  const juntaLimpa = (a: Limpa, b: Limpa): Limpa => (a === 'detalhe' || b === 'detalhe' ? 'detalhe' : a === 'nada' ? b : a);
+
+  async function rodar(): Promise<void> {
+    while (fila.length > 0) {
+      const lote = [fila.shift()!];
+      const primeiro = lote[0].p;
+      if ('etapa' in primeiro) {
+        await umaEtapa(primeiro.etapa);
+      } else {
+        while (fila.length > 0 && 'juntavel' in fila[0].p) lote.push(fila.shift()!);
+        const juntaveis = lote.map((x) => (x.p as { juntavel: Juntavel }).juntavel);
+        let refazer = false;
+        await umaEtapa(async () => {
+          try {
+            let e = atual;
+            let limpa: Limpa = 'nada';
+            let mudou = false;
+            for (const f of juntaveis) {
+              const r = f(e);
+              if (!r) continue;
+              if (mudou) await cargas(e); // o passo anterior teria composto e carregado
+              e = r.e;
+              limpa = juntaLimpa(limpa, r.limpa);
+              mudou = true;
+            }
+            if (mudou) await aplicar(e, limpa);
+          } catch (erro) {
+            if (juntaveis.length === 1) throw erro;
+            refazer = true;
+          }
+        });
+        if (refazer) {
+          for (const f of juntaveis) {
+            await umaEtapa(async () => {
+              const r = f(atual);
+              if (r) await aplicar(r.e, r.limpa);
+            });
+          }
+        }
+      }
+      for (const x of lote) x.feito();
+    }
+    rodando = false;
+  }
+
+  const executar = (etapa: () => Promise<void>) => pedir({ etapa });
+  const juntar = (juntavel: Juntavel) => pedir({ juntavel });
 
   // área proposta para a obra; a base já sai carregada com a folga da sede mais longe (80 km), sem carregar duas vezes
   async function areaProposta(e: Escolhas, obra: Pt): Promise<{ b: Base; janela: Janela }> {
@@ -398,18 +494,27 @@ export function criarEstado(buscar: Buscar) {
     await aplicar({ ...e, obra, janela, ajustes: {}, detalhe }, 'tudo');
   }
 
-  const comJanela = (f: (j: Janela) => Janela) =>
-    executar(async () => {
-      if (atual.janela) await aplicar({ ...atual, janela: f(atual.janela) });
-    });
+  // arquivo novo: tudo do zero; com a obra marcada no arquivo, já compõe
+  async function abrirLido(arquivo: ArquivoGoogle): Promise<void> {
+    const novo: Escolhas = {
+      ...atual, arquivo, candidatos: candidatosObra(arquivo), obra: null, janela: null, ajustes: {},
+      ligadosAMao: new Set(), desligadosAMao: new Set(), detalhe: SEM_DETALHE,
+    };
+    const auto = obraAutomatica(arquivo);
+    if (auto) await comObra(novo, auto.ponto);
+    else await aplicar(novo, 'tudo'); // sem obra: a prévia mostra a rota e os candidatos
+  }
+
+  const comJanela = (f: (j: Janela, e: Escolhas) => Janela) =>
+    juntar((e) => (e.janela ? { e: { ...e, janela: f(e.janela, e) }, limpa: 'nada' } : null));
 
   // muda o detalhe e compõe de novo; o conteúdo ou o lugar dele mudou, então os ajustes dos textos dele se apagam.
   // f devolve null quando não há o que mudar
-  const comDetalhe = (f: (d: EscolhasDetalhe) => EscolhasDetalhe | null) =>
-    executar(async () => {
-      if (!atual.obra || !atual.detalhe.disponivel) return;
-      const d = f(atual.detalhe);
-      if (d) await aplicar({ ...atual, detalhe: d }, 'detalhe');
+  const comDetalhe = (f: (d: EscolhasDetalhe, e: Escolhas) => EscolhasDetalhe | null) =>
+    juntar((e) => {
+      if (!e.obra || !e.detalhe.disponivel) return null;
+      const d = f(e.detalhe, e);
+      return d ? { e: { ...e, detalhe: d }, limpa: 'detalhe' } : null;
     });
   // liga ou desliga um nome numa lista de desligados
   const alternar = (lista: string[], nome: string, ligado: boolean) =>
@@ -423,15 +528,35 @@ export function criarEstado(buscar: Buscar) {
     },
 
     abrirArquivo(bytes: Uint8Array): Promise<void> {
+      return executar(async () => abrirLido(lerArquivoGoogle(bytes)));
+    },
+
+    // o arquivo já lido (no navegador a leitura do KML fica na página: o DOMParser não existe no worker)
+    abrirArquivoLido(arquivo: ArquivoGoogle): Promise<void> {
+      return executar(async () => abrirLido(arquivo));
+    },
+
+    // um erro que aconteceu fora (leitura do arquivo na página) vira o aviso, como se fosse uma etapa da fila
+    avisarErro(mensagem: string): Promise<void> {
       return executar(async () => {
-        const arquivo = lerArquivoGoogle(bytes);
-        const novo: Escolhas = {
-          ...atual, arquivo, candidatos: candidatosObra(arquivo), obra: null, janela: null, ajustes: {},
-          ligadosAMao: new Set(), desligadosAMao: new Set(), detalhe: SEM_DETALHE,
-        };
-        const auto = obraAutomatica(arquivo);
-        if (auto) await comObra(novo, auto.ponto);
-        else await aplicar(novo, 'tudo'); // sem obra: a prévia mostra a rota e os candidatos
+        throw new Error(mensagem);
+      });
+    },
+
+    // o que a página precisa para mostrar o arrasto de um nome na hora
+    retrato(): { semAjustes: Desenho | null; ajustes: Ajustes; janela: Janela | null; quadro: Quadro } {
+      return { semAjustes, ajustes: atual.ajustes, janela: atual.janela, quadro: atual.quadro };
+    },
+
+    // centraliza a área na obra, com a área e o quadro que estiverem valendo quando o pedido for atendido
+    centralizarNaObra(): Promise<void> {
+      return juntar((e) => {
+        if (!e.obra || !e.janela) return null;
+        const j = e.janela, obra = e.obra;
+        const k = escala(j, e.quadro).k;
+        const dxU = (obra[0] - (j.x0 + j.x1) / 2) * k, dyU = (obra[1] - (j.y0 + j.y1) / 2) * k;
+        const m = escala(j, e.quadro).mPorU;
+        return { e: { ...e, janela: mover(j, dxU * m, dyU * m) }, limpa: 'nada' };
       });
     },
 
@@ -453,8 +578,8 @@ export function criarEstado(buscar: Buscar) {
 
     // dxU, dyU: quanto a janela anda, em unidade da prancha
     moverArea(dxU: number, dyU: number): Promise<void> {
-      return comJanela((j) => {
-        const m = escala(j, atual.quadro).mPorU;
+      return comJanela((j, e) => {
+        const m = escala(j, e.quadro).mPorU;
         return mover(j, dxU * m, dyU * m);
       });
     },
@@ -464,9 +589,9 @@ export function criarEstado(buscar: Buscar) {
     },
 
     ligarLugar(nome: string, ligado: boolean): Promise<void> {
-      return executar(async () => {
-        const ligadosAMao = new Set(atual.ligadosAMao);
-        const desligadosAMao = new Set(atual.desligadosAMao);
+      return juntar((e) => {
+        const ligadosAMao = new Set(e.ligadosAMao);
+        const desligadosAMao = new Set(e.desligadosAMao);
         if (ligado) {
           ligadosAMao.add(nome);
           desligadosAMao.delete(nome);
@@ -474,7 +599,7 @@ export function criarEstado(buscar: Buscar) {
           desligadosAMao.add(nome);
           ligadosAMao.delete(nome);
         }
-        await aplicar({ ...atual, ligadosAMao, desligadosAMao });
+        return { e: { ...e, ligadosAMao, desligadosAMao }, limpa: 'nada' };
       });
     },
 
@@ -482,12 +607,7 @@ export function criarEstado(buscar: Buscar) {
     // centro em unidade da prancha do desenho que está na tela (área e quadro de agora)
     ajustarTexto(id: string, centro: PtU): void {
       if (!semAjustes || !atual.janela) return;
-      const guardado = presoAoMapa(id) ? escala(atual.janela, atual.quadro).paraMetros(centro) : centro;
-      // a lista anda inteira com um ajuste só: o da linha arrastada por último
-      const outros = id.startsWith(LISTA)
-        ? Object.fromEntries(Object.entries(atual.ajustes).filter(([k]) => !k.startsWith(LISTA)))
-        : atual.ajustes;
-      atual = { ...atual, ajustes: soOsDoDesenho({ ...outros, [id]: guardado }, semAjustes) };
+      atual = { ...atual, ajustes: comAjuste(atual.ajustes, atual.janela, atual.quadro, semAjustes, id, centro) };
       reaplicar();
       avisar();
     },
@@ -500,19 +620,17 @@ export function criarEstado(buscar: Buscar) {
     },
 
     mudarQuadro(q: Quadro): Promise<void> {
-      return executar(async () => {
-        const d = atual.detalhe;
-        await aplicar({
-          ...atual, quadro: q, janela: atual.janela && naProporcao(atual.janela, q),
-          detalhe: { ...d, janela: d.janela && detalheNaProporcao(d.janela, q) },
-        }, 'detalhe');
+      return juntar((e) => {
+        const d = e.detalhe;
+        return {
+          e: { ...e, quadro: q, janela: e.janela && naProporcao(e.janela, q), detalhe: { ...d, janela: d.janela && detalheNaProporcao(d.janela, q) } },
+          limpa: 'detalhe',
+        };
       });
     },
 
-    mudarCredito(v: boolean): void {
-      void executar(async () => {
-        await aplicar({ ...atual, credito: v });
-      });
+    mudarCredito(v: boolean): Promise<void> {
+      return juntar((e) => ({ e: { ...e, credito: v }, limpa: 'nada' }));
     },
 
     ligarDetalhe(v: boolean): Promise<void> {
@@ -526,9 +644,9 @@ export function criarEstado(buscar: Buscar) {
 
     // dxU, dyU: quanto a janela do detalhe anda, em unidade da prancha do quadrinho
     moverDetalhe(dxU: number, dyU: number): Promise<void> {
-      return comDetalhe((d) => {
+      return comDetalhe((d, e) => {
         if (!d.janela || !Number.isFinite(dxU) || !Number.isFinite(dyU)) return null; // deslocamento inválido: nada muda
-        const m = escalaNaCaixa(d.janela, dentroDoDetalhe(atual.quadro)).mPorU;
+        const m = escalaNaCaixa(d.janela, dentroDoDetalhe(e.quadro)).mPorU;
         return { ...d, janela: mover(d.janela, dxU * m, dyU * m) };
       });
     },
@@ -540,9 +658,9 @@ export function criarEstado(buscar: Buscar) {
 
     // janela do detalhe proposta de novo, com o caminho que está valendo
     propostaDetalhe(): Promise<void> {
-      return comDetalhe((d) => {
+      return comDetalhe((d, e) => {
         const c = d.sugestao === 'recusada' ? null : d.chegada;
-        return { ...d, janela: proporJanelaDetalhe(atual.obra!, c, c?.entrada ?? d.ponta!, atual.quadro) };
+        return { ...d, janela: proporJanelaDetalhe(e.obra!, c, c?.entrada ?? d.ponta!, e.quadro) };
       });
     },
 
