@@ -4,12 +4,14 @@ import { ALTURA_MAIUSCULA, UNIDADES_DO_EM } from '../nucleo/rotulos.ts';
 import type { ArquivoGoogle, Camada, Desenho, Pt } from '../nucleo/tipos.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
-export const FUNDO_PREVIA = '#1f2933';
+export const FUNDO_PREVIA = '#ffffff'; // a prancha em papel; o DXF continua com as cores do AutoCAD
+const TINTA = '#17181a';
 
-// cor de cada camada do DXF (30 laranja, 7 branco, 2 amarelo, 1 vermelho); o carroçal tem a cor da estrada
+// cor de cada camada na tela, em papel claro: o branco do DXF (7) vira tinta, o amarelo (2) vira ouro escuro;
+// laranja (30) e vermelho (1) ficam mais fechados para ler no branco. O carroçal tem a cor da estrada.
 export const CORES: Record<Camada, string> = {
-  ESTRADA: '#ff7f00', ESTRADA_EIXO: '#ffffff', 'CARROÇAL': '#ff7f00', ROTA: '#ffff00', CIDADE: '#ffffff',
-  TEXTO: '#ffffff', LOCAL_DA_OBRA: '#ff0000', TITULO: '#ffffff',
+  ESTRADA: '#e8740c', ESTRADA_EIXO: '#ffffff', 'CARROÇAL': '#e8740c', ROTA: '#c99a06', CIDADE: TINTA,
+  TEXTO: TINTA, LOCAL_DA_OBRA: '#d42a20', TITULO: TINTA,
 };
 const CAMADAS = Object.keys(CORES) as Camada[];
 const TRACEJADO_PREVIA = '1 0.6'; // unidade da prancha: traço e vão da linha que só aparece na prévia
@@ -83,7 +85,7 @@ export function desenharEscolha(arquivo: ArquivoGoogle, candidatos: CandidatoObr
     const [x, y] = ponto(c.ponto).split(',').map(Number);
     const alvo = elemento('g', { class: 'candidato', role: 'button', tabindex: '0', 'aria-label': `Usar ${c.rotulo} como obra` });
     alvo.append(elemento('circle', { cx: x, cy: y, r: 2.2, 'stroke-width': 0.5 }));
-    const t = elemento('text', { x, y: y - 3.6, 'font-size': 2.6, 'text-anchor': 'middle', fill: '#ffffff', stroke: 'none', 'font-family': 'Arial, Helvetica, sans-serif' });
+    const t = elemento('text', { x, y: y - 3.6, 'font-size': 2.6, 'text-anchor': 'middle', fill: TINTA, stroke: 'none', 'font-family': 'Arial, Helvetica, sans-serif' });
     t.textContent = c.rotulo;
     alvo.append(t);
     alvo.addEventListener('click', () => aoEscolher(c.ponto));

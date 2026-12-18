@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
 import type { Desenho } from '../../src/mapa/nucleo/tipos';
-import { desenharSvg } from '../../src/mapa/tela/previa';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { CandidatoObra } from '../../src/mapa/nucleo/obra';
+import type { ArquivoGoogle } from '../../src/mapa/nucleo/tipos';
+import { desenharEscolha, desenharSvg } from '../../src/mapa/tela/previa';
 
 const D: Desenho = {
   quadro: { w: 124.6, h: 113 },
@@ -22,7 +26,7 @@ test('desenharSvg: uma <g> por camada, texto com o id em data-id, y invertido', 
   ]);
   const cor = (c: string) => svg.querySelector(`g[data-camada="${c}"]`)!.getAttribute('stroke');
   expect([cor('ESTRADA'), cor('ESTRADA_EIXO'), cor('CARROÇAL'), cor('ROTA'), cor('LOCAL_DA_OBRA')]).toEqual([
-    '#ff7f00', '#ffffff', '#ff7f00', '#ffff00', '#ff0000',
+    '#e8740c', '#ffffff', '#e8740c', '#c99a06', '#d42a20',
   ]);
 
   const t = svg.querySelector('text[data-id="cidade:JARDIM"]')!;
@@ -57,4 +61,29 @@ test('linha soPrevia sai tracejada', () => {
   expect(normal.hasAttribute('stroke-dasharray')).toBe(false);
   expect(previa.getAttribute('points')).toBe('50,93 70,73');
   expect(previa.getAttribute('stroke-dasharray')).toMatch(/^[\d.]+ [\d.]+$/);
+});
+
+describe('prévia em papel claro (só na tela)', () => {
+  it('a prévia é papel branco', () => {
+    expect(['#ffffff', 'rgb(255, 255, 255)']).toContain(desenharSvg(D).style.background);
+  });
+
+  it('textos e cidades em tinta, rota em ouro escuro, obra em vermelho', () => {
+    const svg = desenharSvg(D);
+    const cor = (c: string) => svg.querySelector(`g[data-camada="${c}"]`)!.getAttribute('stroke');
+    expect([cor('CIDADE'), cor('TITULO'), cor('ROTA'), cor('LOCAL_DA_OBRA')]).toEqual(['#17181a', '#17181a', '#c99a06', '#d42a20']);
+    expect(svg.querySelector('text[data-id="cidade:JARDIM"]')!.getAttribute('fill')).toBe('#17181a');
+  });
+
+  it('o DXF não usa as cores da prévia', () => {
+    const fonte = readFileSync(join(process.cwd(), 'src', 'mapa', 'nucleo', 'dxf.ts'), 'utf8');
+    expect(fonte).not.toMatch(/previa/);
+  });
+
+  it('na escolha da obra os nomes dos pontos ficam em tinta no papel', () => {
+    const arquivo = { caminhos: [{ nome: 'r', pontos: [[0, 0], [1000, 500]] }], alfinetes: [] } as unknown as ArquivoGoogle;
+    const svg = desenharEscolha(arquivo, [{ ponto: [0, 0], rotulo: 'Início de Rota', origem: 'ponta' }] as CandidatoObra[], () => {});
+    expect(svg.querySelector('g.candidato text')!.getAttribute('fill')).toBe('#17181a');
+    expect(svg.querySelector('g[data-camada="ROTA"]')!.getAttribute('stroke')).toBe('#c99a06');
+  });
 });
