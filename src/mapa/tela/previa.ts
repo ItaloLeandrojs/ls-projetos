@@ -11,7 +11,7 @@ const TINTA = '#17181a';
 // laranja (30) e vermelho (1) ficam mais fechados para ler no branco. O carroçal tem a cor da estrada.
 export const CORES: Record<Camada, string> = {
   ESTRADA: '#e8740c', ESTRADA_EIXO: '#8a8d92', 'CARROÇAL': '#e8740c', ROTA: '#c99a06', CIDADE: TINTA,
-  TEXTO: TINTA, LOCAL_DA_OBRA: '#d42a20', TITULO: TINTA,
+  TEXTO: TINTA, LOCAL_DA_OBRA: '#d42a20', TITULO: TINTA, NOME_MAPA: '#d42a20',
 };
 const CAMADAS = Object.keys(CORES) as Camada[];
 const TRACEJADO_PREVIA = '1 0.6'; // unidade da prancha: traço e vão da linha que só aparece na prévia

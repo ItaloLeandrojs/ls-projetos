@@ -12,7 +12,7 @@ export interface Janela { x0: number; y0: number; x1: number; y1: number } // UT
 export interface Quadro { w: number; h: number }
 // canto do quadro útil onde fica o detalhe da chegada: inferior direito, inferior esquerdo, superior direito, superior esquerdo
 export type Canto = 'id' | 'ie' | 'sd' | 'se';
-export type Camada = 'ESTRADA' | 'ESTRADA_EIXO' | 'CARROÇAL' | 'ROTA' | 'CIDADE' | 'TEXTO' | 'LOCAL_DA_OBRA' | 'TITULO';
+export type Camada = 'ESTRADA' | 'ESTRADA_EIXO' | 'CARROÇAL' | 'ROTA' | 'CIDADE' | 'TEXTO' | 'LOCAL_DA_OBRA' | 'TITULO' | 'NOME_MAPA';
 export type Primitiva =
   // soPrevia: só na prévia da tela, o DXF não grava (caminho sugerido ainda não aceito)
   | { t: 'linha'; camada: Camada; pts: PtU[]; fechada?: boolean; largura?: number; soPrevia?: true }

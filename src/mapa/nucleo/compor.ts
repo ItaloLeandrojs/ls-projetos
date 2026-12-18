@@ -258,7 +258,12 @@ export function compor(e: Entrada): Desenho {
   const eixoUtm = G.linhas(tr.eixo).map((l) => l.map(esc.paraMetros));
   blocos.push(...textosDasSaidas(oc, saidas(e.base, eixoUtm, e.janela, e.ligados), esc.paraU, areaTextos, 'saida'));
 
-  // "SEM ESCALA" no canto mais vazio (a prancha já tem o título em cima do quadro)
+  // "MAPA SITUAÇÃO" vermelho e grande, na faixa de cima do quadro (fora da área do mapa), encostado à esquerda
+  const nome = 'MAPA SITUAÇÃO';
+  const wNome = larguraTexto(nome, MEDIDAS.nomeMapa);
+  blocos.push(bloco('NOME_MAPA', ['nome-mapa'], [nome], [MEDIDAS.nomeMapaEsq + wNome / 2, q.h - MEDIDAS.topo / 2], MEDIDAS.nomeMapa));
+
+  // "SEM ESCALA" no canto mais vazio
   const cantos = (txt: string, h: number) => {
     const w = larguraTexto(txt, h) / 2 + MEDIDAS.margemCanto;
     const a = (h * MEDIDAS.entrelinha) / 2 + MEDIDAS.margemCanto;

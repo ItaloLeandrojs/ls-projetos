@@ -335,7 +335,9 @@ test('pertoDaPropria: a continuação da mesma rodovia (depois da saída do carr
 });
 
 // impressão digital do desenho inteiro (todos os números com todas as casas)
-const digital = (d: Desenho) => createHash('sha256').update(JSON.stringify(d)).digest('hex');
+// sem o nome "MAPA SITUAÇÃO" (acrescentado depois, na faixa de cima, fora do mapa): o resto continua igual ao ouro
+const digital = (d: Desenho) => createHash('sha256')
+  .update(JSON.stringify({ ...d, prims: d.prims.filter((p) => p.camada !== 'NOME_MAPA') })).digest('hex');
 // o caso afastado do Cariri (Tarefa 2) no quadro q, com a área proposta e os lugares de partida
 function cariri(q: { w: number; h: number }): Entrada {
   const c = casoAfastado();

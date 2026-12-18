@@ -17,6 +17,8 @@ export const MEDIDAS = {
   // largura do mapa); sem encontro, desenha um toco de 2,658 (o tamanho mínimo de cadeia rotulada)
   continuaMax: 8.862, tocoContinua: 2.658,
   margem: 3, topo: 14,
+  // nome "MAPA SITUAÇÃO" na faixa de cima (não existe no teste): altura do texto e distância da borda esquerda até ele
+  nomeMapa: 5.5,nomeMapaEsq: 9,
   // detalhe da chegada (não existe no teste): tamanho máximo do quadrinho, faixa do título dentro dele, margem
   // entre a borda e o mapa dele (e entre ele e o mapa geral) e raio do círculo da entrada, das viradas e das referências
   detalheW: 50, detalheH: 45, tituloDetalhe: 4, margemDetalhe: 1.5, raioMarca: 0.35,

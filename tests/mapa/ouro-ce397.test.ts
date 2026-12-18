@@ -84,13 +84,20 @@ test('rótulos de estrada iguais aos da v4', () => {
   }
 });
 
-test('tem SEM ESCALA e não tem título SITUAÇÃO', () => {
+test('tem SEM ESCALA e o nome MAPA SITUAÇÃO vermelho na faixa de cima, encostado à esquerda', () => {
   const titulo = textos(d).filter((t) => t.camada === 'TITULO');
   expect(titulo.map((t) => [t.id, t.txt])).toEqual([['titulo', 'SEM ESCALA']]);
-  expect(textos(d).some((t) => t.txt.includes('SITUAÇÃO'))).toBe(false);
+  const nome = textos(d).filter((t) => t.camada === 'NOME_MAPA');
+  expect(nome.map((t) => [t.id, t.txt, t.h])).toEqual([['nome-mapa', 'MAPA SITUAÇÃO', 5.5]]);
+  const [x, y] = nome[0].centro;
+  const w = larguraTexto('MAPA SITUAÇÃO', 5.5);
+  expect(x - w / 2).toBeCloseTo(9, 6); // começa a 9 da borda esquerda
+  expect(y).toBeCloseTo(Q.h - 7, 6); // no meio da faixa de cima (14), fora da área do mapa
+  expect(y - 5.5 / 2).toBeGreaterThan(Q.h - 14);
+  expect(x + w / 2).toBeLessThan(Q.w);
 });
 
-test('toda primitiva cabe no quadro; todo texto tem altura 1.152', () => {
+test('toda primitiva cabe no quadro; todo texto tem altura 1.152 (menos o nome MAPA SITUAÇÃO)', () => {
   const dentro = (x: number, y: number) => x >= -1e-9 && x <= Q.w + 1e-9 && y >= -1e-9 && y <= Q.h + 1e-9;
   for (const p of d.prims) {
     if (p.t === 'linha') for (const [x, y] of p.pts) expect(dentro(x, y), `${p.camada} ${x},${y}`).toBe(true);
@@ -99,7 +106,7 @@ test('toda primitiva cabe no quadro; todo texto tem altura 1.152', () => {
       expect(dentro(p.centro[0] + p.r, p.centro[1] + p.r)).toBe(true);
     }
     if (p.t === 'texto') {
-      expect(p.h).toBe(1.152);
+      expect(p.h).toBe(p.camada === 'NOME_MAPA' ? 5.5 : 1.152);
       const [x, y] = p.centro;
       const w = larguraTexto(p.txt, p.h) / 2;
       expect(dentro(x - w, y - p.h / 2) && dentro(x + w, y + p.h / 2), `${p.txt} em ${x},${y}`).toBe(true);
