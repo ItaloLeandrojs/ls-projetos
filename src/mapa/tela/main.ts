@@ -4,6 +4,7 @@
 import type { Buscar, Indice } from '../nucleo/base.ts';
 import { ligarArrasto, FATOR_ZOOM } from './arrasto.ts';
 import { criarEstado, type Estado } from './estado.ts';
+import { ligarGavetas } from './gavetas.ts';
 import { idMapa, MARCACAO_MAPA } from './marcacao.ts';
 import { montarPainel } from './painel.ts';
 import { criarPonte, type TelaDoMapa, type WorkerLike } from './ponte.ts';
@@ -63,7 +64,15 @@ function montar(raiz: HTMLElement): void {
     } else palco.replaceChildren();
   }
 
+  const gavetas = ligarGavetas($('doca'));
+  let arquivoAberto: Estado['arquivo'] = null;
+
   estado.aoMudar((e) => {
+    // arquivo novo: as gavetas abertas eram do anterior
+    if (e.arquivo !== arquivoAberto) {
+      arquivoAberto = e.arquivo;
+      gavetas.fechar();
+    }
     painel.mostrar(e);
     mostrarPrevia(e);
   });
