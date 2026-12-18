@@ -907,6 +907,45 @@ describe('desenhos e memorial da SOP', () => {
     expect(BLOCO()!.textContent).toContain('SOP_ALTURA_PISTA');
   });
 
+  it('paralelismo: o grupo tem a Sinalização com o modelo do detalhamento; sem ele o botão fica desligado; na travessia não há', () => {
+    montar();
+    expect(GRUPO().textContent).toContain('Sinalização');
+    expect(botao('sop:sinalizacao-baixar').disabled).toBe(true);
+    expect(GRUPO().textContent).toContain('Falta o modelo do detalhamento');
+    montarTrav({ guardados: comModeloDet() });
+    expect(botao('sop:sinalizacao-baixar')).toBeNull();
+  });
+
+  it('paralelismo com o modelo: baixa <OS>_CAD_SINALIZACAO.dxf com as marcas trocadas e manda plotar a aba', async () => {
+    montar({ guardados: comModeloDet() });
+    expect(GRUPO().textContent).toContain(`plote só a aba SINALIZAÇÃO 01 em ${OS}_CAD_SINALIZAÇÃO.pdf`);
+    botao('sop:sinalizacao-baixar').click();
+    await esperar();
+    expect(baixados.map((b) => b.nome)).toEqual([`${OS}_CAD_SINALIZACAO.dxf`]);
+    const t = new TextDecoder('latin1').decode(baixados[0].bytes);
+    expect(t).toContain(OS);
+    expect(t).not.toContain('{{');
+  });
+
+  it('zona urbana: a caixinha abre o campo das fotos; a legenda digitada sai no memorial, seção 8', async () => {
+    montar();
+    const sec = () => el().querySelector<HTMLElement>('[data-secao="urbana"]')!;
+    expect(sec().textContent).toContain('Obra em zona urbana');
+    expect(entrada('Escolher as fotos da zona urbana')).toBeNull();
+    const caixa = el().querySelector<HTMLInputElement>('input[data-foco="sop:urbana"]')!;
+    caixa.checked = true;
+    caixa.dispatchEvent(new Event('change'));
+    escolherArquivos(entrada('Escolher as fotos da zona urbana'), [{ nome: 'rua.png', bytes: png() }, { nome: 'esquina.png', bytes: png() }]);
+    await esperar();
+    expect(sec().querySelector('summary')!.textContent).toContain('2 fotos');
+    digitar(entrada('Legenda da foto rua.png'), 'Rua em frente à UC');
+    botao('sop:memorial-baixar').click();
+    await esperar();
+    const t = textoDoDocx(baixados[0].bytes);
+    expect(t).toContain('A obra está em zona urbana. Abaixo, seguem as fotos da região da obra.');
+    expect(t).toMatch(/Figura \d+: Rua em frente à UC\nFigura \d+: Foto da região 2/);
+  });
+
   // clique perdido: a pessoa digita num campo e clica direto num botão (o change vem entre o mousedown e o mouseup)
   const cliqueRapido = async (campoEl: HTMLInputElement, valor: string, botaoEl: HTMLElement, pressionado = true) => {
     const ev = (tipo: string, alvo: EventTarget) => alvo.dispatchEvent(new Event(tipo, { bubbles: true, cancelable: true }));
@@ -1103,13 +1142,13 @@ describe('desenhos e memorial da SOP', () => {
     expect(secoes()).toHaveLength(0);
   });
 
-  it('seis seções na ordem do D4-2; a Travessia só com ocupação de travessia', () => {
+  it('sete seções na ordem do D4-2 e a Zona urbana; a Travessia só com ocupação de travessia', () => {
     montar();
-    expect(secoes().map((d) => d.dataset.secao)).toEqual(['rodovia', 'email', 'desenhos', 'guardado', 'arquivos']);
+    expect(secoes().map((d) => d.dataset.secao)).toEqual(['rodovia', 'email', 'urbana', 'desenhos', 'guardado', 'arquivos']);
     montarTrav();
-    expect(secoes().map((d) => d.dataset.secao)).toEqual(['rodovia', 'email', 'travessia', 'desenhos', 'guardado', 'arquivos']);
+    expect(secoes().map((d) => d.dataset.secao)).toEqual(['rodovia', 'email', 'travessia', 'urbana', 'desenhos', 'guardado', 'arquivos']);
     expect(secoes().map((d) => d.querySelector('summary')!.firstElementChild!.firstChild!.textContent)).toEqual([
-      'Rodovia e postes', 'E-mail de consulta', 'Travessia', 'Desenhos e memorial', 'Guardado neste computador', 'Arquivos e zip']);
+      'Rodovia e postes', 'E-mail de consulta', 'Travessia', 'Zona urbana', 'Desenhos e memorial', 'Guardado neste computador', 'Arquivos e zip']);
     expect(el().querySelector('h2.titulo-sop')).toBeNull();
   });
 

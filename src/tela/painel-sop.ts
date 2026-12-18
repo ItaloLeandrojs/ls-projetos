@@ -65,7 +65,7 @@ export interface PainelSop {
 const TEXTO_SEM_FAIXA = 'A rede não toca a faixa da SOP: não há ocupação para pedir.';
 const TEXTO_SEM_MALHA = 'Carregue a malha SOP em Bases do computador para ver a ocupação.';
 const TITULO_SECAO: Record<string, string> = {
-  rodovia: 'Rodovia e postes', email: 'E-mail de consulta', travessia: 'Travessia', desenhos: 'Desenhos e memorial',
+  rodovia: 'Rodovia e postes', email: 'E-mail de consulta', travessia: 'Travessia', urbana: 'Zona urbana', desenhos: 'Desenhos e memorial',
   guardado: 'Guardado neste computador', arquivos: 'Arquivos e zip',
 };
 
@@ -558,6 +558,7 @@ export function criarPainelSop(d: DepsPainelSop): PainelSop {
         ? secao('travessia', vaoTexto, partes.travessiaVermelha ? { classe: 'verm', texto: 'corrija o vermelho' } : null,
           [partes.travessia ?? h('p', { class: 'ajuda' }, 'A rodovia escolhida para o zip não é travessia: escolha a travessia em Arquivos e zip.')])
         : null,
+      ocs.length ? secao('urbana', partes.urbanaResumo, null, partes.urbana) : null,
       secao('desenhos', '', null, [partes.desenhos]),
       secao('guardado', `${guardadosN} de 3 arquivos guardados`, faltaGuardado ? pilFalta : null, guardadosEl()),
       secao('arquivos', soltos.length ? `${soltos.length} ${soltos.length === 1 ? 'arquivo solto' : 'arquivos soltos'}` : '', vermelhoArquivos ? { classe: 'verm', texto: 'faltam arquivos' } : null, [

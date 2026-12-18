@@ -145,6 +145,10 @@ export const TEXTOS_MEMORIAL_SOP = {
   // 8 fotos
   secaoFotos: '8. FOTOS DA REGIÃO',
   fotosVazias: '[PREENCHER: fotos da região]',
+  // zona urbana (Italo, 18/12)
+  urbanaIntro: 'A obra está em zona urbana. Abaixo, seguem as fotos da região da obra.',
+  urbanaLegenda: 'Foto da região {n}',
+  urbanaVazia: '[PREENCHER: anexe as fotos da zona urbana no site]',
 } as const;
 
 // por tipo de ocupação: o tipo na capa (a transversal enviada saiu como paralelismo), o título do grupo e o nome do item

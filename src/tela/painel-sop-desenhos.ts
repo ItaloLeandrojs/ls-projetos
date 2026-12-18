@@ -18,7 +18,7 @@ import type { SoltoSop } from '../nucleo/zip-sop.ts';
 import { montarZip } from '../nucleo/zip.ts';
 import { pavimentadaDaMalha } from '../regras/sop.ts';
 import type { ArquivoGuardado } from './guardados-sop.ts';
-import { blocoAviso, botaoTrocar, h, lerBytes, zona, zonaVarios } from './painel.ts';
+import { blocoAviso, botaoTrocar, h, lerBytes, zona, zonaVarios, type Filho } from './painel.ts';
 import { criarTravessia } from './painel-sop-travessia.ts';
 
 /** O que vem dos dados da obra (Parte 2) e o memorial precisa além da ocupação. */
@@ -67,7 +67,11 @@ export interface EntradaDesenhos {
 }
 
 /** As duas partes que a aba SOP põe em seções separadas: o grupo Desenhos e memorial e o bloco da Travessia (null fora da travessia). */
-export interface PartesDesenhos { desenhos: HTMLElement; travessia: HTMLElement | null; travessiaVermelha: boolean }
+export interface PartesDesenhos {
+  desenhos: HTMLElement; travessia: HTMLElement | null; travessiaVermelha: boolean;
+  /** a seção Zona urbana: a caixinha e as fotos com legenda, que saem na seção 8 do memorial */
+  urbana: Filho[]; urbanaResumo: string;
+}
 
 export interface Desenhos {
   elemento(e: EntradaDesenhos): PartesDesenhos;
@@ -93,6 +97,9 @@ const PAV_DE_VALOR: Record<string, boolean | null> = { sim: true, nao: false, 'n
 
 export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
   let imagens: ImagemSolta[] = [];
+  // zona urbana (Italo, 18/12): a caixinha e as fotos anexadas, cada uma com a legenda digitada
+  let urbana = false;
+  let fotosUrbanas: (ImagemSolta & { legenda: string })[] = [];
   const pavimentada: Record<string, boolean | null> = {}; // a escolha da tela, por rodovia; sem chave = o que a malha diz
   // o que o último clique de cada botão deixou: avisos, erro e o "baixei"
   const avisos: Partial<Record<Botao, Aviso[]>> = {};
@@ -113,6 +120,33 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       imagens = [...imagens.filter((i) => !nomes.has(i.nome)), ...novas];
       d.atualizar();
     }, () => { erros.memorial = 'Não consegui ler as imagens soltas. Tente de novo.'; d.atualizar(); });
+  }
+
+  function soltarUrbanas(fs: File[]): void {
+    void Promise.all(fs.map(async (f) => { const bytes = await lerBytes(f); return { nome: f.name, bytes, img: lerImagem(bytes), legenda: '' }; })).then((novas) => {
+      const nomes = new Set(novas.map((n) => n.nome));
+      fotosUrbanas = [...fotosUrbanas.filter((i) => !nomes.has(i.nome)), ...novas];
+      d.atualizar();
+    }, () => { erros.memorial = 'Não consegui ler as fotos da zona urbana. Tente de novo.'; d.atualizar(); });
+  }
+
+  function urbanaEl(): Filho[] {
+    const caixa = h('input', { type: 'checkbox', 'data-foco': 'sop:urbana', onchange: (ev) => { urbana = (ev.target as HTMLInputElement).checked; d.atualizar(); } });
+    caixa.checked = urbana;
+    return [
+      h('label', { class: 'confirma-solta' }, caixa, 'Obra em zona urbana'),
+      urbana ? h('p', { class: 'ajuda' }, 'As fotos saem no memorial, na seção 8 (Fotos da região), numeradas depois da última figura e com a legenda que você escrever. Sem legenda sai "Foto da região 1", "2"...') : null,
+      urbana ? zonaVarios('Solte aqui as fotos da região da obra (JPG ou PNG)', '.jpg,.jpeg,.png', soltarUrbanas, 'Escolher as fotos da zona urbana') : null,
+      urbana && fotosUrbanas.length
+        ? h('ul', { class: 'soltos-sop' }, ...fotosUrbanas.map((f, i) => h('li', { class: f.img ? undefined : 'amarelo-txt' },
+          h('code', {}, f.nome), ' ',
+          f.img
+            ? h('input', { type: 'text', value: f.legenda, placeholder: `Foto da região ${i + 1}`, 'aria-label': `Legenda da foto ${f.nome}`, 'data-foco': `sop:urbana-legenda:${f.nome}`,
+              onchange: (ev) => { f.legenda = (ev.target as HTMLInputElement).value; } })
+            : h('span', {}, 'não consegui ler esta imagem (só JPG e PNG): ela não entra no memorial'), ' ',
+          h('button', { type: 'button', class: 'link', 'aria-label': `tirar ${f.nome}`, onclick: () => { fotosUrbanas = fotosUrbanas.filter((x) => x !== f); d.atualizar(); } }, 'tirar'))))
+        : null,
+    ];
   }
 
   /** Figuras 1 a 3 pelo número no nome (a primeira de cada número); o resto são fotos da região, na ordem em que foram soltas. */
@@ -228,6 +262,7 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
         os: e.os!, o: e.o!, postes: e.postes, dados: k.dados, empresa: k.empresa ?? EMPRESA_VAZIA, rt: k.rt ?? RT_VAZIO,
         uc: d.uc(), cabo: caboDaOcupacao(e.rede!, e.o!), plataforma: e.plataforma, pavimentada: pavimentadaDe(e.o!),
         data: dataDe(e.data!), assinar: e.vermelhosDaObra.length === 0 && !corteComVermelho(corte), figuras, fotos, corte,
+        urbana: urbana ? fotosUrbanas.flatMap((f) => (f.img ? [{ imagem: f.img, legenda: f.legenda }] : [])) : null,
       });
       entregar('memorial', nomeDoMemorialSop(e.os!, e.o!.tipo), gravarDocx(doc));
     });
@@ -319,7 +354,8 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
       seletorPav,
       acao('memorial', 'sop:memorial-baixar', 'Baixar memorial (Word)', motivo(semData),
         `${TEXTO_WORD}${e.vermelhosDaObra.length ? ' Há item vermelho na ocupação: o memorial sai sem a assinatura.' : corteComVermelho(corte) ? ' Há item vermelho na travessia: o memorial sai sem a assinatura.' : ''}`, () => { const f = fresco(e); baixarMemorial(f, corteDe(f)); }));
-    return { desenhos, travessia: blocoTravessia, travessiaVermelha: corteComVermelho(corte) };
+    const urbanaResumo = urbana ? `${fotosUrbanas.length} ${fotosUrbanas.length === 1 ? 'foto' : 'fotos'}` : '';
+    return { desenhos, travessia: blocoTravessia, travessiaVermelha: corteComVermelho(corte), urbana: urbanaEl(), urbanaResumo };
   }
 
   function corteDe(e: Pick<EntradaDesenhos, 'o' | 'rede' | 'postes' | 'plataforma' | 'rotulos'>): CorteTravessia | null {
@@ -369,6 +405,8 @@ export function criarDesenhosSop(d: DepsDesenhos): Desenhos {
 
   function limpar(): void {
     imagens = [];
+    urbana = false;
+    fotosUrbanas = [];
     travessia.limpar();
     for (const k of Object.keys(pavimentada)) delete pavimentada[k];
     for (const m of [avisos, erros, feitos] as Record<string, unknown>[]) for (const k of Object.keys(m)) delete m[k];

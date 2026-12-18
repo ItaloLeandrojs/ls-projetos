@@ -29,6 +29,8 @@ export interface EntradaMemorialSop {
   assinar: boolean;                 // false = há vermelho: sem imagem e com a nota de não assinado (como o memorial ambiental)
   figuras: Record<number, Imagem>;  // por número da figura (1 a 3; 4 = catenária da travessia, fase 3)
   fotos: Imagem[];                  // fotos da região, na ordem em que foram soltas
+  /** obra em zona urbana (Italo, 18/12): as fotos anexadas na seção Zona urbana saem na seção 8, numeradas e com legenda */
+  urbana?: { imagem: Imagem; legenda: string }[] | null;
   corte?: CorteTravessia | null;    // corte AA da travessia (fase 3); sem ele, ou sem cabo, flecha e dados do condutor ficam [PREENCHER]
 }
 
@@ -350,9 +352,17 @@ export function montarMemorialSop(e: EntradaMemorialSop): Documento {
   // 5 a 7
   b.push(...interferencia(e, municipio), ...seguranca(e), ...caracteristicas(e));
 
-  // 8 fotos da região: duas por linha
+  // 8 fotos da região: na zona urbana, a frase e as fotos anexadas como figuras (numeradas depois da última figura do
+  // memorial, com a legenda digitada); as fotos soltas sem número seguem duas por linha
   b.push(secao(T.secaoFotos));
-  b.push(e.fotos.length ? { t: 'fotos', imagens: e.fotos } : par(T.fotosVazias));
+  if (e.urbana) {
+    b.push(par(T.urbanaIntro));
+    let n = Math.max(0, ...b.flatMap((x) => (x.t === 'figura' ? [x.numero] : [])));
+    e.urbana.forEach((f, i) => b.push({ t: 'figura', numero: ++n, legenda: f.legenda.trim() || troca(T.urbanaLegenda, { n: String(i + 1) }), imagem: f.imagem }));
+    if (!e.urbana.length && !e.fotos.length) b.push(par(T.urbanaVazia));
+  }
+  if (e.fotos.length) b.push({ t: 'fotos', imagens: e.fotos });
+  else if (!e.urbana) b.push(par(T.fotosVazias));
 
   // fecho e assinatura, os mesmos do memorial ambiental (com vermelho: sem a imagem e com a nota)
   b.push(...fechoEAssinatura(e.empresa, e.rt, e.data, e.assinar));

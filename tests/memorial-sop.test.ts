@@ -190,6 +190,21 @@ describe('montarMemorialSop: paralelismo', () => {
     expect(textoDoDocx(bytes)).toBe(textoDoDocumento(doc));
   });
 
+  it('zona urbana: a frase e as fotos anexadas como figuras depois da última, com a legenda digitada ou "Foto da região N"', () => {
+    const doc = montarMemorialSop({ ...e, urbana: [{ imagem: png, legenda: 'Rua em frente à UC' }, { imagem: png, legenda: '  ' }] });
+    const g = textoDoDocumento(doc);
+    const ultima = Math.max(...montarMemorialSop(e).blocos.flatMap((b) => (b.t === 'figura' ? [b.numero] : [])));
+    expect(g).toContain(`8. FOTOS DA REGIÃO\nA obra está em zona urbana. Abaixo, seguem as fotos da região da obra.\nFigura ${ultima + 1}: Rua em frente à UC\nFigura ${ultima + 2}: Foto da região 2`);
+    expect(g).not.toContain('[PREENCHER: fotos');
+    expect(abrirZip(gravarDocx(doc)).filter((a) => a.caminho.startsWith('word/media/'))).toHaveLength(2);
+  });
+
+  it('zona urbana sem foto: [PREENCHER] pedindo as fotos; fora da zona urbana, o de sempre', () => {
+    expect(texto({ ...e, urbana: [] })).toContain('[PREENCHER: anexe as fotos da zona urbana no site]');
+    expect(texto({ ...e, urbana: null })).toContain('[PREENCHER: fotos da região]');
+    expect(texto({ ...e, urbana: null })).not.toContain('zona urbana');
+  });
+
   it('fecho e assinatura como o memorial ambiental: com vermelho, sem imagem e com a nota', () => {
     const sem = montarMemorialSop({ ...e, rt: rt(png), assinar: false }).blocos.at(-1)!;
     expect(sem.t === 'assinatura' && sem.imagem).toBeNull();
