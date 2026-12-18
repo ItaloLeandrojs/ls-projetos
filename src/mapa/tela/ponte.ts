@@ -13,23 +13,30 @@ export type TelaDoMapa = Omit<EstadoDaTela, 'retrato' | 'abrirArquivoLido' | 'av
 export interface WorkerLike {
   postMessage(m: unknown): void;
   onmessage: ((e: { data: unknown }) => void) | null;
+  onerror?: ((e: unknown) => void) | null;
+  onmessageerror?: ((e: unknown) => void) | null;
 }
+
+export const ERRO_CALCULO = 'O cálculo do mapa parou. Recarregue a página para continuar';
 
 // métodos que o worker atende: os que voltam quando o mapa fica pronto e os imediatos (não esperam a fila)
 export type MetodoFila = Exclude<keyof EstadoDaTela, 'ler' | 'aoMudar' | 'retrato' | 'ajustarTexto' | 'desfazerAjustes' | 'abrirArquivo'>;
 export type PedidoAoWorker =
   | { seq: number; metodo: MetodoFila; args: unknown[] }
-  | { seq: number; imediato: 'ajustarTexto'; args: [string, PtU] }
+  | { seq: number; imediato: 'ajustarTexto'; args: [string, PtU, { janela: Janela; quadro: Quadro }] }
   | { seq: number; imediato: 'desfazerAjustes'; args: [] };
 export type RespostaDoWorker =
   | {
     tipo: 'estado'; estado: Estado; ajustes: Ajustes; janela: Janela | null; quadro: Quadro;
     semAjustes?: Desenho | null; // só vem quando mudou
+    desenho?: Desenho | null; // só vem quando mudou (estado.desenho vem sempre null): a prévia só é refeita quando muda
+    versao: number; // muda quando o desenho, o semAjustes ou os ajustes mudam
     imediatos: number; // último ajuste/desfazer que o worker já aplicou
   }
   | { tipo: 'feito'; seq: number };
 
-type Imediato = { seq: number; tipo: 'ajuste'; id: string; centro: PtU } | { seq: number; tipo: 'desfazer' };
+// o ajuste guarda a área e o quadro do desenho em que o nome foi arrastado
+type Imediato = { seq: number; tipo: 'ajuste'; id: string; centro: PtU; janela: Janela; quadro: Quadro } | { seq: number; tipo: 'desfazer' };
 type Chave = (e: Estado) => Estado;
 
 const alternar = (lista: string[], nome: string, ligado: boolean) =>
@@ -39,7 +46,11 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
   let seq = 0;
   let recebido: Extract<RespostaDoWorker, { tipo: 'estado' }> | null = null;
   let semAjustes: Desenho | null = null;
+  let desenho: Desenho | null = null; // o último desenho do worker (o mesmo objeto enquanto não muda)
   let imediatos: Imediato[] = []; // mandados e ainda não aplicados pelo worker
+  let versaoImediatos = 0;
+  let memo: { chave: string; ajustes: Estado['ajustes']; desenho: Desenho } | null = null;
+  let parou = false; // o worker deu erro: tudo vira o aviso, nada fica esperando
   const chaves = new Map<number, Chave>(); // pedidos de chave ainda não terminados
   const esperando = new Map<number, () => void>();
   const ouvintes: ((e: Estado) => void)[] = [];
@@ -50,16 +61,27 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
   };
 
   // o que a tela mostra: o último estado do worker, com os ajustes e as chaves que ainda não voltaram
+  // o desenho só vira outro objeto quando muda de verdade (a prévia compara pelo objeto)
   function recalcular(): void {
-    if (!recebido) return;
-    let e: Estado = { ...recebido.estado };
+    if (!recebido) {
+      visto = { ...visto, ocupado: esperando.size > 0, aviso: parou ? ERRO_CALCULO : visto.aviso };
+      return;
+    }
+    let e: Estado = { ...recebido.estado, desenho };
     if (imediatos.length > 0 && semAjustes && recebido.janela) {
-      let a = recebido.ajustes;
-      for (const i of imediatos) a = i.tipo === 'desfazer' ? {} : comAjuste(a, recebido.janela, recebido.quadro, semAjustes, i.id, i.centro);
-      const r = desenhoAjustado(semAjustes, a, recebido.janela, recebido.quadro);
-      e = { ...e, ajustes: r.ajustes, desenho: r.desenho };
+      const chave = `${recebido.versao}:${versaoImediatos}`;
+      if (memo?.chave !== chave) {
+        let a = recebido.ajustes;
+        for (const i of imediatos) a = i.tipo === 'desfazer' ? {} : comAjuste(a, i.janela, i.quadro, semAjustes, i.id, i.centro);
+        const r = desenhoAjustado(semAjustes, a, recebido.janela, recebido.quadro);
+        memo = { chave, ajustes: r.ajustes, desenho: r.desenho };
+      }
+      e = { ...e, ajustes: memo.ajustes, desenho: memo.desenho };
     }
     for (const f of chaves.values()) e = f(e);
+    // pedido ainda na fila também é cálculo por vir: o Baixar não pega o desenho de antes
+    e.ocupado = e.ocupado || esperando.size > 0;
+    if (parou) e = { ...e, ocupado: false, aviso: ERRO_CALCULO };
     visto = e;
   }
   const avisar = () => {
@@ -72,7 +94,10 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
     if (r.tipo === 'estado') {
       recebido = r;
       if ('semAjustes' in r) semAjustes = r.semAjustes ?? null;
+      if ('desenho' in r) desenho = r.desenho ?? null;
+      const antes = imediatos.length;
       imediatos = imediatos.filter((i) => i.seq > r.imediatos);
+      if (imediatos.length !== antes) versaoImediatos++;
     } else {
       chaves.delete(r.seq);
       esperando.get(r.seq)?.();
@@ -82,14 +107,28 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
     avisar();
   };
 
+  // o worker não carregou ou morreu: aviso, chaves voltam e nenhuma promessa fica pendurada
+  const quebrar = () => {
+    parou = true;
+    chaves.clear();
+    imediatos = [];
+    versaoImediatos++;
+    const pendentes = [...esperando.values()];
+    esperando.clear();
+    recalcular();
+    avisar();
+    for (const f of pendentes) f();
+  };
+  worker.onerror = quebrar;
+  worker.onmessageerror = quebrar;
+
   function pedir(metodo: MetodoFila, args: unknown[], chave?: Chave): Promise<void> {
+    if (parou) return Promise.resolve();
     const n = ++seq;
-    if (chave) {
-      chaves.set(n, chave);
-      recalcular();
-      avisar();
-    }
+    if (chave) chaves.set(n, chave);
     const feito = new Promise<void>((res) => esperando.set(n, res));
+    recalcular(); // já ocupado, e a chave já como clicada
+    avisar();
     worker.postMessage({ seq: n, metodo, args } satisfies PedidoAoWorker);
     return feito;
   }
@@ -117,16 +156,20 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
       ...e, ligados: v ? [...new Set([...e.ligados, nome])] : e.ligados.filter((n) => n !== nome),
     })),
     ajustarTexto(id: string, centro: PtU): void {
-      if (!recebido || !semAjustes || !recebido.janela) return;
+      if (parou || !recebido || !semAjustes || !recebido.janela) return;
       const n = ++seq;
-      imediatos.push({ seq: n, tipo: 'ajuste', id, centro });
-      worker.postMessage({ seq: n, imediato: 'ajustarTexto', args: [id, centro] } satisfies PedidoAoWorker);
+      const noDesenho = { janela: recebido.janela, quadro: recebido.quadro };
+      imediatos.push({ seq: n, tipo: 'ajuste', id, centro, ...noDesenho });
+      versaoImediatos++;
+      worker.postMessage({ seq: n, imediato: 'ajustarTexto', args: [id, centro, noDesenho] } satisfies PedidoAoWorker);
       recalcular();
       avisar();
     },
     desfazerAjustes(): void {
+      if (parou) return;
       const n = ++seq;
       imediatos.push({ seq: n, tipo: 'desfazer' });
+      versaoImediatos++;
       worker.postMessage({ seq: n, imediato: 'desfazerAjustes', args: [] } satisfies PedidoAoWorker);
       recalcular();
       avisar();
@@ -152,14 +195,28 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
 /** O lado do worker: atende os pedidos da ponte com um estado de verdade e manda o estado a cada mudança. */
 export function atenderPonte(estado: EstadoDaTela, postar: (m: RespostaDoWorker) => void): (p: PedidoAoWorker) => void {
   let imediatos = 0;
-  let mandado: Desenho | null | undefined; // o semAjustes que a página já tem
+  let versao = 0;
+  // o que a página já tem (undefined: nada ainda)
+  let mandado: Desenho | null | undefined, desenhoMandado: Desenho | null | undefined, ajustesMandados: unknown;
   const mandar = () => {
     const r = estado.retrato();
-    const m: RespostaDoWorker = { tipo: 'estado', estado: estado.ler(), ajustes: r.ajustes, janela: r.janela, quadro: r.quadro, imediatos };
+    const e = estado.ler();
+    const m: RespostaDoWorker = {
+      tipo: 'estado', estado: { ...e, desenho: null }, ajustes: r.ajustes, janela: r.janela, quadro: r.quadro, imediatos, versao,
+    };
+    let mudou = r.ajustes !== ajustesMandados;
+    ajustesMandados = r.ajustes;
     if (r.semAjustes !== mandado) {
       m.semAjustes = r.semAjustes;
       mandado = r.semAjustes;
+      mudou = true;
     }
+    if (e.desenho !== desenhoMandado) {
+      m.desenho = e.desenho;
+      desenhoMandado = e.desenho;
+      mudou = true;
+    }
+    if (mudou) m.versao = ++versao;
     postar(m);
   };
   estado.aoMudar(mandar);

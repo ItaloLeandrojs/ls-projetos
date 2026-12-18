@@ -188,10 +188,30 @@ function abrirMapa(aoVoltar: () => void): void {
   const tela = document.getElementById('tela-mapa')!;
   document.getElementById('entrada')!.hidden = true;
   document.body.dataset.tela = 'mapa';
-  void import('../mapa/tela/main.ts').then(({ abrirTelaMapa }) => abrirTelaMapa(tela, () => {
+  import('../mapa/tela/main.ts').then(({ abrirTelaMapa }) => abrirTelaMapa(tela, () => {
     tela.hidden = true;
     aoVoltar();
-  }));
+  })).catch(() => {
+    // sem internet, ou o site foi atualizado com a página aberta: volta para a entrada com o aviso
+    tela.hidden = true;
+    aoVoltar();
+    avisarMapaSemCodigo();
+  });
+}
+
+const ERRO_MAPA_SEM_CODIGO = 'Não consegui abrir o mapa de situação. Confira a internet e recarregue a página.';
+
+function avisarMapaSemCodigo(): void {
+  const caminho = document.querySelector('.caminho-mapa');
+  if (!caminho) return;
+  let aviso = caminho.querySelector<HTMLElement>('.aviso-mapa');
+  if (!aviso) {
+    aviso = document.createElement('p');
+    aviso.className = 'aviso-mapa';
+    aviso.setAttribute('role', 'alert');
+    caminho.append(aviso);
+  }
+  aviso.textContent = ERRO_MAPA_SEM_CODIGO;
 }
 
 // a casca (barra, fases, avisos, entrada e teclas) lê os estados e decide entrada ou fase só depois de a OS guardada voltar

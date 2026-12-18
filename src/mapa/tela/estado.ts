@@ -216,7 +216,9 @@ type Limpa = 'nada' | 'tudo' | 'detalhe' | 'geral';
 
 // deixa o navegador pintar o "ocupado" antes da composição, que trava a página por até 1,5 s
 const respirar = () =>
-  new Promise<void>((r) => (typeof requestAnimationFrame === 'function' ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0)));
+  // no worker não há o que pintar (e o requestAnimationFrame para com a aba escondida): só um setTimeout
+  new Promise<void>((r) => (typeof document !== 'undefined' && typeof requestAnimationFrame === 'function'
+    ? requestAnimationFrame(() => setTimeout(r, 0)) : setTimeout(r, 0)));
 
 export function criarEstado(buscar: Buscar) {
   let atual: Escolhas = {
@@ -605,9 +607,12 @@ export function criarEstado(buscar: Buscar) {
 
     // só move o texto no desenho atual; a próxima composição completa já sai com ele no lugar.
     // centro em unidade da prancha do desenho que está na tela (área e quadro de agora)
-    ajustarTexto(id: string, centro: PtU): void {
+    // `noDesenho`: a área e o quadro do desenho em que o nome foi arrastado, quando não é mais o de agora
+    // (no worker, o arrasto solto durante um cálculo chega depois do desenho novo)
+    ajustarTexto(id: string, centro: PtU, noDesenho?: { janela: Janela; quadro: Quadro }): void {
       if (!semAjustes || !atual.janela) return;
-      atual = { ...atual, ajustes: comAjuste(atual.ajustes, atual.janela, atual.quadro, semAjustes, id, centro) };
+      const j = noDesenho?.janela ?? atual.janela, q = noDesenho?.quadro ?? atual.quadro;
+      atual = { ...atual, ajustes: comAjuste(atual.ajustes, j, q, semAjustes, id, centro) };
       reaplicar();
       avisar();
     },

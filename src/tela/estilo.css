@@ -929,3 +929,5 @@ svg.mapa .bola-miolo { stroke: #fff; stroke-width: 5px; pointer-events: none; }
 .ferramentas .nota-satelite { margin: 0; padding: 4px 8px; max-width: 300px; font-size: 12px; line-height: 1.35; color: var(--texto-2); background: rgba(255,255,255,.94); border-radius: var(--raio); }
 svg.mapa .satelite image { pointer-events: none; }
 .cartao-rio > .botao { justify-self: start; }
+
+.caminho-mapa .aviso-mapa { color: var(--vermelho); font-weight: 600; margin: 8px 0 0; }
