@@ -205,6 +205,18 @@ describe('montarMemorialSop: paralelismo', () => {
     expect(texto({ ...e, urbana: null })).not.toContain('zona urbana');
   });
 
+  it('seção 5: a rede existente na faixa (MT, BT, lado e km) ou a frase de que não há', () => {
+    expect(texto({ ...e, o: { ...e.o, existentes: null } })).toContain('Não há rede de distribuição existente na faixa de domínio no trecho da obra.');
+    expect(texto({ ...e, o: { ...e.o, existentes: { MT: 120.5, BT: 40, lado: 'direito', kmIni: 10.2, kmFim: 10.4 } } }))
+      .toContain('Na faixa de domínio, no trecho da obra, há 120,50 metros de rede de MT existente e 40,00 metros de rede de BT existente, no lado direito da rodovia, do km 10.200 ao km 10.400.');
+    expect(texto({ ...e, o: { ...e.o, existentes: { MT: 0, BT: 33, lado: 'ambos', kmIni: 10.3, kmFim: 10.3 } } }))
+      .toContain('há 33,00 metros de rede de BT existente, nos dois lados da rodovia, no km 10.300.');
+    // a frase fica na seção 5, antes da 6
+    const t = texto({ ...e, o: { ...e.o, existentes: null } });
+    expect(t.indexOf('Não há rede de distribuição existente')).toBeLessThan(t.indexOf('6. FAIXA DE SEGURANÇA'));
+    expect(t.indexOf('Não há rede de distribuição existente')).toBeGreaterThan(t.indexOf('5. INFORMAÇÕES'));
+  });
+
   it('fecho e assinatura como o memorial ambiental: com vermelho, sem imagem e com a nota', () => {
     const sem = montarMemorialSop({ ...e, rt: rt(png), assinar: false }).blocos.at(-1)!;
     expect(sem.t === 'assinatura' && sem.imagem).toBeNull();

@@ -784,3 +784,35 @@ describe('pavimentadaDaMalha', () => {
     for (const c of ['INT', '', '  ', 'PAV', 'XYZ']) expect(pavimentadaDaMalha(c)).toBeNull();
   });
 });
+
+describe('rede existente na faixa (e-mail Enel/DNIT de 17/12)', () => {
+  it('sem vão existente na faixa: null', () => {
+    expect(ocupacoesSop(redeBT([[263, 8], [324, 8]]), malhaReta())[0].existentes).toBeNull();
+  });
+
+  it('MT e BT existentes dentro da faixa: metros só do pedaço dentro, lado e km das pontas; o que fica fora não conta', () => {
+    const r = rede(
+      vao('n1', 'BT', [[263, 8], [324, 8]]),
+      vao('e1', 'MT', [[200, 12], [400, 12]], { situacao: 'existente' }),
+      // BT existente que sai da faixa (20 m): conta só até o limite
+      vao('e2', 'BT', [[300, 10], [300, 40]], { situacao: 'existente' }),
+      // retirado não é rede existente
+      vao('e3', 'MT', [[250, 15], [350, 15]], { situacao: 'retirado' }),
+    );
+    const x = ocupacoesSop(r, malhaReta())[0].existentes!;
+    expect(x.MT).toBeCloseTo(200, 6);
+    expect(x.BT).toBeCloseTo(10, 6);
+    expect(x.lado).toBe('esquerdo');
+    expect(kmTexto(x.kmIni)).toBe('10.200');
+    expect(kmTexto(x.kmFim)).toBe('10.400');
+  });
+
+  it('existente dos dois lados: ambos', () => {
+    const r = rede(
+      vao('n1', 'BT', [[263, 8], [324, 8]]),
+      vao('e1', 'MT', [[200, 12], [400, 12]], { situacao: 'existente' }),
+      vao('e2', 'BT', [[200, -12], [400, -12]], { situacao: 'existente' }),
+    );
+    expect(ocupacoesSop(r, malhaReta())[0].existentes!.lado).toBe('ambos');
+  });
+});

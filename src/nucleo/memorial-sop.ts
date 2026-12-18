@@ -193,8 +193,22 @@ function interferencia(e: EntradaMemorialSop, municipio: string): Bloco[] {
     };
     b.push({ t: 'tabela', cabecalho: [...T.condutorCabecalho], linhas: T.condutor.map(([r, x]) => linha(r, troca(x, v))) });
   }
+  b.push(par(redesExistentes(o)));
   b.push(...justificativa(e));
   return b;
+}
+
+/** Rede existente na faixa (Enel/DNIT, e-mail de 17/12): metros de MT e BT, lado e km; sem nenhuma, a frase de que não há. */
+export function redesExistentes(o: OcupacaoSop): string {
+  const x = o.existentes;
+  if (!x) return T.semRedeExistente;
+  const partes = (['MT', 'BT'] as const).filter((t) => x[t] > 0).map((t) => troca(T.redeExistenteParte, { metros: numBr(x[t]), tensao: t }));
+  const kmIni = kmTexto(x.kmIni), kmFim = kmTexto(x.kmFim);
+  return troca(T.redeExistente, {
+    redes: partes.join(' e '),
+    lado: x.lado === 'ambos' ? T.redeExistenteAmbos : troca(T.redeExistenteLado, { lado: x.lado }),
+    km: kmIni === kmFim ? troca(T.redeExistenteKm, { km: kmIni }) : troca(T.redeExistenteKms, { kmIni, kmFim }),
+  });
 }
 
 function seguranca(e: EntradaMemorialSop): Bloco[] {

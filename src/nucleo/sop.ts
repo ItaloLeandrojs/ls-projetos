@@ -46,7 +46,14 @@ export interface OcupacaoSop {
    * shapefile, o total da linha no KML e o total de cabos da relação; o quadro de distribuição e a área seguem metros.
    */
   derivacao?: number;
+  /**
+   * Rede existente na faixa de domínio perto da obra (Enel/DNIT, e-mail de 17/12; Italo, 18/12): metros dos vãos existentes
+   * dentro da faixa, MT (a conjugada e a de tipo não lido contam como MT, como na rede nova) e BT, o lado e os km das pontas.
+   * null: nenhum vão existente dentro da faixa.
+   */
+  existentes?: RedeExistenteSop | null;
 }
+export interface RedeExistenteSop { MT: number; BT: number; lado: 'direito' | 'esquerdo' | 'ambos'; kmIni: number; kmFim: number }
 export interface PistaCad { bordos: [Pt[][], Pt[][]]; eixo: Pt[]; largura: number }
 
 /** Metros que vão nos documentos da SOP: na transversal, a derivação inteira (D4, 04/12); nos outros, os da ocupação. */
@@ -659,6 +666,7 @@ export function ocupacoesSop(rede: Rede, malha: Malha, correcao: Record<string, 
       }
     }
     const derivacao = tipo === 'transversal' ? derivacaoDe(novos, vaos, rede) : undefined;
+    const existentes = existentesNaFaixa(rede, faixa, segs);
 
     // T13 (d): a travessia tem um km só, o do ponto onde a rede cruza o eixo (como no processo enviado)
     let cruza: Pt | null = null;
@@ -736,10 +744,38 @@ export function ocupacoesSop(rede: Rede, malha: Malha, correcao: Record<string, 
     saida.push({
       rodovia, lado, kmIni, kmFim, tipo, tensao, metros, area: Math.round(metros * 100) / 100 * FAIXA[tensao], largura, fonteLargura,
       angulo: menorAng, eixo, limites, larguras: [esq, dir], vaos, avisos, trecho, medida: cad ? 'pista do CAD' : 'malha SOP', pista: cad, cruza, saidas,
-      ...(derivacao !== undefined ? { derivacao } : {}),
+      ...(derivacao !== undefined ? { derivacao } : {}), existentes,
     });
   }
   return saida;
+}
+
+const MIN_EXISTENTE = 1; // m: menos que isso dentro da faixa é a ponta do vão encostando no limite, não rede na faixa
+
+/** Vãos existentes dentro da faixa: metros por tensão, lado (pelo comprimento de cada lado do eixo) e km das pontas. */
+function existentesNaFaixa(rede: Rede, faixa: Geo, segs: Seg[]): RedeExistenteSop | null {
+  const r = { MT: 0, BT: 0 };
+  let esq = 0, dir = 0;
+  const kms: number[] = [];
+  for (const v of rede.vaos) {
+    if (v.situacao !== 'existente' || v.pts.length < 2 || G.distancia(G.linha(v.pts), faixa) > 0) continue;
+    for (const p of G.dentro(v.pts, faixa)) {
+      const l = comprimento(p);
+      if (l <= 0) continue;
+      r[v.tipo === 'BT' ? 'BT' : 'MT'] += l * fatorDoVao(v);
+      kms.push(kmDaProj(projetar(segs, p[0])), kmDaProj(projetar(segs, p[p.length - 1])));
+      for (let k = 0; k + 1 < p.length; k++) {
+        const a = p[k], b = p[k + 1];
+        const m = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (m === 0) continue;
+        if (ladoDaProj(projetar(segs, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])) >= 0) esq += m; else dir += m;
+      }
+    }
+  }
+  if (r.MT + r.BT < MIN_EXISTENTE) return null;
+  // um lado só quando o outro tem menos de 10% dos metros
+  const lado = dir < (esq + dir) * 0.1 ? 'esquerdo' : esq < (esq + dir) * 0.1 ? 'direito' : 'ambos';
+  return { MT: r.MT, BT: r.BT, lado, kmIni: Math.min(...kms), kmFim: Math.max(...kms) };
 }
 
 // ponto q é a ponta do vão v (e não o corte do vão no limite da faixa)

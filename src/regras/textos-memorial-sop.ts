@@ -96,6 +96,14 @@ export const TEXTOS_MEMORIAL_SOP = {
   },
 
   // 6 faixa de segurança
+  // rede existente na faixa (Enel/DNIT, e-mail de 17/12; texto aprovado pelo Italo em 18/12)
+  redeExistente: 'Na faixa de domínio, no trecho da obra, há {redes}, {lado}, {km}.',
+  redeExistenteParte: '{metros} metros de rede de {tensao} existente',
+  redeExistenteLado: 'no lado {lado} da rodovia',
+  redeExistenteAmbos: 'nos dois lados da rodovia',
+  redeExistenteKms: 'do km {kmIni} ao km {kmFim}',
+  redeExistenteKm: 'no km {km}',
+  semRedeExistente: 'Não há rede de distribuição existente na faixa de domínio no trecho da obra.',
   secaoSeguranca: '6. FAIXA DE SEGURANÇA',
   segParalelismo: 'Conforme a Norma Técnica NT 01.1 da SOP-CE, na ocupação longitudinal os postes devem ficar a no mínimo {min} metros do bordo da plataforma da rodovia, {cumpre} Em relação ao terreno natural da faixa de domínio, a altura mínima exigida é de {terreno} metros; a rede de {tensao} fica fixada em postes de {altura} metros, acima dessa altura em todos os vãos.',
   segTransversal: 'Conforme a Norma Técnica NT 01.1 da SOP-CE, os postes dentro da faixa de domínio devem ficar a no mínimo {min} metros do bordo da plataforma da rodovia, {cumpre} Em relação ao terreno natural da faixa de domínio, a altura mínima exigida é de {terreno} metros; a rede de {tensao} fica fixada em postes de {altura} metros, acima dessa altura em todos os vãos.',
