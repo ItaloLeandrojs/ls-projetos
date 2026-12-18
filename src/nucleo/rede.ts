@@ -6,6 +6,7 @@ import type { BlocoDxf, CotaDxf, DxfGeo, TextoDxf } from './dxf.ts';
 import { BLOCOS_POSTE } from '../regras/postes.ts';
 import { G } from './geom.ts';
 import { copiaDaSugestao } from './sugestao.ts';
+import { estradaDesenhada, type EstradaDesenhada } from './estrada.ts';
 import type { EtiquetaSemPoste, Feicao, Poste, Pt, Rede, Situacao, TipoRede, Vao } from './tipos.ts';
 
 // Três regras decididas pelo Italo em 14/11/2026, depois de ver os DXFs reais:
@@ -86,14 +87,27 @@ function semSugestao(d: DxfGeo): DxfGeo {
 }
 
 // todos os lados de todas as linhas da obra, com id estável
+const cacheEstrada = new WeakMap<DxfGeo, EstradaDesenhada>();
+/** Pista desenhada em qualquer camada (estrada.ts): os bordos e o meio dela não são rede; os bordos servem de pista na SOP. */
+export function estradaDoDxf(d: DxfGeo): EstradaDesenhada {
+  let e = cacheEstrada.get(d);
+  if (!e) cacheEstrada.set(d, (e = estradaDesenhada(d, simbolosDePoste(d), copiaDaSugestao(d).linhas)));
+  return e;
+}
+
 function lados(d: DxfGeo): Lado[] {
   const copia = copiaDaSugestao(d).linhas;
+  const estrada = estradaDoDxf(d).chaves;
   const r: Lado[] = [];
   let n = 0;
-  for (const l of d.linhas) {
-    if (copia.has(l)) { n += Math.max(0, l.pts.length - 1); continue; }
-    for (let i = 0; i + 1 < l.pts.length; i++) r.push({ id: `v${++n}`, camada: l.camada, cor: l.cor, pts: [l.pts[i], l.pts[i + 1]] });
-  }
+  d.linhas.forEach((l, j) => {
+    if (copia.has(l)) { n += Math.max(0, l.pts.length - 1); return; }
+    for (let i = 0; i + 1 < l.pts.length; i++) {
+      n++;
+      if (estrada.has(`${j}:${i}`)) continue; // bordo ou meio de pista desenhada (Italo, 18/12): não é vão
+      r.push({ id: `v${n}`, camada: l.camada, cor: l.cor, pts: [l.pts[i], l.pts[i + 1]] });
+    }
+  });
   return r;
 }
 

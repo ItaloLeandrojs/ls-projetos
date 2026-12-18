@@ -5,7 +5,7 @@ import type { Malha, TrechoSop } from './faixa.ts';
 import type { DxfGeo, TextoDxf } from './dxf.ts';
 import { malhaSopSemKm } from './faixa.ts';
 import { G, type Geo } from './geom.ts';
-import { fatorDoVao, redeNova } from './rede.ts';
+import { estradaDoDxf, fatorDoVao, redeNova } from './rede.ts';
 import { FAIXA, MIN_DENTRO } from '../regras/faixas.ts';
 import { DIST_MAX_CERCA, DIST_MIN_PLATAFORMA, DIVERGENCIA_KM, LARGURA_CE085, LARGURA_SOP } from '../regras/sop.ts';
 
@@ -312,11 +312,15 @@ const CAMADA_PISTA = /RODOV|PISTA|ESTRADA/;
 const semAcento = (s: string): string => s.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase();
 const cachePista = new WeakMap<DxfGeo, Pt[][]>();
 
-/** Linhas do DXF nas camadas que podem ser a pista (RODOV, PISTA ou ESTRADA no nome). */
+/**
+ * Linhas do DXF que podem ser a pista: as das camadas com RODOV, PISTA ou ESTRADA no nome e, em qualquer outra camada, os
+ * bordos de pista desenhada (dois bordos com a linha do meio, estrada.ts; Italo, 18/12: a CE-176 veio na camada LINHABT).
+ */
 export function linhasDaPista(d: DxfGeo): Pt[][] {
   const pronto = cachePista.get(d);
   if (pronto) return pronto;
   const r = d.linhas.filter((l) => l.pts.length >= 2 && CAMADA_PISTA.test(semAcento(l.camada))).map((l) => l.pts);
+  for (const b of estradaDoDxf(d).bordos) if (!CAMADA_PISTA.test(semAcento(b.camada))) r.push(b.pts); // as da camada da pista já entraram
   cachePista.set(d, r);
   return r;
 }

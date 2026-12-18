@@ -12,7 +12,13 @@ import { kmTexto, ocupacoesSop, postesNaFaixa, type OcupacaoSop, type PosteSop }
 import { cadGeralSop, entidadesCadGeral } from '../../src/nucleo/sop-cad.ts';
 import { corteDaTravessia } from '../../src/nucleo/sop-travessia.ts';
 import { caboTravessia } from '../../src/regras/cabos-travessia.ts';
-import { foraDaCaixa, textosCruzados, textosSobreLinhas } from '../travessia-conflitos.ts';
+import { foraDaCaixa, textosCruzados, textosSobreLinhas } from '../travessia-conflitos.ts';
+// cota de um poste: começa no centro dele ou 1,5 m adiante na direção da cota (a borda do símbolo, 18/12)
+const cotaDoPoste = (cotas: { pts: number[][] }[], q: number[]) => cotas.find((l) => {
+  const [a, b] = l.pts, d = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  if (Math.hypot(a[0] - q[0], a[1] - q[1]) < 1e-9) return true;
+  return d > 0 && Math.hypot(a[0] - 1.5 * (b[0] - a[0]) / d - q[0], a[1] - 1.5 * (b[1] - a[1]) / d - q[1]) < 1e-6;
+});
 
 const SOP = join(PRIVADOS, 'sop');
 const OBRAS_CAD: Obra[] = ['obra-paralelismo', 'obra-travessia'];
@@ -49,9 +55,10 @@ describe.skipIf(!pronto)('SOP: CAD geral nas obras enviadas', () => {
     for (const p of postes) {
       expect(p.distBordo).not.toBeNull();
       expect(ts).toContain(`${numBr(p.distBordo!)}m`);
-      const c = cotas.find((l) => Math.hypot(l.pts[0][0] - p.poste.ponto[0], l.pts[0][1] - p.poste.ponto[1]) < 1e-9)!;
+      const c = cotaDoPoste(cotas, p.poste.ponto)!;
       expect(c, p.nome).toBeDefined();
-      expect(Math.hypot(c.pts[1][0] - c.pts[0][0], c.pts[1][1] - c.pts[0][1])).toBeCloseTo(p.distBordo!, 2);
+      // a cota sai da borda do símbolo do poste (1,5 m do centro), salvo poste quase no bordo
+      expect(Math.hypot(c.pts[1][0] - p.poste.ponto[0], c.pts[1][1] - p.poste.ponto[1])).toBeCloseTo(p.distBordo!, 2);
     }
     // distâncias enviadas (prova.json): [índice do poste, valor, tolerância da fase 1]; aqui a régua é 0,05 m
     const prova = carregarObra('obra-paralelismo').prova.esperado;
@@ -104,10 +111,11 @@ describe.skipIf(!pronto)('SOP: CAD geral nas obras enviadas', () => {
     const [a, b] = o.eixo.length >= 2 ? [o.eixo[0], o.eixo[o.eixo.length - 1]] : [[0, 0], [1, 0]];
     const lado = (p: number[]) => Math.sign((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]));
     for (const p of postes) {
-      const c = cotas.find((l) => Math.hypot(l.pts[0][0] - p.poste.ponto[0], l.pts[0][1] - p.poste.ponto[1]) < 1e-9)!;
+      const c = cotaDoPoste(cotas, p.poste.ponto)!;
       expect(c, p.nome).toBeDefined();
       expect(lado(c.pts[1])).toBe(lado(p.poste.ponto));
-      expect(Math.hypot(c.pts[1][0] - c.pts[0][0], c.pts[1][1] - c.pts[0][1])).toBeCloseTo(p.distBordo!, 2);
+      // a cota sai da borda do símbolo do poste (1,5 m do centro), salvo poste quase no bordo
+      expect(Math.hypot(c.pts[1][0] - p.poste.ponto[0], c.pts[1][1] - p.poste.ponto[1])).toBeCloseTo(p.distBordo!, 2);
       expect(ts).toContain(`${numBr(p.distBordo!)}m`);
     }
   });

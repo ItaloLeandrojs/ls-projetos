@@ -89,8 +89,9 @@ describe.skipIf(!pronto)('detalhamento da SOP: modelo preenchido com a obra-trav
     for (const s of ['AM035T', '0,70kg/m', '1.693kgf', `${numBr(c.L)} metros`, `${c.cat.tracaoKgf}kgf`]) expect(saida, s).toContain(s);
   });
 
-  it('corte AA com os números da prancha enviada: A1 = 10,88 m e H = 8,69 m', () => {
-    expect(saida).toContain('A1 = 10,88 m');
+  // a prancha diz A1 = 10,88; com o eixo da pista desenhada (18/12) sai 10,89
+  it('corte AA com os números da prancha enviada: A1 = 10,89 m (prancha 10,88) e H = 8,69 m', () => {
+    expect(saida).toContain('A1 = 10,89 m');
     expect(saida).toContain('H = 8,69 m');
     expect(saida).toContain('CORTE AA');
   });

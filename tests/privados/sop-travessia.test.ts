@@ -31,25 +31,26 @@ describe.skipIf(!pronto)('SOP: corte AA da obra-travessia', () => {
   it('(a) com B1/LP/B2 da prancha enviada (6,11 / 6,02 / 1,87) e amarração 9,85 / 8,65: A1, A2 e alturas nos bordos', () => {
     const c = corteDaTravessia({ o, postes: comDist(6.11, 1.87), plataforma: 6.02, pavimentada: true, cabo, amarracao: { P1: 9.85, P2: 8.65 } })!;
     expect(c.p1.nome).toBe('P1');
-    expect(c.A1).toBeCloseTo(10.88, 2);
-    expect(c.A2).toBeCloseTo(15.12, 2);
+    // com a pista desenhada (18/12) o eixo é o do CAD: 1 cm da prancha, como as alturas
+    expect(Math.abs(c.A1 - 10.88)).toBeLessThanOrEqual(0.02);
+    expect(Math.abs(c.A2 - 15.12)).toBeLessThanOrEqual(0.02);
     expect(Math.abs(c.hBordo[0] - 9.08)).toBeLessThanOrEqual(0.02);
     expect(Math.abs(c.hBordo[1] - 8.69)).toBeLessThanOrEqual(0.02);
     expect(Math.abs(c.hPista - 8.69)).toBeLessThanOrEqual(0.02);
     expect(c.cat.flecha).toBeCloseTo(0.25, 2);
   });
 
-  // diferença conhecida da fase 1: o site mede pela malha/pista, a prancha foi medida à mão
+  // até 18/12 o site media esta obra pela malha (B1 7,96 / B2 0,02); com a pista desenhada reconhecida (estrada.ts) dá a prancha
   it('(b) com as distâncias do site (como saem de postesNaFaixa): números registrados', () => {
     const c = corteDaTravessia({ o, postes, plataforma, pavimentada: true, cabo, amarracao: { P1: 9.85, P2: 8.65 } })!;
-    expect(c.B1).toBeCloseTo(7.96, 2);
+    expect(c.B1).toBeCloseTo(6.1, 2);
     expect(c.LP).toBeCloseTo(6, 2);
-    expect(c.B2).toBeCloseTo(0.02, 2);
-    expect(c.A1).toBeCloseTo(9.04, 2);
-    expect(c.A2).toBeCloseTo(16.98, 2);
+    expect(c.B2).toBeCloseTo(1.86, 2);
+    expect(c.A1).toBeCloseTo(10.9, 2);
+    expect(c.A2).toBeCloseTo(15.14, 2);
     expect(c.L).toBeCloseTo(14, 2);
-    expect(c.hBordo[0]).toBeCloseTo(8.92, 2);
-    expect(c.hBordo[1]).toBeCloseTo(8.65, 2);
+    expect(c.hBordo[0]).toBeCloseTo(9.08, 2);
+    expect(c.hBordo[1]).toBeCloseTo(8.69, 2);
   });
 
   // o rótulo de P2 não existe no DXF (só P1 e dois postes existentes ligados a outros) e não há vão de MT perto dele: a proposta
