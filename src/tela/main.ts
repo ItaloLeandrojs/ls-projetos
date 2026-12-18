@@ -191,7 +191,7 @@ function abrirMapa(aoVoltar: () => void): void {
   import('../mapa/tela/main.ts').then(({ abrirTelaMapa }) => abrirTelaMapa(tela, () => {
     tela.hidden = true;
     aoVoltar();
-  })).catch(() => {
+  }), () => {
     // sem internet, ou o site foi atualizado com a página aberta: volta para a entrada com o aviso
     tela.hidden = true;
     aoVoltar();

@@ -86,7 +86,8 @@ function montar(arestas: Aresta[]): Grade {
 
 // aresta mais perto de p; null sem segmento nenhum
 export function encaixar(p: Pt, arestas: Aresta[]): Encaixe | null {
-  if (arestas.length < POUCAS) return encaixarTodos(p, arestas);
+  // listas pequenas, ou ponto inválido (NaN/Infinity vindo do arquivo): a busca de sempre, com o mesmo resultado
+  if (arestas.length < POUCAS || !Number.isFinite(p[0]) || !Number.isFinite(p[1])) return encaixarTodos(p, arestas);
   let g = grades.get(arestas);
   if (!g) {
     g = montar(arestas);

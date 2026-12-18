@@ -20,9 +20,12 @@ const familia = (caminho: string) => (caminho.startsWith('estradinhas/') ? 'estr
 const INDICE: Record<string, string> = { base: 'indice.json', estradinhas: 'estradinhas/indice.json' };
 const chaveDoArquivo = (caminho: string) => `https://ls-projetos.mapa/${caminho}`; // o Cache Storage pede uma URL
 
-export function criarBuscarGuardado(buscarRede: Buscar, caches?: CachesLike): Buscar {
+// `versao`: impressão digital dos arquivos da base, feita no build (a data do índice sozinha não basta: a base
+// pode ser refeita sem mudar a data). Entra no nome do que fica guardado junto com a data.
+export function criarBuscarGuardado(buscarRede: Buscar, caches?: CachesLike, versao = ''): Buscar {
   if (!caches) return buscarRede;
   const datas = new Map<string, Promise<string | null>>(); // família -> data do índice desta visita
+  const nomeGuardado = (f: string, data: string) => `${PREFIXO}-${f}-${data}${versao ? `-${versao}` : ''}`;
 
   function lerIndice(f: string): Promise<unknown> {
     const p = buscarRede(INDICE[f]);
@@ -37,7 +40,7 @@ export function criarBuscarGuardado(buscarRede: Buscar, caches?: CachesLike): Bu
   // apaga as bases guardadas de outras datas (fica só a de agora)
   async function limpar(f: string, data: string): Promise<void> {
     try {
-      const atual = `${PREFIXO}-${f}-${data}`;
+      const atual = nomeGuardado(f, data);
       for (const nome of await caches!.keys()) if (nome.startsWith(`${PREFIXO}-${f}-`) && nome !== atual) await caches!.delete(nome);
     } catch {
       // sem limpar: na próxima visita tenta de novo
@@ -52,7 +55,7 @@ export function criarBuscarGuardado(buscarRede: Buscar, caches?: CachesLike): Bu
     if (!data) return buscarRede(caminho);
     let guardado: CacheLike | null = null;
     try {
-      guardado = await caches.open(`${PREFIXO}-${f}-${data}`);
+      guardado = await caches.open(nomeGuardado(f, data));
       const r = await guardado.match(chaveDoArquivo(caminho));
       if (r) return JSON.parse(await r.text());
     } catch {

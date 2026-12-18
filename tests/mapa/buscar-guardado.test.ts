@@ -110,3 +110,16 @@ test('sem Cache Storage: é a busca de sempre', async () => {
   await b('cidades.json');
   expect(rede.pedidos).toEqual(['cidades.json', 'cidades.json']);
 });
+
+test('base refeita com a mesma data (versão do build diferente): baixa de novo e apaga a de antes', async () => {
+  const rede = redeDeMentira();
+  const { caches, guardados } = cachesDeMentira();
+  const b1 = criarBuscarGuardado(rede.buscar, caches, 'aaa111');
+  await b1('cidades.json');
+  await new Promise((r) => setTimeout(r, 0));
+  const b2 = criarBuscarGuardado(rede.buscar, caches, 'bbb222');
+  await b2('cidades.json');
+  await new Promise((r) => setTimeout(r, 0));
+  expect(rede.pedidos.filter((p) => p === 'cidades.json')).toHaveLength(2);
+  expect([...guardados.keys()]).toEqual(['ls-projetos-mapa-base-2026-11-13-bbb222']);
+});

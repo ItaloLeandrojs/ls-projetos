@@ -13,7 +13,7 @@ const buscarRede: Buscar = async (caminho) => {
 };
 
 // a base fica guardada no navegador: a segunda vez não baixa de novo (sem Cache Storage, busca de sempre)
-const buscar = criarBuscarGuardado(buscarRede, typeof caches === 'undefined' ? undefined : (caches as unknown as CachesLike));
+const buscar = criarBuscarGuardado(buscarRede, typeof caches === 'undefined' ? undefined : (caches as unknown as CachesLike), __VERSAO_BASE__);
 
 const atender = atenderPonte(criarEstado(buscar), (m) => (self as unknown as { postMessage(m: unknown): void }).postMessage(m));
 self.onmessage = (e: MessageEvent<PedidoAoWorker>) => atender(e.data);

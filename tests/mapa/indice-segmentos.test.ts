@@ -53,3 +53,10 @@ test('lista vazia: null', () => {
   expect(encaixar([0, 0], vazias)).toBeNull();
   expect(encaixarTodos([0, 0], vazias)).toBeNull();
 });
+
+test('ponto inválido (NaN ou Infinity) dá o mesmo da busca completa e não trava', () => {
+  const arestas = Array.from({ length: 100 }, (_, i): Aresta => ({ id: i, a: 2 * i, b: 2 * i + 1, ref: '', classe: 'tertiary', m: 10, pts: [[i * 10, 0], [i * 10 + 5, 5]] }));
+  for (const p of [[NaN, 0], [0, NaN], [Infinity, 0], [0, -Infinity]] as Pt[]) {
+    expect(encaixar(p, arestas)).toEqual(encaixarTodos(p, arestas));
+  }
+});
