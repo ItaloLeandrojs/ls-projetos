@@ -64,6 +64,8 @@ const entrada = () => document.getElementById('entrada') as HTMLElement;
 const tecla = (key: string, alvo: EventTarget = document.body) => alvo.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
 let atual: ReturnType<typeof criarCasca> | null = null;
 const abrir = (...a: Parameters<typeof montar>) => { const m = montar(...a); atual = m.casca; return m; };
+// o site sempre abre na entrada: com obra guardada, a pessoa aperta Continuar e cai na fase lembrada
+const abrirNaObra = (...a: Parameters<typeof montar>) => { const m = abrir(...a); m.casca.continuar(); return m; };
 afterEach(() => { atual?.desligar(); atual = null; });
 beforeEach(() => { window.innerWidth = 1280; });
 
@@ -99,8 +101,11 @@ describe('casca: entrada ou fase ao carregar', () => {
     expect(entrada().hidden).toBe(false);
   });
 
-  it('com OS guardada e ka-fase documentos abre documentos sem a entrada', () => {
+  it('com OS guardada abre na entrada; Continuar leva à fase lembrada (ka-fase documentos)', () => {
     const m = abrir({ guardado: COM_OS, armazenado: { 'ka-fase': 'documentos' }, r: { caso: { avisos: [] } as never } });
+    expect(entrada().hidden).toBe(false);
+    expect(document.body.dataset.tela).toBe('entrada');
+    m.casca.continuar();
     expect(entrada().hidden).toBe(true);
     expect(m.casca.fase()).toBe('documentos');
     expect(document.body.dataset.fase).toBe('documentos');
@@ -142,7 +147,7 @@ describe('casca: modo de clique do mapa', () => {
 
 describe('casca: fases e teclas', () => {
   it('tecla 3 troca para documentos e grava ka-fase', () => {
-    const m = abrir({ guardado: COM_OS });
+    const m = abrirNaObra({ guardado: COM_OS });
     tecla('3');
     expect(m.casca.fase()).toBe('documentos');
     expect(m.memoria.get('ka-fase')).toBe('documentos');
@@ -165,7 +170,7 @@ describe('casca: fases e teclas', () => {
 
   it('tecla ? chama aoAjuda, mas não dentro de um campo nem com a entrada aberta', () => {
     const aoAjuda = vi.fn();
-    abrir({ guardado: COM_OS, aoAjuda });
+    abrirNaObra({ guardado: COM_OS, aoAjuda });
     tecla('?');
     expect(aoAjuda).toHaveBeenCalledTimes(1);
     const campo = document.createElement('input');
@@ -194,7 +199,7 @@ describe('casca: fases e teclas', () => {
   });
 
   it('os quatro botões, aria-current na fase atual', () => {
-    abrir({ guardado: COM_OS });
+    abrirNaObra({ guardado: COM_OS });
     const nav = document.querySelector('nav.etapas')!;
     expect(nav.getAttribute('aria-label')).toBe('Fases da obra');
     expect(nav.querySelectorAll('button')).toHaveLength(4);
@@ -204,7 +209,7 @@ describe('casca: fases e teclas', () => {
   });
 
   it('em documentos a coluna de avisos vira faixa; em obra e caso fica aberta', () => {
-    abrir({ guardado: COM_OS });
+    abrirNaObra({ guardado: COM_OS });
     expect(document.body.dataset.avisos).toBe('aberta');
     tecla('3');
     expect(document.body.dataset.avisos).toBe('faixa');
@@ -221,7 +226,7 @@ describe('casca: fases e teclas', () => {
   });
 
   it('tecla a abre e fecha os avisos por cima na faixa; Esc fecha', () => {
-    abrir({ guardado: COM_OS });
+    abrirNaObra({ guardado: COM_OS });
     tecla('3');
     const aside = document.getElementById('avisos')!;
     tecla('a');
@@ -234,7 +239,7 @@ describe('casca: fases e teclas', () => {
   });
 
   it('Esc fecha a entrada só quando há obra aberta', () => {
-    abrir({ guardado: COM_OS, r: { projeto: { nome: 'p', os: '0000000001', detalhe: '' } } });
+    abrirNaObra({ guardado: COM_OS, r: { projeto: { nome: 'p', os: '0000000001', detalhe: '' } } });
     expect(entrada().hidden).toBe(true);
     abrirEntrada();
     expect(entrada().hidden).toBe(false);
@@ -398,7 +403,7 @@ describe('casca: avisos e Bases', () => {
   });
 
   it('o aviso de processo não conta na faixa de contadores', () => {
-    abrir({
+    abrirNaObra({
       guardado: COM_OS,
       armazenado: { 'ka-processos:0000000001': JSON.stringify(['travessia-sop']) },
       r: { projeto: { nome: 'p', os: '0000000001', detalhe: '' }, caso: { avisos: [] } as never },
@@ -419,7 +424,7 @@ describe('casca: achados da revisão final', () => {
   const projeto = { nome: 'p', os: '0000000001', detalhe: '' } as never;
 
   it('falha ao guardar aparece como alerta no alto da coluna, conta na faixa e some quando passa', () => {
-    const m = abrir({ guardado: COM_OS });
+    const m = abrirNaObra({ guardado: COM_OS });
     const aside = document.getElementById('avisos')!;
     expect(aside.querySelector('[role="alert"]')!.textContent).toBe('');
     m.mudaGuardado({ falhaGuardar: true });
@@ -527,7 +532,7 @@ describe('casca: achados da revisão final', () => {
   });
 
   it('trocar de fase por tecla com o foco dentro do painel leva o foco ao botão da fase nova', () => {
-    const m = abrir({ guardado: COM_OS });
+    const m = abrirNaObra({ guardado: COM_OS });
     const b = document.createElement('button');
     document.querySelector('main.painel')!.append(b);
     b.focus();
@@ -557,7 +562,7 @@ describe('casca: achados da revisão final', () => {
   });
 
   it('a barra tem um h1 que fica fora do alcance do leitor quando a entrada está à vista', () => {
-    abrir({ guardado: COM_OS });
+    abrirNaObra({ guardado: COM_OS });
     const h1 = document.querySelector('header.topo h1')!;
     expect(h1.textContent).toBe('Kit Ambiental');
     expect(h1.classList.contains('so-leitor')).toBe(true);

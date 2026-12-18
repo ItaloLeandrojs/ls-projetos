@@ -274,9 +274,9 @@ export function criarCasca(deps: DepsCasca): Casca {
   const soltar = [estado.aoMudar(redesenhar), kit.aoMudar(redesenhar), guardar.aoMudar(redesenhar)];
 
   const inicial = (): Fase => faseInicial(local.getItem('ka-fase'), passos());
-  const g = guardar.ler();
   aplicar(inicial());
-  mostrarEntrada(!(g.continuando || g.esperandoKmz));
+  // o site sempre abre na entrada do LS Projetos; a obra guardada volta pelo Continuar
+  mostrarEntrada(true);
 
   const api: Casca = {
     irPara, irParaPasso, fase: () => fase, sopMarcada, mostrarEntrada,
