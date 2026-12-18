@@ -160,18 +160,51 @@ function amostrar(pts: Pt[], passo: number): Amostra[] {
   return r;
 }
 
-// ponto da linha mais perto de p, com a distância e o quanto se anda na linha até ele
-function noCaminho(p: Pt, linha: Pt[]): { d: number; q: Pt; s: number } {
-  let melhor = { d: Infinity, q: linha[0], s: 0 };
-  let acum = 0;
+// Os segmentos do caminho numa grade de CELULA metros, para não medir cada amostra contra o caminho inteiro (caminho
+// de 20 km com centenas de estradinhas em volta levava dezenas de segundos). Só interessa a distância até PERTO_MAX:
+// mais longe que isso a amostra já está fora da faixa e afastada mais que AFASTA_MIN, e a conta exata não muda nada.
+const CELULA = 100;
+const PERTO_MAX = 100; // m; maior que FAIXA e que AFASTA_MIN
+interface IndiceCaminho { linha: Pt[]; acum: number[]; comp: number[]; grade: Map<string, number[]> }
+
+function indiceDoCaminho(linha: Pt[]): IndiceCaminho {
+  const acum = [0];
+  const comp = [0];
+  const grade = new Map<string, number[]>();
   for (let k = 1; k < linha.length; k++) {
     const l = dist(linha[k - 1], linha[k]);
+    comp.push(l);
+    acum.push(acum[k - 1] + l);
+    const [a, b] = [linha[k - 1], linha[k]];
+    for (let cx = Math.floor(Math.min(a[0], b[0]) / CELULA); cx <= Math.floor(Math.max(a[0], b[0]) / CELULA); cx++) {
+      for (let cy = Math.floor(Math.min(a[1], b[1]) / CELULA); cy <= Math.floor(Math.max(a[1], b[1]) / CELULA); cy++) {
+        const chave = `${cx},${cy}`;
+        const lista = grade.get(chave);
+        if (lista) lista.push(k);
+        else grade.set(chave, [k]);
+      }
+    }
+  }
+  return { linha, acum, comp, grade };
+}
+
+// ponto da linha mais perto de p, com a distância e o quanto se anda na linha até ele; mais longe que PERTO_MAX,
+// d é Infinity. Os segmentos são vistos na ordem da linha, para o empate ficar com o primeiro, como antes
+function noCaminho(p: Pt, ix: IndiceCaminho): { d: number; q: Pt; s: number } {
+  const { linha, acum, comp, grade } = ix;
+  const vistos = new Set<number>();
+  for (let cx = Math.floor((p[0] - PERTO_MAX) / CELULA); cx <= Math.floor((p[0] + PERTO_MAX) / CELULA); cx++) {
+    for (let cy = Math.floor((p[1] - PERTO_MAX) / CELULA); cy <= Math.floor((p[1] + PERTO_MAX) / CELULA); cy++) {
+      for (const k of grade.get(`${cx},${cy}`) ?? []) vistos.add(k);
+    }
+  }
+  let melhor = { d: Infinity, q: linha[0], s: 0 };
+  for (const k of [...vistos].sort((a, b) => a - b)) {
     const { t, q } = projetar(p, linha[k - 1], linha[k]);
     const d = dist(p, q);
-    if (d < melhor.d) melhor = { d, q, s: acum + t * l };
-    acum += l;
+    if (d < melhor.d) melhor = { d, q, s: acum[k - 1] + t * comp[k] };
   }
-  return melhor;
+  return melhor.d <= PERTO_MAX ? melhor : { d: Infinity, q: linha[0], s: 0 };
 }
 
 const rumo = (p: Pt, q: Pt) => Math.atan2(q[1] - p[1], q[0] - p[0]);
@@ -188,11 +221,12 @@ function encontros(caminho: Pt[], terra: Estradinha[]): Candidata[] {
   const ys = caminho.map((p) => p[1]);
   const [x0, x1, y0, y1] = [Math.min(...xs) - FAIXA, Math.max(...xs) + FAIXA, Math.min(...ys) - FAIXA, Math.max(...ys) + FAIXA];
   const achados: Candidata[] = [];
+  const ix = indiceDoCaminho(caminho);
   for (const e of terra) {
     const ex = e.pts.map((p) => p[0]);
     const ey = e.pts.map((p) => p[1]);
     if (Math.max(...ex) < x0 || Math.min(...ex) > x1 || Math.max(...ey) < y0 || Math.min(...ey) > y1) continue;
-    const am = amostrar(e.pts, PASSO).map((a) => ({ ...a, ...noCaminho(a.p, caminho), sTerra: a.s }));
+    const am = amostrar(e.pts, PASSO).map((a) => ({ ...a, ...noCaminho(a.p, ix), sTerra: a.s }));
     const perto = am.map((a) => a.d <= FAIXA);
     if (!perto.some(Boolean)) continue;
     for (let i = 0; i < am.length; ) {

@@ -114,7 +114,9 @@ export function tracar(
 
   const borda = G.engrossa(G.contorno(quadroUtil), BORDA, SEGMENTOS_SHAPELY);
   const contorno = G.diferenca(G.diferenca(G.contorno(pista), borda), caixas);
-  const zonaRota = G.engrossa(G.uniao([...rota, ...carrocal].map(G.linha)), MEDIDAS.zonaRota, SEGMENTOS_SHAPELY);
+  // a zona é a união das zonas de cada linha (o mesmo que a zona da união): juntar antes duas rotas do Google que
+  // se cruzam muitas vezes (ida por um lado, volta por outro) dá centenas de pedaços e o buffer leva meio minuto
+  const zonaRota = G.uniao([...rota, ...carrocal].map((l) => G.engrossa(G.linha(l), MEDIDAS.zonaRota, SEGMENTOS_SHAPELY)));
   // borda do carroçal: junto dele e fora da borda da estrada (o arredondado da entrada fica com o carroçal)
   const zonaCarrocal = semCarrocal ? G.uniao([]) : G.diferenca(
     G.engrossa(eixoCarrocal, MEDIDAS.meiaEstrada + MEDIDAS.fecha), G.engrossa(eixo, MEDIDAS.meiaEstrada + MEDIDAS.alisaContorno + BORDA),
