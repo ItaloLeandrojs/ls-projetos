@@ -48,3 +48,17 @@ describe('página do link antigo', () => {
     expect(destino).toBe(`${NOVO}?a=1#x`);
   });
 });
+
+describe('prévia do link', () => {
+  const html = ler('index.html');
+  const meta = (p: string) => new RegExp(`<meta property="${p}" content="([^"]+)">`).exec(html)?.[1];
+
+  it('a imagem tem endereço completo, existe e tem o tamanho anunciado', () => {
+    const url = meta('og:image')!;
+    expect(url.startsWith(NOVO)).toBe(true);
+    const png = readFileSync(join(raiz, 'public', url.slice(NOVO.length)));
+    expect(String(png.readUInt32BE(16))).toBe(meta('og:image:width'));
+    expect(String(png.readUInt32BE(20))).toBe(meta('og:image:height'));
+    expect(png.length).toBeLessThan(300_000); // acima disso o WhatsApp pode não mostrar
+  });
+});
