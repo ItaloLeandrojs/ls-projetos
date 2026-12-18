@@ -931,3 +931,49 @@ svg.mapa .satelite image { pointer-events: none; }
 .cartao-rio > .botao { justify-self: start; }
 
 .caminho-mapa .aviso-mapa { color: var(--vermelho); font-weight: 600; margin: 8px 0 0; }
+
+/* ---------- Início do LS Projetos (cartões, aprovado em 18/12) ---------- */
+/* enquanto o site lê a obra guardada, nada da obra aparece: só o fundo do Início (antes a tela do Kit piscava ao recarregar) */
+body[data-carregando] .app, body[data-carregando] .entrada, body[data-carregando] .tela-mapa { visibility: hidden; }
+body[data-carregando] { background: var(--fundo); }
+.inicio { position: fixed; inset: 0; z-index: 45; overflow-y: auto; background: var(--fundo); display: grid; grid-template-rows: auto 1fr; padding: 0 48px 32px; }
+.inicio[hidden] { display: none; }
+.inicio-topo { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 26px 0; }
+.inicio-topo .marca-inicio { height: 44px; width: auto; }
+.inicio-topo .lema { color: var(--texto-3); font-size: 13px; }
+.inicio-miolo { align-self: center; width: 100%; max-width: 1120px; margin: 0 auto; padding-bottom: 6vh; }
+.inicio-miolo h1 { margin: 0 0 6px; font: 650 clamp(28px, 3.2vw, 40px)/1.15 var(--fonte-titulo); letter-spacing: -.01em; }
+.inicio-miolo .chamada { margin: 0 0 32px; color: var(--texto-2); font-size: 16px; }
+.cartoes-ferr { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
+.caixa-ferr { display: flex; flex-direction: column; gap: 8px; }
+.cartao-ferr { flex: 1; display: grid; grid-template-rows: auto auto auto 1fr auto; gap: 10px; min-height: 260px; padding: 28px; text-align: left;
+  background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; color: var(--texto); font: inherit; cursor: pointer;
+  transition: border-color .15s ease-out, transform .15s ease-out, box-shadow .15s ease-out; }
+@media (hover: hover) and (pointer: fine) {
+  .cartao-ferr:hover { border-color: var(--tinta); transform: translateY(-2px); box-shadow: 0 10px 24px -14px rgba(23,24,26,.35); }
+  .cartao-ferr:hover .seta svg { transform: translateX(4px); }
+}
+.cartao-ferr:active { transform: translateY(0) scale(.99); }
+.cartao-ferr:focus-visible { outline: 3px solid var(--tinta); outline-offset: 3px; }
+.cartao-ferr .pict { width: 56px; height: 56px; display: grid; place-items: center; background: var(--tinta); color: #fff; border-radius: 10px; }
+.cartao-ferr .pict svg { width: 30px; height: 30px; }
+.cartao-ferr .pict svg.larga { width: 42px; height: 27px; }
+.cartao-ferr h2 { margin: 6px 0 0; font: 650 22px var(--fonte-titulo); }
+.cartao-ferr .texto { color: var(--texto-2); font-size: 14.5px; }
+.cartao-ferr .etiquetas { display: flex; flex-wrap: wrap; gap: 6px; align-self: start; }
+.cartao-ferr .etiquetas span { font-size: 12.5px; padding: 2px 9px; border: 1px solid var(--linha); border-radius: 99px; color: var(--texto-2); }
+.cartao-ferr .abrir { display: inline-flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14.5px; }
+.cartao-ferr .seta { display: inline-flex; }
+.cartao-ferr .seta svg { width: 16px; height: 16px; transition: transform .15s ease-out; }
+.inicio .aviso-ferr { margin: 0; color: #a11d16; font-size: 13.5px; }
+@media (max-width: 700px) { .inicio { padding: 0 18px 24px; } .inicio-topo .lema { display: none; } .cartoes-ferr { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .cartao-ferr, .cartao-ferr .seta svg { transition: none; } .cartao-ferr:hover { transform: none; } }
+
+/* entrada de Licenças e autorizações: barra preta com o LS que volta ao Início */
+.entrada-barra { position: sticky; top: 0; z-index: 1; height: 52px; display: flex; align-items: center; gap: 14px; padding: 0 18px; background: var(--tinta); color: #fff; }
+.entrada-barra .volta-inicio { display: flex; align-items: center; background: none; border: 0; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .entrada-barra .volta-inicio:hover { background: rgba(255,255,255,.12); } }
+.entrada-barra .volta-inicio:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.entrada-barra .volta-inicio img { width: 30px; height: 30px; display: block; }
+.entrada-barra .sep { width: 1px; height: 22px; background: rgba(255,255,255,.25); }
+.entrada-barra strong { font: 600 15px var(--fonte-titulo); }

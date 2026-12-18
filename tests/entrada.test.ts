@@ -29,7 +29,7 @@ function montar(g: GuardarSozinho) {
     aoObraNova: vi.fn<(p: Processo[]) => void>(),
     aoContinuar: vi.fn(),
     aoConferir: vi.fn(),
-    aoMapa: vi.fn(),
+    aoInicio: vi.fn(),
     abrirBases: vi.fn(),
   };
   criarEntrada(el, deps);
@@ -42,15 +42,14 @@ const botao = (texto: string): HTMLButtonElement => {
 };
 
 describe('entrada', () => {
-  it('é a entrada do LS Projetos: título, o kit ambiental e o mapa de situação', () => {
+  it('é a entrada de Licenças e autorizações: barra com o LS que volta ao Início, sem o mapa', () => {
     const d = montar(falso());
-    expect(el.querySelector('h1')!.textContent).toBe('LS Projetos');
-    const titulos = [...el.querySelectorAll('h2')].map((x) => x.textContent);
-    expect(titulos).toEqual(['Kit ambiental', 'Mapa de situação']);
-    const b = el.querySelector<HTMLButtonElement>('[data-caminho="mapa"]')!;
-    expect(b.disabled).toBe(false);
-    b.click();
-    expect(d.aoMapa).toHaveBeenCalledTimes(1);
+    expect(el.querySelector('h1')!.textContent).toBe('Licenças e autorizações');
+    expect(el.querySelector('[data-caminho="mapa"]')).toBeNull();
+    expect(el.textContent).not.toContain('Mapa de situação');
+    const volta = el.querySelector<HTMLButtonElement>('.entrada-barra button[aria-label="Voltar ao início do LS Projetos"]')!;
+    volta.click();
+    expect(d.aoInicio).toHaveBeenCalledTimes(1);
     expect(d.aoObraNova).not.toHaveBeenCalled();
   });
 

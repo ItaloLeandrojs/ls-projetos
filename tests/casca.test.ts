@@ -160,6 +160,15 @@ describe('casca: fases e teclas', () => {
     expect(m.casca.fase()).toBe('obra');
   });
 
+  it('com o Início do LS Projetos à vista (entrada escondida), as teclas da obra não fazem nada', () => {
+    const m = abrirNaObra({ guardado: COM_OS, armazenado: { 'ka-fase': 'obra' } });
+    document.body.dataset.tela = 'inicio';
+    tecla('3');
+    tecla('Escape');
+    expect(m.casca.fase()).toBe('obra');
+    expect(document.getElementById('avisos')!.hasAttribute('data-por-cima')).toBe(false);
+  });
+
   it('tecla dentro de um input não troca de fase', () => {
     const m = abrir({ guardado: COM_OS });
     const campo = document.createElement('input');
@@ -564,7 +573,7 @@ describe('casca: achados da revisão final', () => {
   it('a barra tem um h1 que fica fora do alcance do leitor quando a entrada está à vista', () => {
     abrirNaObra({ guardado: COM_OS });
     const h1 = document.querySelector('header.topo h1')!;
-    expect(h1.textContent).toBe('Kit Ambiental');
+    expect(h1.textContent).toBe('Licenças e autorizações');
     expect(h1.classList.contains('so-leitor')).toBe(true);
     expect(document.querySelector('.app')!.hasAttribute('inert')).toBe(false);
     abrirEntrada();

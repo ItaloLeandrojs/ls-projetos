@@ -8,6 +8,7 @@ import { criarCasca, type Casca } from './casca.ts';
 import { criarGuia } from './guia.ts';
 import { ligarLegenda } from './legenda.ts';
 import { criarEntrada } from './entrada.ts';
+import { criarInicio } from './inicio.ts';
 import { faseDoPasso, type Fase } from './fases.ts';
 import { ligarGuardarSozinho } from './guardar-sozinho.ts';
 import { criarEstado } from './estado.ts';
@@ -171,11 +172,16 @@ const montarSop = async (): Promise<void> => {
 };
 
 void (async () => {
-  await estado.iniciar();
-  await kit.iniciar();
-  await guardarSozinho.iniciar();
-  await montarSop();
-  montarCasca();
+  try {
+    await estado.iniciar();
+    await kit.iniciar();
+    await guardarSozinho.iniciar();
+    await montarSop();
+    montarCasca();
+  } finally {
+    // se algo falhou no caminho, a tela não pode ficar em branco: mostra o que houver (o erro vai para o console)
+    delete document.body.dataset.carregando;
+  }
 })();
 
 // localStorage pode estar bloqueado (navegação restrita): sem ele a casca só não lembra a fase e os processos
@@ -184,7 +190,7 @@ function armazenamentoLocal(): Pick<Storage, 'getItem' | 'setItem'> {
 }
 
 // mapa de situação: tela própria por cima de tudo; o código dele só é baixado na primeira vez que abre
-function abrirMapa(aoVoltar: () => void): void {
+function abrirMapa(aoVoltar: () => void, aoFalhar: () => void): void {
   const tela = document.getElementById('tela-mapa')!;
   document.getElementById('entrada')!.hidden = true;
   document.body.dataset.tela = 'mapa';
@@ -195,37 +201,37 @@ function abrirMapa(aoVoltar: () => void): void {
     // sem internet, ou o site foi atualizado com a página aberta: volta para a entrada com o aviso
     tela.hidden = true;
     aoVoltar();
-    avisarMapaSemCodigo();
+    aoFalhar();
   });
 }
 
 const ERRO_MAPA_SEM_CODIGO = 'Não consegui abrir o mapa de situação. Confira a internet e recarregue a página.';
-
-function avisarMapaSemCodigo(): void {
-  const caminho = document.querySelector('.caminho-mapa');
-  if (!caminho) return;
-  let aviso = caminho.querySelector<HTMLElement>('.aviso-mapa');
-  if (!aviso) {
-    aviso = document.createElement('p');
-    aviso.className = 'aviso-mapa';
-    aviso.setAttribute('role', 'alert');
-    caminho.append(aviso);
-  }
-  aviso.textContent = ERRO_MAPA_SEM_CODIGO;
-}
 
 // a casca (barra, fases, avisos, entrada e teclas) lê os estados e decide entrada ou fase só depois de a OS guardada voltar
 function montarCasca(): void {
   let casca: Casca;
   const local = armazenamentoLocal();
   const guia = criarGuia(document.getElementById('guia')!, local);
+  // Início do LS Projetos: um cartão por ferramenta; o site sempre abre nele
+  const inicio = criarInicio(document.getElementById('inicio')!, {
+    aoLicencas: () => { inicio.esconder(); casca.mostrarEntrada(true); },
+    aoMapa: () => { inicio.esconder(); abrirMapa(irAoInicio, () => inicio.avisarMapa(ERRO_MAPA_SEM_CODIGO)); },
+  });
+  function irAoInicio(): void {
+    document.getElementById('entrada')!.hidden = true;
+    document.getElementById('tela-mapa')!.hidden = true;
+    document.body.dataset.tela = 'inicio';
+    document.querySelector('.app')!.setAttribute('inert', '');
+    delete document.body.dataset.carregando;
+    inicio.mostrar();
+  }
   const entrada = criarEntrada(document.getElementById('entrada')!, {
     guardar: guardarSozinho,
     situacaoBases: () => situacaoBases(estado.ler()),
     aoObraNova: (processos) => { casca.definirProcessos(processos); casca.irPara('obra'); },
     aoContinuar: () => casca.continuar(),
     aoConferir: () => casca.irParaPasso('8'),
-    aoMapa: () => abrirMapa(() => casca.mostrarEntrada(true)),
+    aoInicio: () => irAoInicio(),
     abrirBases: () => bases.abrir(),
   });
   casca = criarCasca({
@@ -246,5 +252,6 @@ function montarCasca(): void {
     aoIniciar: (c) => { cascaPronta = c as Casca; painelSop?.atualizar(); painelKit.desenhar(); },
   });
   irAoPasso = (passo) => casca.irParaPasso(passo);
+  irAoInicio();
   estado.aoMudar(() => { if (!document.getElementById('entrada')!.hidden) entrada.desenhar(); });
 }

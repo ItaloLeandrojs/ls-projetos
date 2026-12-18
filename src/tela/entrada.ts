@@ -1,5 +1,5 @@
-// Tela de entrada do LS Projetos: as ferramentas. Kit ambiental (obra nova, continuar uma guardada, conferir um zip),
-// mapa de situação, e o estado das Bases.
+// Entrada de Licenças e autorizações (o antigo Kit ambiental): obra nova, continuar uma guardada, conferir um zip,
+// e o estado das Bases. A barra preta no alto volta ao Início do LS Projetos (src/tela/inicio.ts).
 // Só lê o `GuardarSozinho` e chama de volta o que a casca decide; não calcula nada que vá para saída.
 import { TEXTOS_FAIXA as T } from '../regras/textos.ts';
 import type { GuardarSozinho } from './guardar-sozinho.ts';
@@ -25,8 +25,8 @@ export interface DepsEntrada {
   aoObraNova(processos: Processo[]): void;
   aoContinuar(): void;
   aoConferir(): void;
-  /** Abre a tela do mapa de situação. */
-  aoMapa(): void;
+  /** Volta ao Início do LS Projetos (o LS da barra preta). */
+  aoInicio(): void;
   abrirBases(): void;
 }
 
@@ -94,24 +94,20 @@ export function criarEntrada(el: HTMLElement, deps: DepsEntrada): { desenhar(): 
       h('button', { type: 'button', class: 'botao grande', 'data-caminho': 'conferir', onclick: () => deps.aoConferir() }, 'Conferir um zip pronto'));
 
     const bases = deps.situacaoBases();
-    el.replaceChildren(h('div', { class: 'entrada-miolo' },
-      h('img', { class: 'marca-entrada', src: `${import.meta.env.BASE_URL}marca/ls-projetos.svg`, alt: 'LS Projetos' }),
-      h('h1', {}, 'LS Projetos'),
-      h('p', { class: 'ajuda' }, 'Ferramentas para fazer o projeto.'),
-      h('section', { class: 'ferramenta', 'aria-labelledby': 'fer-kit' },
-        h('h2', { id: 'fer-kit' }, 'Kit ambiental'),
-        h('p', { class: 'ajuda' }, 'Diz se a obra precisa de processo ambiental, monta o kit e confere o zip.'),
-        h('div', { class: 'caminhos' }, obraNova, continuar, conferir)),
-      h('section', { class: 'ferramenta', 'aria-labelledby': 'fer-mapa' },
-        h('h2', { id: 'fer-mapa' }, 'Mapa de situação'),
-        h('div', { class: 'caminho caminho-mapa' },
-          h('p', { class: 'ajuda' }, 'Abra o KMZ do Google Earth com a rota e o alfinete da obra e baixe o DXF para colar na prancha. O arquivo não sai do seu computador.'),
-          h('button', { type: 'button', class: 'botao forte grande', 'data-caminho': 'mapa', onclick: () => deps.aoMapa() }, 'Abrir o mapa de situação'))),
-      h('footer', { class: 'entrada-rodape' },
-        h('span', { class: `bases-${bases.nivel}` }, bases.texto),
-        h('button', { type: 'button', class: 'botao', onclick: () => deps.abrirBases() }, 'Bases do computador'))));
+    el.replaceChildren(
+      h('div', { class: 'entrada-barra' },
+        h('button', { type: 'button', class: 'volta-inicio', 'aria-label': 'Voltar ao início do LS Projetos', onclick: () => deps.aoInicio() },
+          h('img', { src: `${import.meta.env.BASE_URL}marca/icone.svg`, alt: '' })),
+        h('span', { class: 'sep', 'aria-hidden': 'true' }),
+        h('strong', {}, 'Licenças e autorizações')),
+      h('div', { class: 'entrada-miolo' },
+        h('h1', {}, 'Licenças e autorizações'),
+        h('p', { class: 'ajuda' }, 'Licença ambiental, travessia e paralelismo SOP: diz o que a obra precisa, monta o kit e confere o zip.'),
+        h('div', { class: 'caminhos' }, obraNova, continuar, conferir),
+        h('footer', { class: 'entrada-rodape' },
+          h('span', { class: `bases-${bases.nivel}` }, bases.texto),
+          h('button', { type: 'button', class: 'botao', onclick: () => deps.abrirBases() }, 'Bases do computador'))));
   }
-
   guardar.aoMudar(desenhar);
   desenhar();
   return { desenhar };
