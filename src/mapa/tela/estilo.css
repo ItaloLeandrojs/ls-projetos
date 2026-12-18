@@ -1,247 +1,237 @@
-:root {
-  --fundo: #15191e;
-  --painel: #1b2026;
-  --superficie: #232a32;
-  --superficie-2: #2b333d;
-  --linha: #2f3741;
-  --linha-forte: #3d4753;
-  --texto: #e6eaee;
-  --texto-2: #aab3bd;
-  --texto-3: #8a949f;
-  --amarelo: #f3c42f;
-  --amarelo-escuro: #d9ab17;
-  --amarelo-fundo: rgba(243, 196, 47, .12);
-  --cad: #1f2933;
-  --raio: 4px;
-  --fonte: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-  --fonte-titulo: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
-  --fonte-dado: "Cascadia Mono", Consolas, "Courier New", monospace;
-  color-scheme: dark;
+/* Tela do mapa de situação dentro do LS Projetos. Tudo começa com #tela-mapa: nada vaza para o kit.
+   O painel usa as cores e letras do kit (claro); a prévia continua escura como o espaço do modelo do AutoCAD. */
+#tela-mapa { position: fixed; inset: 0; z-index: 40; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--fundo); color: var(--texto); }
+#tela-mapa[hidden] { display: none; }
+#tela-mapa .m-topo { display: flex; align-items: center; gap: 22px; min-height: 54px; padding: 0 18px; background: var(--tinta); color: #fff; }
+#tela-mapa .m-topo .logo { font: 650 16px var(--fonte-titulo); letter-spacing: .02em; color: #fff; background: none; border: 0; padding: 6px 0; cursor: pointer; }
+#tela-mapa .m-topo .logo:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#tela-mapa .m-ferramenta { font-size: 15px; color: #d5d8dc; }
+#tela-mapa .m-mesa { display: grid; grid-template-columns: 380px minmax(0, 1fr); min-height: 0; }
+#tela-mapa p { margin: 0; }
+#tela-mapa code { color: inherit; }
+/* a prévia e o que flutua sobre ela usam as cores escuras do site do mapa */
+#tela-mapa .m-previa {
+  --painel: #1b2026; --superficie: #232a32; --superficie-2: #2b333d; --linha: #2f3741; --linha-forte: #3d4753;
+  --texto: #e6eaee; --texto-2: #aab3bd; --texto-3: #8a949f; --amarelo: #f3c42f; --amarelo-escuro: #d9ab17;
+  --amarelo-fundo: rgba(243, 196, 47, .12); --amarelo-borda: rgba(243, 196, 47, .55); --cad: #1f2933;
+  color: var(--texto); color-scheme: dark;
 }
-* { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
-body {
-  font-family: var(--fonte);
-  font-size: 14px; line-height: 1.45;
-  color: var(--texto); background: var(--fundo);
-  display: grid; grid-template-columns: 340px 1fr;
-  min-width: 1100px;
-}
-::selection { background: var(--amarelo); color: #15191e; }
-:focus-visible { outline: 2px solid var(--amarelo); outline-offset: 2px; }
-::-webkit-scrollbar { width: 10px; }
-::-webkit-scrollbar-thumb { background: var(--linha-forte); border-radius: 10px; border: 3px solid var(--painel); }
-::-webkit-scrollbar-track { background: transparent; }
-
 /* Painel */
-.painel {
+#tela-mapa .m-painel {
   background: var(--painel); border-right: 1px solid var(--linha);
-  display: grid; grid-template-rows: auto 1fr auto; min-height: 0; height: 100vh;
+  display: grid; grid-template-rows: auto 1fr auto; min-height: 0; height: 100%;
 }
-.cabeca { padding: 20px 20px 16px; border-bottom: 1px solid var(--linha); }
-.cabeca h1 { font-family: var(--fonte-titulo); font-size: 18px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
-.cabeca p { margin: 2px 0 0; color: var(--texto-3); font-size: 12.5px; }
+#tela-mapa .m-cabeca { padding: 20px 20px 16px; border-bottom: 1px solid var(--linha); }
+#tela-mapa .m-cabeca h1 { font-family: var(--fonte-titulo); font-size: 18px; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
+#tela-mapa .m-cabeca p { margin: 2px 0 0; color: var(--texto-3); font-size: 13.5px; }
 
-.grupos { overflow-y: auto; padding: 4px 20px 16px; }
-.grupo { padding: 16px 0; }
-.grupo + .grupo { border-top: 1px solid var(--linha); }
-.grupo h2 {
-  font-size: 13px; font-weight: 600; color: var(--texto-2);
+#tela-mapa .m-grupos { overflow-y: auto; padding: 4px 20px 16px; }
+#tela-mapa .m-grupo { padding: 16px 0; }
+#tela-mapa .m-grupo + .m-grupo { border-top: 1px solid var(--linha); }
+#tela-mapa .m-grupo h2 {
+  font-size: 14px; font-weight: 600; color: var(--texto-2);
   margin: 0 0 10px; display: flex; justify-content: space-between; align-items: baseline;
 }
-.grupo h2 small { font-weight: 400; color: var(--texto-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+#tela-mapa .m-grupo h2 small { font-weight: 400; color: var(--texto-3); font-size: 13px; font-variant-numeric: tabular-nums; }
 
 /* Arquivo: área de soltar já preenchida */
-.soltar {
+#tela-mapa .m-soltar {
   display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px;
   padding: 12px; border: 1px dashed var(--linha-forte); border-radius: var(--raio);
   background: var(--superficie);
 }
-.soltar svg { color: var(--amarelo); }
-.soltar .nome { font-weight: 600; font-size: 13.5px; }
-.soltar .det { color: var(--texto-3); font-size: 12px; }
-.link { background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--amarelo); cursor: pointer; }
-.link:hover { text-decoration: underline; text-underline-offset: 3px; }
+#tela-mapa .m-soltar svg { color: var(--amarelo); }
+#tela-mapa .m-soltar .m-nome { font-weight: 600; font-size: 14.5px; }
+#tela-mapa .m-soltar .m-det { color: var(--texto-3); font-size: 13px; }
+#tela-mapa .m-link { background: none; border: 0; padding: 4px 2px; font: inherit; font-size: 13.5px; font-weight: 600; color: var(--amarelo); cursor: pointer; }
+#tela-mapa .m-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 
 /* Local da obra */
-.obra {
+#tela-mapa .m-obra {
   display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; align-items: center;
   padding: 12px; background: var(--superficie); border-radius: var(--raio);
 }
-.alvo { grid-row: span 2; width: 28px; height: 28px; display: grid; place-items: center; }
-.obra .nome { font-weight: 600; font-size: 13.5px; }
-.obra code { font-family: var(--fonte-dado); font-size: 12.5px; color: var(--texto-2); }
-.obra-acao { margin-top: 6px; }
+#tela-mapa .m-alvo { grid-row: span 2; width: 28px; height: 28px; display: grid; place-items: center; }
+#tela-mapa .m-obra .m-nome { font-weight: 600; font-size: 14.5px; }
+#tela-mapa .m-obra code { font-family: var(--fonte-dado); font-size: 13.5px; color: var(--texto-2); }
+#tela-mapa .m-obra-acao { margin-top: 6px; }
 
 /* Área */
-.segmentado { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--linha-forte); border-radius: var(--raio); overflow: hidden; }
-.segmentado button {
+#tela-mapa .m-segmentado { display: grid; grid-template-columns: 1fr 1fr 1fr; border: 1px solid var(--linha-forte); border-radius: var(--raio); overflow: hidden; }
+#tela-mapa .m-segmentado button {
   height: 34px; background: var(--superficie); border: 0; color: var(--texto);
-  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   transition: background .15s;
 }
-.segmentado button + button { border-left: 1px solid var(--linha-forte); }
-.segmentado button:hover { background: var(--superficie-2); }
-.ajuda { color: var(--texto-3); font-size: 12.5px; margin: 8px 0 0; }
+#tela-mapa .m-segmentado button + button { border-left: 1px solid var(--linha-forte); }
+#tela-mapa .m-segmentado button:hover { background: var(--superficie-2); }
+#tela-mapa .m-ajuda { color: var(--texto-3); font-size: 13.5px; margin: 8px 0 0; }
 
 /* Cidades como fichas de liga e desliga */
-.fichas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.ficha { position: relative; }
-.ficha input { position: absolute; opacity: 0; pointer-events: none; }
-.ficha span {
+#tela-mapa .m-fichas { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+#tela-mapa .m-ficha { position: relative; }
+#tela-mapa .m-ficha input { position: absolute; opacity: 0; pointer-events: none; }
+#tela-mapa .m-ficha span {
   display: inline-flex; align-items: center; gap: 6px;
   height: 28px; padding: 0 10px 0 8px;
-  font-size: 12px; font-weight: 600; letter-spacing: .01em;
+  font-size: 13px; font-weight: 600; letter-spacing: .01em;
   border: 1px solid var(--linha-forte); border-radius: 999px;
   color: var(--texto-3); background: transparent; cursor: pointer;
   transition: background .15s, border-color .15s, color .15s;
 }
-.ficha span::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
-.ficha input:checked + span { color: var(--texto); border-color: rgba(243, 196, 47, .55); background: var(--amarelo-fundo); }
-.ficha input:checked + span::before { background: var(--amarelo); border-color: var(--amarelo); box-shadow: inset 0 0 0 2px var(--painel); }
-.ficha input:focus-visible + span { outline: 2px solid var(--amarelo); outline-offset: 2px; }
-.ficha span:hover { border-color: var(--texto-3); }
+#tela-mapa .m-ficha span::before { content: ""; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid currentColor; box-sizing: border-box; }
+#tela-mapa .m-ficha input:checked + span { color: var(--texto); border-color: var(--amarelo-borda); background: var(--amarelo-fundo); }
+#tela-mapa .m-ficha input:checked + span::before { background: var(--amarelo); border-color: var(--amarelo); box-shadow: inset 0 0 0 2px var(--painel); }
+#tela-mapa .m-ficha input:focus-visible + span { outline: 2px solid var(--amarelo); outline-offset: 2px; }
+#tela-mapa .m-ficha span:hover { border-color: var(--texto-3); }
 
 /* Detalhe da chegada */
-.chave { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 13px; font-weight: 600; cursor: pointer; }
-.chave input { appearance: none; margin: 0; width: 34px; height: 20px; border-radius: 999px; background: var(--superficie-2); border: 1px solid var(--linha-forte); position: relative; cursor: pointer; transition: background .15s, border-color .15s; }
-.chave input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--texto-3); transition: transform .15s, background .15s; }
-.chave input:checked { background: var(--amarelo-fundo); border-color: rgba(243, 196, 47, .55); }
-.chave input:checked::after { transform: translateX(14px); background: var(--amarelo); }
-.chave input:disabled, .chave input:disabled + span { cursor: default; opacity: .5; }
-#det-sem { margin: -4px 0 10px; }
-.cantos { grid-template-columns: 2fr repeat(4, 1fr); margin-bottom: 8px; }
-.segmentado button[aria-pressed="true"] { background: var(--amarelo-fundo); color: var(--amarelo); }
-.sugestao { margin-top: 12px; padding: 10px 12px; background: var(--amarelo-fundo); border: 1px solid rgba(243, 196, 47, .55); border-radius: var(--raio); }
-.sugestao p { margin: 0 0 8px; font-size: 12.5px; font-weight: 600; }
-.sugestao .acoes { display: flex; gap: 8px; }
-.sugestao button {
-  height: 30px; padding: 0 14px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+#tela-mapa .m-chave { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
+#tela-mapa .m-chave input { appearance: none; margin: 0; width: 34px; height: 20px; border-radius: 999px; background: var(--superficie-2); border: 1px solid var(--linha-forte); position: relative; cursor: pointer; transition: background .15s, border-color .15s; }
+#tela-mapa .m-chave input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--texto-3); transition: transform .15s, background .15s; }
+#tela-mapa .m-chave input:checked { background: var(--amarelo-fundo); border-color: var(--amarelo-borda); }
+#tela-mapa .m-chave input:checked::after { transform: translateX(14px); background: var(--amarelo); }
+#tela-mapa .m-chave input:disabled, #tela-mapa .m-chave input:disabled + span { cursor: default; opacity: .5; }
+#tela-mapa #mapa-det-sem { margin: -4px 0 10px; }
+#tela-mapa .m-cantos { grid-template-columns: 2fr repeat(4, 1fr); margin-bottom: 8px; }
+#tela-mapa .m-segmentado button[aria-pressed="true"] { background: var(--amarelo-fundo); color: var(--amarelo); }
+#tela-mapa .m-sugestao { margin-top: 12px; padding: 10px 12px; background: var(--amarelo-fundo); border: 1px solid var(--amarelo-borda); border-radius: var(--raio); }
+#tela-mapa .m-sugestao p { margin: 0 0 8px; font-size: 13.5px; font-weight: 600; }
+#tela-mapa .m-sugestao .m-acoes { display: flex; gap: 8px; }
+#tela-mapa .m-sugestao button {
+  height: 30px; padding: 0 14px; font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer;
   color: var(--texto); background: var(--superficie); border: 1px solid var(--linha-forte); border-radius: var(--raio);
 }
-.sugestao button.aceitar { color: #15191e; background: var(--amarelo); border-color: var(--amarelo); }
-.sugestao button:hover { border-color: var(--texto-3); }
-.sugestao button.aceitar:hover { background: var(--amarelo-escuro); }
-.sub { margin: 14px 0 8px; font-size: 12px; font-weight: 600; color: var(--texto-3); }
-#det-viradas .ficha span { font-family: var(--fonte-dado); font-weight: 400; }
+#tela-mapa .m-sugestao button.m-aceitar { color: #fff; background: var(--tinta); border-color: var(--tinta); }
+#tela-mapa .m-sugestao button:hover { border-color: var(--texto-3); }
+#tela-mapa .m-sugestao button.m-aceitar:hover { background: #000; }
+#tela-mapa .m-sub { margin: 14px 0 8px; font-size: 13px; font-weight: 600; color: var(--texto-3); }
+#tela-mapa #mapa-det-viradas .m-ficha span { font-family: var(--fonte-dado); font-weight: 400; }
 
 /* Quadro */
-.medidas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.campo { position: relative; }
-.campo label { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--texto-3); font-size: 12px; pointer-events: none; }
-.campo input {
+#tela-mapa .m-medidas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#tela-mapa .m-campo { position: relative; }
+#tela-mapa .m-campo label { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--texto-3); font-size: 13px; pointer-events: none; }
+#tela-mapa .m-campo input {
   width: 100%; height: 36px; padding: 0 10px 0 64px; text-align: right;
-  font-family: var(--fonte-dado); font-size: 13px; color: var(--texto);
+  font-family: var(--fonte-dado); font-size: 14px; color: var(--texto);
   background: var(--superficie); border: 1px solid var(--linha-forte); border-radius: var(--raio);
 }
-.campo input:hover { border-color: var(--texto-3); }
+#tela-mapa .m-campo input:hover { border-color: var(--texto-3); }
 
 /* Rodapé */
-.rodape { padding: 16px 20px 18px; border-top: 1px solid var(--linha); }
-.baixar {
+#tela-mapa .m-rodape { padding: 16px 20px 18px; border-top: 1px solid var(--linha); }
+#tela-mapa .m-baixar {
   width: 100%; height: 46px;
   display: flex; align-items: center; justify-content: center; gap: 10px;
-  font: inherit; font-size: 15px; font-weight: 700; color: #15191e;
-  background: var(--amarelo); border: 0; border-radius: var(--raio);
+  font: inherit; font-size: 15px; font-weight: 700; color: #fff;
+  background: var(--tinta); border: 0; border-radius: var(--raio);
   cursor: pointer; transition: background .15s, transform .1s;
 }
-.baixar:hover { background: var(--amarelo-escuro); }
-.baixar:active { transform: translateY(1px); }
-.credito { margin: 12px 0 0; color: var(--texto-3); font-size: 11.5px; line-height: 1.4; }
+#tela-mapa .m-baixar:hover { background: #000; }
+#tela-mapa .m-baixar:active { transform: translateY(1px); }
+#tela-mapa .m-credito { margin: 12px 0 0; color: var(--texto-3); font-size: 12.5px; line-height: 1.4; }
 
 /* Prévia: espaço do modelo, como no AutoCAD */
-.previa { position: relative; background: var(--cad); height: 100vh; overflow: hidden; display: grid; grid-template-rows: 1fr 32px; }
-.palco { display: grid; place-items: center; min-height: 0; cursor: grab; container-type: size; }
-.palco { --proporcao: 1.1027; }
-.palco > svg {
+#tela-mapa .m-previa { position: relative; background: var(--cad); height: 100%; overflow: hidden; display: grid; grid-template-rows: 1fr 32px; }
+#tela-mapa .m-palco { display: grid; place-items: center; min-height: 0; cursor: grab; container-type: size; }
+#tela-mapa .m-palco { --proporcao: 1.1027; }
+#tela-mapa .m-palco > svg {
   width: min(calc(100cqw - 64px), calc((100cqh - 76px) * var(--proporcao)));
   aspect-ratio: var(--proporcao); height: auto; display: block; margin-top: 36px;
   transition: opacity .2s; touch-action: none; user-select: none;
 }
-.palco.arrastando { cursor: grabbing; }
-.palco.ocupado > svg { opacity: .55; }
-.palco svg.desenho polyline, .palco svg.desenho polygon, .palco svg.desenho circle { pointer-events: none; }
-.palco svg.desenho text { cursor: move; }
-.palco svg.desenho text:hover { fill: var(--amarelo); }
-.palco svg.escolha { cursor: default; }
-.candidato { cursor: pointer; }
-.candidato:hover circle, .candidato:focus-visible circle { fill: #ff0000; }
-.candidato:focus { outline: none; }
-.vazio { margin: 0; text-align: center; color: var(--texto-3); font-size: 14px; line-height: 1.6; }
-body.soltando .palco, body.soltando .soltar { outline: 2px dashed var(--amarelo); outline-offset: -8px; }
+#tela-mapa .m-palco.arrastando { cursor: grabbing; }
+#tela-mapa .m-palco.ocupado > svg { opacity: .55; }
+#tela-mapa .m-palco svg.desenho polyline, #tela-mapa .m-palco svg.desenho polygon, #tela-mapa .m-palco svg.desenho circle { pointer-events: none; }
+#tela-mapa .m-palco svg.desenho text { cursor: move; }
+#tela-mapa .m-palco svg.desenho text:hover { fill: var(--amarelo); }
+#tela-mapa .m-palco svg.escolha { cursor: default; }
+#tela-mapa .candidato { cursor: pointer; }
+#tela-mapa .candidato:hover circle, #tela-mapa .candidato:focus-visible circle { fill: #ff0000; }
+#tela-mapa .candidato:focus { outline: none; }
+#tela-mapa .m-vazio { margin: 0; text-align: center; color: var(--texto-3); font-size: 14px; line-height: 1.6; }
+#tela-mapa.soltando .m-palco, #tela-mapa.soltando .m-soltar { outline: 2px dashed var(--amarelo); outline-offset: -8px; }
 
-.aviso {
+#tela-mapa .m-aviso {
   position: absolute; left: 50%; bottom: 48px; transform: translateX(-50%); max-width: min(640px, calc(100% - 32px));
   padding: 10px 14px; background: #3a1f1f; border: 1px solid #a84545; border-radius: var(--raio);
   color: #ffd9d9; font-size: 13px;
 }
-.aviso[hidden] { display: none; }
+#tela-mapa .m-aviso[hidden] { display: none; }
 
 /* Outros pontos que podem ser a obra */
-.outros { margin-top: 6px; }
-.outros summary { list-style: none; display: inline-block; }
-.outros summary::-webkit-details-marker { display: none; }
-.candidatos { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
-.candidatos button {
+#tela-mapa .m-outros { margin-top: 6px; }
+#tela-mapa .m-outros summary { list-style: none; display: inline-block; }
+#tela-mapa .m-outros summary::-webkit-details-marker { display: none; }
+#tela-mapa .m-candidatos { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+#tela-mapa .m-candidatos button {
   width: 100%; text-align: left; padding: 8px 10px; background: var(--superficie); color: var(--texto);
-  border: 1px solid var(--linha-forte); border-radius: var(--raio); font: inherit; font-size: 12.5px; cursor: pointer;
+  border: 1px solid var(--linha-forte); border-radius: var(--raio); font: inherit; font-size: 13.5px; cursor: pointer;
 }
-.candidatos button:hover { border-color: var(--texto-3); }
-.candidatos button[aria-pressed="true"] { border-color: rgba(243, 196, 47, .55); background: var(--amarelo-fundo); }
-.candidatos code { display: block; font-family: var(--fonte-dado); font-size: 11.5px; color: var(--texto-3); }
-.obra code:empty { display: none; }
-.ficha.distrito span { border-style: dashed; }
-.marcar { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12.5px; color: var(--texto-2); cursor: pointer; }
-.marcar input { accent-color: var(--amarelo); }
-.link:disabled { color: var(--texto-3); cursor: default; text-decoration: none; }
-.baixar:disabled { background: var(--superficie-2); color: var(--texto-3); cursor: default; transform: none; }
-.segmentado button:disabled, .ferramentas button:disabled { color: var(--texto-3); cursor: default; background: var(--superficie); }
-.ferramentas button:disabled { background: none; }
+#tela-mapa .m-candidatos button:hover { border-color: var(--texto-3); }
+#tela-mapa .m-candidatos button[aria-pressed="true"] { border-color: var(--amarelo-borda); background: var(--amarelo-fundo); }
+#tela-mapa .m-candidatos code { display: block; font-family: var(--fonte-dado); font-size: 12.5px; color: var(--texto-3); }
+#tela-mapa .m-obra code:empty { display: none; }
+#tela-mapa .m-ficha.m-distrito span { border-style: dashed; }
+#tela-mapa .m-marcar { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13.5px; color: var(--texto-2); cursor: pointer; }
+#tela-mapa .m-marcar input { accent-color: var(--amarelo); }
+#tela-mapa .m-link:disabled { color: var(--texto-3); cursor: default; text-decoration: none; }
+#tela-mapa .m-baixar:disabled { background: var(--superficie-2); color: var(--texto-3); cursor: default; transform: none; }
+#tela-mapa .m-segmentado button:disabled, #tela-mapa .m-ferramentas button:disabled { color: var(--texto-3); cursor: default; background: var(--superficie); }
+#tela-mapa .m-ferramentas button:disabled { background: none; }
 
-.topo-previa {
+#tela-mapa .m-topo-previa {
   position: absolute; top: 14px; left: 16px; right: 16px;
   display: flex; justify-content: space-between; align-items: center; pointer-events: none;
 }
-.topo-previa > * { pointer-events: auto; }
-.aba {
+#tela-mapa .m-topo-previa > * { pointer-events: auto; }
+#tela-mapa .m-aba { white-space: nowrap;
   display: inline-flex; align-items: center; gap: 8px;
   height: 30px; padding: 0 12px;
   background: rgba(27, 32, 38, .92); border: 1px solid var(--linha-forte); border-radius: var(--raio);
   font-size: 12.5px; color: var(--texto-2);
 }
-.aba strong { color: var(--texto); font-weight: 600; }
+#tela-mapa .m-aba strong { color: var(--texto); font-weight: 600; }
 
-.ferramentas {
+#tela-mapa .m-ferramentas {
   display: flex; background: rgba(27, 32, 38, .92); border: 1px solid var(--linha-forte); border-radius: var(--raio); overflow: hidden;
 }
-.ferramentas button {
+#tela-mapa .m-ferramentas button {
   height: 30px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px;
   background: none; border: 0; color: var(--texto-2); font: inherit; font-size: 12.5px; cursor: pointer;
 }
-.ferramentas button + button { border-left: 1px solid var(--linha-forte); }
-.ferramentas button:hover { background: var(--superficie-2); color: var(--texto); }
+#tela-mapa .m-ferramentas button + button { border-left: 1px solid var(--linha-forte); }
+#tela-mapa .m-ferramentas button:hover { background: var(--superficie-2); color: var(--texto); }
 
 /* Camadas do DXF, com as cores que saem no arquivo */
-.camadas {
+#tela-mapa .m-camadas {
   display: flex; align-items: center; gap: 14px;
   height: 30px; padding: 0 12px;
   background: rgba(27, 32, 38, .92); border: 1px solid var(--linha-forte); border-radius: var(--raio);
 }
-.camadas h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--texto-2); }
-.camadas ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; }
-.camadas li { display: flex; align-items: center; gap: 6px; font-family: var(--fonte-dado); font-size: 11px; color: var(--texto-2); }
-.camadas i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
+#tela-mapa .m-camadas h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--texto-2); }
+#tela-mapa .m-camadas ul { list-style: none; margin: 0; padding: 0; display: flex; gap: 12px; }
+#tela-mapa .m-camadas li { display: flex; align-items: center; gap: 6px; font-family: var(--fonte-dado); font-size: 11px; color: var(--texto-2); }
+#tela-mapa .m-camadas i { width: 12px; height: 3px; border-radius: 2px; flex: none; }
 /* cores das camadas no DXF (ESTRADA 30, ROTA 2, LOCAL_DA_OBRA 1, as brancas 7) */
-.camadas .c-estrada { background: #ff7f00; }
-.camadas .c-rota { background: #ffff00; }
-.camadas .c-obra { background: #ff0000; }
-.camadas .c-branco { background: #ffffff; }
+#tela-mapa .m-camadas .m-c-estrada { background: #ff7f00; }
+#tela-mapa .m-camadas .m-c-rota { background: #ffff00; }
+#tela-mapa .m-camadas .m-c-obra { background: #ff0000; }
+#tela-mapa .m-camadas .m-c-branco { background: #ffffff; }
 
-.status {
-  display: flex; align-items: center; gap: 24px;
+#tela-mapa .m-status {
+  display: flex; align-items: center; gap: 16px; white-space: nowrap; overflow: hidden;
   padding: 0 16px; background: var(--painel); border-top: 1px solid var(--linha);
   font-family: var(--fonte-dado); font-size: 12px; color: var(--texto-3);
 }
-.status b { color: var(--texto-2); font-weight: 400; }
-.status .dir { margin-left: auto; }
+#tela-mapa .m-status b { color: var(--texto-2); font-weight: 400; }
+#tela-mapa .m-status .m-dir { margin-left: auto; }
+
+/* tela estreita (notebook): a barra de cima da prévia quebra em duas linhas e o rodapé esconde o sistema de coordenadas */
+@media (max-width: 1500px) {
+  #tela-mapa .m-topo-previa { flex-wrap: wrap; row-gap: 8px; justify-content: flex-start; column-gap: 8px; }
+  #tela-mapa .m-palco > svg { margin-top: 84px; width: min(calc(100cqw - 64px), calc((100cqh - 124px) * var(--proporcao))); }
+  #tela-mapa .m-status > span:first-child, #tela-mapa .m-aba { display: none; }
+}

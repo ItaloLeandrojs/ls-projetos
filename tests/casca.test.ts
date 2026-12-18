@@ -148,6 +148,13 @@ describe('casca: fases e teclas', () => {
     expect(m.memoria.get('ka-fase')).toBe('documentos');
   });
 
+  it('com a tela do mapa de situação à vista, as teclas da obra não fazem nada', () => {
+    const m = abrir({ guardado: COM_OS });
+    document.body.dataset.tela = 'mapa';
+    tecla('3');
+    expect(m.casca.fase()).toBe('obra');
+  });
+
   it('tecla dentro de um input não troca de fase', () => {
     const m = abrir({ guardado: COM_OS });
     const campo = document.createElement('input');

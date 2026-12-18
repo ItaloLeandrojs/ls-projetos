@@ -29,6 +29,7 @@ function montar(g: GuardarSozinho) {
     aoObraNova: vi.fn<(p: Processo[]) => void>(),
     aoContinuar: vi.fn(),
     aoConferir: vi.fn(),
+    aoMapa: vi.fn(),
     abrirBases: vi.fn(),
   };
   criarEntrada(el, deps);
@@ -41,6 +42,18 @@ const botao = (texto: string): HTMLButtonElement => {
 };
 
 describe('entrada', () => {
+  it('é a entrada do LS Projetos: título, o kit ambiental e o mapa de situação', () => {
+    const d = montar(falso());
+    expect(el.querySelector('h1')!.textContent).toBe('LS Projetos');
+    const titulos = [...el.querySelectorAll('h2')].map((x) => x.textContent);
+    expect(titulos).toEqual(['Kit ambiental', 'Mapa de situação']);
+    const b = el.querySelector<HTMLButtonElement>('[data-caminho="mapa"]')!;
+    expect(b.disabled).toBe(false);
+    b.click();
+    expect(d.aoMapa).toHaveBeenCalledTimes(1);
+    expect(d.aoObraNova).not.toHaveBeenCalled();
+  });
+
   it('mostra os três caminhos e o rodapé das Bases', () => {
     montar(falso());
     expect(el.textContent).toContain('Obra nova');

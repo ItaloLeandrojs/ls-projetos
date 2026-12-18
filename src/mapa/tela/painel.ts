@@ -4,12 +4,15 @@ import { escala, MEDIDAS } from '../nucleo/medidas.ts';
 import { textoCoordenada } from '../nucleo/obra.ts';
 import type { Canto, Pt } from '../nucleo/tipos.ts';
 import type { Estado, EstadoDaTela } from './estado.ts';
+import { idMapa } from './marcacao.ts';
 
-const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+// os elementos da tela do mapa têm ids "mapa-" (o kit usa os mesmos nomes)
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(idMapa(id)) as T;
 const decimal = (v: number) => String(Number(v.toFixed(2))).replace('.', ',');
 const mesmoPonto = (a: Pt | null, b: Pt) => a !== null && a[0] === b[0] && a[1] === b[1];
 
-export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: number): void }, fatorZoom: number) {
+// raiz: a tela do mapa; soltar arquivo só vale dentro dela
+export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: number): void }, fatorZoom: number, raiz: HTMLElement) {
   const entrada = $<HTMLInputElement>('entrada');
   const largura = $<HTMLInputElement>('largura');
   const altura = $<HTMLInputElement>('altura');
@@ -21,23 +24,23 @@ export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: num
     mostrar(estado.ler());
   }
 
-  // arquivo: botão Abrir ou soltar em qualquer lugar da página
+  // arquivo: botão Abrir ou soltar em qualquer lugar da tela do mapa
   $('abrir').addEventListener('click', () => entrada.click());
   entrada.addEventListener('change', () => {
     const f = entrada.files?.[0];
     entrada.value = '';
     if (f) void abrir(f);
   });
-  document.addEventListener('dragover', (ev) => {
+  raiz.addEventListener('dragover', (ev) => {
     ev.preventDefault();
-    document.body.classList.add('soltando');
+    raiz.classList.add('soltando');
   });
-  document.addEventListener('dragleave', (ev) => {
-    if (ev.relatedTarget === null) document.body.classList.remove('soltando');
+  raiz.addEventListener('dragleave', (ev) => {
+    if (ev.relatedTarget === null || !raiz.contains(ev.relatedTarget as Node)) raiz.classList.remove('soltando');
   });
-  document.addEventListener('drop', (ev) => {
+  raiz.addEventListener('drop', (ev) => {
     ev.preventDefault();
-    document.body.classList.remove('soltando');
+    raiz.classList.remove('soltando');
     const f = ev.dataTransfer?.files[0];
     if (f) void abrir(f);
   });
@@ -70,7 +73,7 @@ export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: num
 
   // detalhe da chegada
   $<HTMLInputElement>('det-ligado').addEventListener('change', (ev) => void estado.ligarDetalhe((ev.target as HTMLInputElement).checked));
-  const cantos = [...document.querySelectorAll<HTMLButtonElement>('#det-cantos button')];
+  const cantos = [...raiz.querySelectorAll<HTMLButtonElement>(`#${idMapa('det-cantos')} button`)];
   for (const b of cantos) {
     b.addEventListener('click', () => void estado.mudarCanto(b.dataset.canto === 'auto' ? null : (b.dataset.canto as Canto)));
   }
@@ -120,7 +123,7 @@ export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: num
   }
 
   // ficha de liga e desliga; chave: o que identifica a ficha entre uma mostra e outra, para o foco ficar nela
-  function ficha(chave: string, texto: string, ligado: boolean, aoMudar: (v: boolean) => void, classe = 'ficha', titulo = '') {
+  function ficha(chave: string, texto: string, ligado: boolean, aoMudar: (v: boolean) => void, classe = 'm-ficha', titulo = '') {
     const foco = (document.activeElement as HTMLInputElement | null)?.dataset?.ficha;
     const li = document.createElement('li');
     const label = document.createElement('label');
@@ -147,7 +150,7 @@ export function montarPainel(estado: EstadoDaTela, vista: { aproximar(fator: num
       ...nomes.map((nome) => {
         const sede = e.lugaresNaJanela.find((l) => l.nome === nome)!.tipo === 'sede';
         return ficha(`lugar:${nome}`, nome, ligados.has(nome), (v) => void estado.ligarLugar(nome, v),
-          sede ? 'ficha' : 'ficha distrito', sede ? 'Sede de município' : 'Distrito');
+          sede ? 'm-ficha' : 'm-ficha m-distrito', sede ? 'Sede de município' : 'Distrito');
       }),
     );
   }

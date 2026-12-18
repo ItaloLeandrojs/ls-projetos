@@ -1,4 +1,5 @@
-// Tela de entrada (redesign, parte 1): três caminhos (obra nova, continuar uma guardada, conferir um zip) e o estado das Bases.
+// Tela de entrada do LS Projetos: as ferramentas. Kit ambiental (obra nova, continuar uma guardada, conferir um zip),
+// mapa de situação, e o estado das Bases.
 // Só lê o `GuardarSozinho` e chama de volta o que a casca decide; não calcula nada que vá para saída.
 import { TEXTOS_FAIXA as T } from '../regras/textos.ts';
 import type { GuardarSozinho } from './guardar-sozinho.ts';
@@ -24,6 +25,8 @@ export interface DepsEntrada {
   aoObraNova(processos: Processo[]): void;
   aoContinuar(): void;
   aoConferir(): void;
+  /** Abre a tela do mapa de situação. */
+  aoMapa(): void;
   abrirBases(): void;
 }
 
@@ -54,7 +57,7 @@ export function criarEntrada(el: HTMLElement, deps: DepsEntrada): { desenhar(): 
     });
 
     const obraNova = h('section', { class: 'caminho', 'aria-labelledby': 'cam-nova' },
-      h('h2', { id: 'cam-nova' }, 'Obra nova'),
+      h('h3', { id: 'cam-nova' }, 'Obra nova'),
       h('p', { class: 'ajuda' }, 'Começa do zero. Marque o que esta obra precisa; dá para mudar depois.'),
       h('div', { class: 'processos' }, ...caixas),
       h('button', { type: 'button', class: 'botao forte grande', 'data-caminho': 'nova', disabled: parado, onclick: () => {
@@ -63,7 +66,7 @@ export function criarEntrada(el: HTMLElement, deps: DepsEntrada): { desenhar(): 
       } }, 'Começar obra nova'));
 
     const continuar = h('section', { class: 'caminho', 'aria-labelledby': 'cam-cont' },
-      h('h2', { id: 'cam-cont' }, 'Continuar obra guardada'),
+      h('h3', { id: 'cam-cont' }, 'Continuar obra guardada'),
       lista.length === 0
         ? h('p', { class: 'ajuda' }, 'Nenhuma obra guardada neste computador.')
         : h('ul', { class: 'obras-guardadas' }, ...lista.map((i) => h('li', {},
@@ -86,16 +89,24 @@ export function criarEntrada(el: HTMLElement, deps: DepsEntrada): { desenhar(): 
       erro ? h('p', { class: 'erro', role: 'alert' }, erro) : null);
 
     const conferir = h('section', { class: 'caminho', 'aria-labelledby': 'cam-conf' },
-      h('h2', { id: 'cam-conf' }, 'Conferir um zip pronto'),
+      h('h3', { id: 'cam-conf' }, 'Conferir um zip pronto'),
       h('p', { class: 'ajuda' }, 'Já tem o zip do kit? Confira ele sem montar nada.'),
       h('button', { type: 'button', class: 'botao grande', 'data-caminho': 'conferir', onclick: () => deps.aoConferir() }, 'Conferir um zip pronto'));
 
     const bases = deps.situacaoBases();
     el.replaceChildren(h('div', { class: 'entrada-miolo' },
       h('img', { class: 'marca-entrada', src: `${import.meta.env.BASE_URL}marca/ls-projetos.svg`, alt: 'LS Projetos' }),
-      h('h1', {}, 'Kit Ambiental'),
-      h('p', { class: 'ajuda' }, 'Diz se a obra precisa de processo ambiental, monta o kit e confere o zip.'),
-      h('div', { class: 'caminhos' }, obraNova, continuar, conferir),
+      h('h1', {}, 'LS Projetos'),
+      h('p', { class: 'ajuda' }, 'Ferramentas para fazer o projeto.'),
+      h('section', { class: 'ferramenta', 'aria-labelledby': 'fer-kit' },
+        h('h2', { id: 'fer-kit' }, 'Kit ambiental'),
+        h('p', { class: 'ajuda' }, 'Diz se a obra precisa de processo ambiental, monta o kit e confere o zip.'),
+        h('div', { class: 'caminhos' }, obraNova, continuar, conferir)),
+      h('section', { class: 'ferramenta', 'aria-labelledby': 'fer-mapa' },
+        h('h2', { id: 'fer-mapa' }, 'Mapa de situação'),
+        h('div', { class: 'caminho caminho-mapa' },
+          h('p', { class: 'ajuda' }, 'Abra o KMZ do Google Earth com a rota e o alfinete da obra e baixe o DXF para colar na prancha. O arquivo não sai do seu computador.'),
+          h('button', { type: 'button', class: 'botao forte grande', 'data-caminho': 'mapa', onclick: () => deps.aoMapa() }, 'Abrir o mapa de situação'))),
       h('footer', { class: 'entrada-rodape' },
         h('span', { class: `bases-${bases.nivel}` }, bases.texto),
         h('button', { type: 'button', class: 'botao', onclick: () => deps.abrirBases() }, 'Bases do computador'))));

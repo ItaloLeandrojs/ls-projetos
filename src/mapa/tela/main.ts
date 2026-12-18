@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
-// entrada do site: estado, painel, prévia e arrasto
+// Tela do mapa de situação dentro do LS Projetos: monta a marcação, o estado, o painel, a prévia e o arrasto
+// na primeira vez que a tela abre. O kit carrega este arquivo só quando a pessoa escolhe o mapa na entrada.
 import type { Buscar, Indice } from '../nucleo/base.ts';
 import { ligarArrasto, FATOR_ZOOM } from './arrasto.ts';
 import { criarEstado, type Estado } from './estado.ts';
+import { idMapa, MARCACAO_MAPA } from './marcacao.ts';
 import { montarPainel } from './painel.ts';
 import { desenharEscolha, desenharSvg } from './previa.ts';
 import './estilo.css';
@@ -14,51 +16,69 @@ const buscar: Buscar = async (caminho) => {
   return r.json();
 };
 
-const estado = criarEstado(buscar);
-const palco = document.getElementById('palco')!;
-const vazio = document.getElementById('vazio')!;
-const vista = ligarArrasto(palco, estado);
-const painel = montarPainel(estado, vista, FATOR_ZOOM);
+let voltar: () => void = () => {};
 
-// a prévia só é refeita quando muda o que ela mostra
-let mostrado: unknown = null;
-function mostrarPrevia(e: Estado) {
-  palco.classList.toggle('ocupado', e.ocupado);
-  const fonte = e.desenho ?? (e.arquivo && !e.obra ? e.candidatos : null);
-  if (fonte === mostrado) return;
-  mostrado = fonte;
-  let svg: SVGSVGElement | null = null;
-  if (e.desenho) {
-    svg = desenharSvg(e.desenho);
-    svg.classList.add('desenho');
-    svg.setAttribute('aria-label', 'Prévia do mapa de situação');
-  } else if (e.arquivo && !e.obra) {
-    svg = desenharEscolha(e.arquivo, e.candidatos, (p) => void estado.escolherObra(p));
-    svg.classList.add('escolha');
-    svg.setAttribute('aria-label', 'Rota do arquivo: escolha o ponto da obra');
+function montar(raiz: HTMLElement): void {
+  raiz.innerHTML = MARCACAO_MAPA;
+  raiz.querySelector<HTMLButtonElement>('.logo')!.addEventListener('click', () => voltar());
+  const $ = (id: string) => document.getElementById(idMapa(id))!;
+  const estado = criarEstado(buscar);
+  const palco = $('palco');
+  const vazio = $('vazio');
+  const vista = ligarArrasto(palco, estado);
+  const painel = montarPainel(estado, vista, FATOR_ZOOM, raiz);
+
+  // a prévia só é refeita quando muda o que ela mostra
+  let mostrado: unknown = null;
+  function mostrarPrevia(e: Estado) {
+    palco.classList.toggle('ocupado', e.ocupado);
+    const fonte = e.desenho ?? (e.arquivo && !e.obra ? e.candidatos : null);
+    if (fonte === mostrado) return;
+    mostrado = fonte;
+    let svg: SVGSVGElement | null = null;
+    if (e.desenho) {
+      svg = desenharSvg(e.desenho);
+      svg.classList.add('desenho');
+      svg.setAttribute('aria-label', 'Prévia do mapa de situação');
+    } else if (e.arquivo && !e.obra) {
+      svg = desenharEscolha(e.arquivo, e.candidatos, (p) => void estado.escolherObra(p));
+      svg.classList.add('escolha');
+      svg.setAttribute('aria-label', 'Rota do arquivo: escolha o ponto da obra');
+    }
+    if (svg) {
+      svg.setAttribute('role', 'img');
+      const [, , w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number);
+      palco.style.setProperty('--proporcao', String(w / h));
+      palco.replaceChildren(svg);
+    } else palco.replaceChildren(vazio);
   }
-  if (svg) {
-    svg.setAttribute('role', 'img');
-    const [, , w, h] = svg.getAttribute('viewBox')!.split(' ').map(Number);
-    palco.style.setProperty('--proporcao', String(w / h));
-    palco.replaceChildren(svg);
-  } else palco.replaceChildren(vazio);
+
+  estado.aoMudar((e) => {
+    painel.mostrar(e);
+    mostrarPrevia(e);
+  });
+  painel.mostrar(estado.ler());
+
+  // data da base no cabeçalho e no rodapé
+  void (async () => {
+    try {
+      const indice = (await buscar('indice.json')) as Indice;
+      const data = indice.data.split('-').reverse().join('/');
+      $('base-data').textContent = `Base do Ceará de ${data}`;
+      $('credito-data').textContent = `Base de ${data}.`;
+    } catch {
+      // sem a data: o aviso de carga aparece quando abrir um arquivo
+    }
+  })();
 }
 
-estado.aoMudar((e) => {
-  painel.mostrar(e);
-  mostrarPrevia(e);
-});
-painel.mostrar(estado.ler());
-
-// data da base no cabeçalho e no rodapé
-void (async () => {
-  try {
-    const indice = (await buscar('indice.json')) as Indice;
-    const data = indice.data.split('-').reverse().join('/');
-    document.getElementById('base-data')!.textContent = `Base do Ceará de ${data}`;
-    document.getElementById('credito-data')!.textContent = `Base de ${data}.`;
-  } catch {
-    // sem a data: o aviso de carga aparece quando abrir um arquivo
+/** Mostra a tela do mapa em `raiz` (monta só na primeira vez). `aoVoltar`: o logo da barra foi clicado. */
+export function abrirTelaMapa(raiz: HTMLElement, aoVoltar: () => void): void {
+  voltar = aoVoltar;
+  if (raiz.dataset.montada !== 'sim') {
+    montar(raiz);
+    raiz.dataset.montada = 'sim';
   }
-})();
+  raiz.hidden = false;
+  raiz.querySelector<HTMLButtonElement>(`#${idMapa('abrir')}`)?.focus();
+}

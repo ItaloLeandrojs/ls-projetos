@@ -183,6 +183,17 @@ function armazenamentoLocal(): Pick<Storage, 'getItem' | 'setItem'> {
   try { return window.localStorage; } catch { return { getItem: () => null, setItem: () => {} }; }
 }
 
+// mapa de situação: tela própria por cima de tudo; o código dele só é baixado na primeira vez que abre
+function abrirMapa(aoVoltar: () => void): void {
+  const tela = document.getElementById('tela-mapa')!;
+  document.getElementById('entrada')!.hidden = true;
+  document.body.dataset.tela = 'mapa';
+  void import('../mapa/tela/main.ts').then(({ abrirTelaMapa }) => abrirTelaMapa(tela, () => {
+    tela.hidden = true;
+    aoVoltar();
+  }));
+}
+
 // a casca (barra, fases, avisos, entrada e teclas) lê os estados e decide entrada ou fase só depois de a OS guardada voltar
 function montarCasca(): void {
   let casca: Casca;
@@ -194,6 +205,7 @@ function montarCasca(): void {
     aoObraNova: (processos) => { casca.definirProcessos(processos); casca.irPara('obra'); },
     aoContinuar: () => casca.continuar(),
     aoConferir: () => casca.irParaPasso('8'),
+    aoMapa: () => abrirMapa(() => casca.mostrarEntrada(true)),
     abrirBases: () => bases.abrir(),
   });
   casca = criarCasca({
