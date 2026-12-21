@@ -192,11 +192,18 @@ describe('camposDeColagem', () => {
     ]);
   });
 
-  it('linha com erro vai inteira no campo E', () => {
-    expect(camposDeColagem('P9\t552545')).toEqual([{ nome: '', e: 'P9\t552545', n: '' }]);
+  it('linha com erro de uma coluna só vai inteira no campo E', () => {
+    expect(camposDeColagem('P9 552545')).toEqual([{ nome: '', e: 'P9 552545', n: '' }]);
   });
 
   it('linhas vazias são ignoradas', () => {
     expect(camposDeColagem('\r\n\n  \n')).toEqual([]);
+  });
+});
+
+describe('camposDeColagem com linha incompleta de 2 colunas', () => {
+  it('nome e E vão cada um para o seu campo; dois números vão para E e N', () => {
+    expect(camposDeColagem('P2\t552545,26')).toEqual([{ nome: 'P2', e: '552545,26', n: '' }]);
+    expect(camposDeColagem('552545,26\t123')).toEqual([{ nome: '', e: '552545,26', n: '123' }]);
   });
 });

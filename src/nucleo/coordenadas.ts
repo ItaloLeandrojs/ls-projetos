@@ -152,6 +152,9 @@ export function camposDeColagem(texto: string): Campos[] {
     }
     const partes = linha.split(/\t|;/);
     if (partes.length >= 3) saida.push({ nome: partes[0].trim(), e: partes[1].trim(), n: partes[2].trim() });
+    // 2 colunas: com letra na primeira é nome + E (P2, 552545,26); senão são E e N
+    else if (partes.length === 2 && /[A-Za-zÀ-ú]/.test(partes[0])) saida.push({ nome: partes[0].trim(), e: partes[1].trim(), n: '' });
+    else if (partes.length === 2) saida.push({ nome: '', e: partes[0].trim(), n: partes[1].trim() });
     else saida.push({ nome: '', e: linha, n: '' });
   }
   return saida;
