@@ -55,23 +55,33 @@ export function lerCoordenadas(texto: string): { pontos: PontoLido[]; erros: Err
   const pontos: PontoLido[] = [];
   const erros: ErroLinha[] = [];
   texto.split(/\r?\n/).forEach((bruta, i) => {
-    const linha = bruta.trim();
+    // caractere de controle colado (do AutoCAD, por exemplo) não cabe no XML do KML; a tabulação vira espaço
+    const linha = bruta.replace(/\t/g, ' ').replace(CONTROLE, '').trim();
     if (!/\d/.test(linha)) return; // vazia ou cabeçalho (Nome E N)
-    const ns = numeros(linha);
-    const es = ns.filter((x) => ehE(x.valor));
-    const nn = ns.filter((x) => ehN(x.valor));
-    const erro = (motivo: string) => erros.push({ linha: i + 1, texto: linha, motivo });
-    if (es.length > 1 || nn.length > 1) return erro(MOTIVO.varias);
-    if (es.length === 1 && nn.length === 1) {
-      const nome = nomeDaLinha(linha, [es[0], nn[0]]) || `Ponto ${pontos.length + 1}`;
-      pontos.push({ linha: i + 1, nome, e: es[0].valor, n: nn[0].valor });
-      return;
+    let r = lerLinha(linha);
+    // CSV separado por vírgula (P1,456789,9612345): o "1,456789" virava 1,456789; tenta de novo com a vírgula como coluna
+    if (typeof r === 'string' && linha.includes(',')) {
+      const csv = lerLinha(linha.replace(/,/g, ';'));
+      if (typeof csv !== 'string') r = csv;
     }
-    if (es.length === 1) return erro(MOTIVO.soE);
-    if (nn.length === 1) return erro(MOTIVO.soN);
-    erro(pareceGraus(ns) ? MOTIVO.graus : MOTIVO.fora);
+    if (typeof r === 'string') erros.push({ linha: i + 1, texto: bruta.trim(), motivo: r });
+    else pontos.push({ linha: i + 1, nome: r.nome || `Ponto ${pontos.length + 1}`, e: r.e, n: r.n });
   });
   return { pontos, erros };
+}
+
+const CONTROLE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+
+/** Um ponto (nome pode vir vazio) ou o motivo do erro. */
+function lerLinha(linha: string): { nome: string; e: number; n: number } | string {
+  const ns = numeros(linha);
+  const es = ns.filter((x) => ehE(x.valor));
+  const nn = ns.filter((x) => ehN(x.valor));
+  if (es.length > 1 || nn.length > 1) return MOTIVO.varias;
+  if (es.length === 1 && nn.length === 1) return { nome: nomeDaLinha(linha, [es[0], nn[0]]), e: es[0].valor, n: nn[0].valor };
+  if (es.length === 1) return MOTIVO.soE;
+  if (nn.length === 1) return MOTIVO.soN;
+  return pareceGraus(ns) ? MOTIVO.graus : MOTIVO.fora;
 }
 
 function esc(s: string): string {

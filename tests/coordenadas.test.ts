@@ -72,6 +72,18 @@ describe('lerCoordenadas', () => {
     ]);
   });
 
+  it('CSV separado por vírgula com nome terminado em número', () => {
+    expect(um('P1,456789.12,9612345.67')).toMatchObject({ nome: 'P1', e: 456789.12, n: 9612345.67 });
+    expect(um('P33,456789,9612345')).toMatchObject({ nome: 'P33', e: 456789, n: 9612345 });
+  });
+
+  it('caractere de controle colado some do nome e o KML continua válido', () => {
+    const r = lerCoordenadas('P\u00011\u001f 456789 9612345');
+    expect(r.pontos[0].nome).toBe('P1');
+    const doc = new DOMParser().parseFromString(kmlDeCoordenadas(r.pontos), 'application/xml');
+    expect(doc.getElementsByTagName('parsererror')).toHaveLength(0);
+  });
+
   it('aceita fim de linha do Windows', () => {
     const r = lerCoordenadas('P1 456789 9612345\r\nP2 456800 9612300\r\n');
     expect(r.erros).toEqual([]);

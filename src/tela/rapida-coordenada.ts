@@ -22,18 +22,25 @@ export function criarCoordenada(baixar: (nome: string, texto: string) => void = 
   const botao = h('button', { type: 'button', class: 'botao-coord', disabled: true }, 'Baixar KML');
 
   let lidos = lerCoordenadas('');
+  // a contagem diz também quantas linhas ficaram fora, para ninguém achar que o arquivo tem todos os pontos
+  function contagem(): string {
+    const n = lidos.pontos.length;
+    const k = lidos.erros.length;
+    const pts = n === 0 ? 'Nenhum ponto lido.' : n === 1 ? '1 ponto lido.' : `${n} pontos lidos.`;
+    const fora = k === 0 ? '' : k === 1 ? ' 1 linha com problema ficou fora do arquivo (veja abaixo).' : ` ${k} linhas com problema ficaram fora do arquivo (veja abaixo).`;
+    return pts + fora;
+  }
   function atualizar(): void {
     lidos = lerCoordenadas(caixa.value);
-    const n = lidos.pontos.length;
-    situacao.textContent = n === 0 ? 'Nenhum ponto lido.' : n === 1 ? '1 ponto lido.' : `${n} pontos lidos.`;
+    situacao.textContent = contagem();
     erros.replaceChildren(...lidos.erros.map((e) => h('li', {}, `Linha ${e.linha}: ${e.motivo}`)));
-    botao.disabled = n === 0;
+    botao.disabled = lidos.pontos.length === 0;
   }
   caixa.addEventListener('input', atualizar);
   botao.addEventListener('click', () => {
     if (lidos.pontos.length === 0) return;
     baixar(nomeArquivoKml(lidos.pontos), kmlDeCoordenadas(lidos.pontos));
-    situacao.textContent += ' Baixado: dê dois cliques no arquivo para abrir no Google Earth.';
+    situacao.textContent = `${contagem()} Baixado: dê dois cliques no arquivo para abrir no Google Earth.`;
   });
 
   return h('div', { class: 'ferr-rapida', 'data-rapida': 'coordenada' },

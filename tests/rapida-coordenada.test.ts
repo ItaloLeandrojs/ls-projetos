@@ -38,7 +38,7 @@ describe('Coordenada → Google Earth', () => {
 
   it('mostra os erros por linha e ainda deixa baixar os pontos bons', () => {
     digitar('P1 456789 9612345\nP2 456789\nP3 456800 9612300');
-    expect(situacao().textContent).toContain('2 pontos lidos');
+    expect(situacao().textContent).toBe('2 pontos lidos. 1 linha com problema ficou fora do arquivo (veja abaixo).');
     const erros = [...el.querySelectorAll('.erros-coord li')].map((li) => li.textContent);
     expect(erros).toEqual(['Linha 2: Achei só o E, falta o N.']);
     botao().click();
@@ -58,5 +58,12 @@ describe('Coordenada → Google Earth', () => {
     digitar('P33 456789 9612345');
     botao().click();
     expect(baixar.mock.calls[0][0]).toBe('P33.kml');
+  });
+
+  it('baixar de novo não repete o aviso', () => {
+    digitar('P33 456789 9612345');
+    botao().click();
+    botao().click();
+    expect(situacao().textContent).toBe('1 ponto lido. Baixado: dê dois cliques no arquivo para abrir no Google Earth.');
   });
 });
