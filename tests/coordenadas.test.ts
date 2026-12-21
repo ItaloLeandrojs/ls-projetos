@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest';
-import { kmlDeCoordenadas, lerCoordenadas, nomeArquivoKml } from '../src/nucleo/coordenadas.ts';
+import { camposDeColagem, kmlDeCoordenadas, lerCampos, lerCoordenadas, MOTIVO, nomeArquivoKml } from '../src/nucleo/coordenadas.ts';
 import { deUtm } from '../src/nucleo/utm.ts';
 
 // coordenadas inventadas (repositório público)
@@ -127,5 +127,76 @@ describe('nomeArquivoKml', () => {
   it('vários: coordenadas-N-pontos.kml', () => {
     const p = { linha: 1, nome: 'A', e: 1, n: 1 };
     expect(nomeArquivoKml([p, p, p])).toBe('coordenadas-3-pontos.kml');
+  });
+});
+
+describe('lerCampos', () => {
+  it('linha completa', () => {
+    const r = lerCampos([{ nome: ' P33 ', e: '552245,74', n: '9588543,22' }]);
+    expect(r.erros).toEqual([]);
+    expect(r.pontos).toEqual([{ linha: 1, nome: 'P33', e: 552245.74, n: 9588543.22 }]);
+  });
+
+  it('nome vazio vira Ponto 1, Ponto 2 contando só os pontos lidos', () => {
+    const r = lerCampos([
+      { nome: '', e: '552245,74', n: '9588543,22' },
+      { nome: 'X', e: '552245', n: '' },
+      { nome: '', e: '552545,26', n: '9587979,31' },
+    ]);
+    expect(r.pontos.map((p) => p.nome)).toEqual(['Ponto 1', 'Ponto 2']);
+  });
+
+  it('E e N trocados são corrigidos', () => {
+    const r = lerCampos([{ nome: 'A', e: '9588543,22', n: '552245,74' }]);
+    expect(r.pontos[0]).toMatchObject({ e: 552245.74, n: 9588543.22 });
+  });
+
+  it('só o nome: Falta o E e o N.', () => {
+    const r = lerCampos([{ nome: 'P1', e: '', n: '' }]);
+    expect(r.pontos).toEqual([]);
+    expect(r.erros).toEqual([{ linha: 1, texto: 'P1', motivo: 'Falta o E e o N.' }]);
+  });
+
+  it('só o E: motivo soE', () => {
+    const r = lerCampos([{ nome: '', e: '552245,74', n: '' }]);
+    expect(r.erros).toEqual([{ linha: 1, texto: '552245,74', motivo: MOTIVO.soE }]);
+  });
+
+  it('campos sem dígito: fora do Ceará', () => {
+    const r = lerCampos([{ nome: '', e: 'abc', n: 'def' }]);
+    expect(r.erros[0].motivo).toBe(MOTIVO.fora);
+  });
+
+  it('linha toda vazia é ignorada e a numeração é preservada', () => {
+    const r = lerCampos([
+      { nome: '', e: '552245,74', n: '9588543,22' },
+      { nome: ' ', e: '', n: '' },
+      { nome: 'P3', e: '552545,26', n: '' },
+    ]);
+    expect(r.pontos).toHaveLength(1);
+    expect(r.erros).toEqual([{ linha: 3, texto: 'P3 552545,26', motivo: MOTIVO.soE }]);
+  });
+});
+
+describe('camposDeColagem', () => {
+  it('Excel com tabulação', () => {
+    expect(camposDeColagem('P1\t552245,74\t9588543,22\nP2\t552545,26\t9587979,31')).toEqual([
+      { nome: 'P1', e: '552245,74', n: '9588543,22' },
+      { nome: 'P2', e: '552545,26', n: '9587979,31' },
+    ]);
+  });
+
+  it('ID do AutoCAD: sem nome, E e N com vírgula', () => {
+    expect(camposDeColagem('X = 552545.2600  Y = 9587979.3100  Z = 0.0000')).toEqual([
+      { nome: '', e: '552545,26', n: '9587979,31' },
+    ]);
+  });
+
+  it('linha com erro vai inteira no campo E', () => {
+    expect(camposDeColagem('P9\t552545')).toEqual([{ nome: '', e: 'P9\t552545', n: '' }]);
+  });
+
+  it('linhas vazias são ignoradas', () => {
+    expect(camposDeColagem('\r\n\n  \n')).toEqual([]);
   });
 });

@@ -975,9 +975,19 @@ body[data-tela="mapa"] .app { visibility: hidden; }
 .ferr-rapida { display: grid; gap: 10px; padding: 22px 24px; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; }
 .ferr-rapida h3 { margin: 0; font: 650 18px var(--fonte-titulo); }
 .ferr-rapida label { color: var(--texto-2); font-size: 14px; }
-.ferr-rapida textarea { width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; padding: 10px 12px; border: 1px solid var(--linha-forte); border-radius: 8px;
+.ajuda-coord { margin: 0; color: var(--texto-2); font-size: 14px; }
+.cab-coord, .linha-coord { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(120px, 2fr) minmax(120px, 2fr) 36px; gap: 8px; }
+.cab-coord { font-size: 12.5px; color: var(--texto-3); }
+.linhas-coord { display: grid; gap: 8px; }
+.linha-coord input { width: 100%; min-width: 0; box-sizing: border-box; min-height: 40px; padding: 0 12px; border: 1px solid var(--linha-forte); border-radius: 8px;
   font: 14px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; color: var(--texto); background: var(--papel); }
-.ferr-rapida textarea:focus-visible { outline: 3px solid var(--tinta); outline-offset: 1px; }
+.linha-coord input:focus-visible { outline: 3px solid var(--tinta); outline-offset: 1px; }
+.linha-coord input[aria-invalid="true"] { border-color: #a11d16; }
+.tira-coord { width: 36px; height: 40px; padding: 0; border: 0; background: none; color: var(--texto-3); font-size: 16px; cursor: pointer; }
+.tira-coord[hidden] { display: block; visibility: hidden; }
+.tira-coord:focus-visible { outline: 3px solid var(--tinta); outline-offset: 1px; }
+.mais-coord { justify-self: start; min-height: 40px; padding: 0 4px; border: 0; background: none; color: var(--tinta); font-family: inherit; font-weight: 650; font-size: 14.5px; cursor: pointer; }
+.mais-coord:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
 .rodape-coord { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .situacao-coord { margin: 0; color: var(--texto-2); font-size: 14px; }
 .botao-coord { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--tinta); color: #fff; font-family: inherit; font-weight: 650; font-size: 14.5px; cursor: pointer; }
@@ -985,7 +995,7 @@ body[data-tela="mapa"] .app { visibility: hidden; }
 .botao-coord:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
 .erros-coord { margin: 0; padding-left: 18px; color: #a11d16; font-size: 13.5px; }
 .erros-coord:empty { display: none; }
-@media (max-width: 700px) { .inicio { padding: 0 18px 24px; } .inicio-topo .lema { display: none; } .cartoes-ferr { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .inicio { padding: 0 18px 24px; } .inicio-topo .lema { display: none; } .cartoes-ferr { grid-template-columns: minmax(0, 1fr); } .cab-coord, .linha-coord { grid-template-columns: minmax(56px, 1fr) minmax(90px, 2fr) minmax(90px, 2fr) 32px; gap: 6px; } .ferr-rapida { padding: 18px 14px; } }
 @media (prefers-reduced-motion: reduce) { .cartao-ferr, .cartao-ferr .seta svg { transition: none; } .cartao-ferr:hover { transform: none; } }
 
 /* entrada de Licenças e autorizações: barra preta com o LS que volta ao Início */

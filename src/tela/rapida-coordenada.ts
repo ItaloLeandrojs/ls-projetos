@@ -1,6 +1,6 @@
-// Ferramenta rápida do Início: cola coordenadas UTM (uma por linha), baixa um KML que abre no lugar certo no Google Earth.
+// Ferramenta rápida do Início: linhas de Ponto, E e N (UTM), baixa um KML que abre no lugar certo no Google Earth.
 // Nada sai do computador e nada é guardado.
-import { kmlDeCoordenadas, lerCoordenadas, nomeArquivoKml } from '../nucleo/coordenadas.ts';
+import { camposDeColagem, kmlDeCoordenadas, lerCampos, lerCoordenadas, nomeArquivoKml, type Campos } from '../nucleo/coordenadas.ts';
 import { h } from './painel.ts';
 
 function baixarArquivo(nome: string, texto: string): void {
@@ -12,16 +12,17 @@ function baixarArquivo(nome: string, texto: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+const vazia = (): Campos => ({ nome: '', e: '', n: '' });
+
 export function criarCoordenada(baixar: (nome: string, texto: string) => void = baixarArquivo): HTMLElement {
-  const caixa = h('textarea', {
-    id: 'coord-earth', rows: '4', spellcheck: 'false', autocomplete: 'off',
-    placeholder: 'P33  456789,12  9612345,67\nP34  456812,40  9612301,05',
-  });
+  let campos: Campos[] = [vazia()];
+  const lista = h('div', { class: 'linhas-coord' });
   const situacao = h('p', { class: 'situacao-coord', role: 'status' }, 'Nenhum ponto lido.');
   const erros = h('ul', { class: 'erros-coord' });
   const botao = h('button', { type: 'button', class: 'botao-coord', disabled: true }, 'Baixar KML');
+  const mais = h('button', { type: 'button', class: 'mais-coord' }, '+ Adicionar ponto');
 
-  let lidos = lerCoordenadas('');
+  let lidos = lerCampos(campos);
   // a contagem diz também quantas linhas ficaram fora, para ninguém achar que o arquivo tem todos os pontos
   function contagem(): string {
     const n = lidos.pontos.length;
@@ -31,22 +32,75 @@ export function criarCoordenada(baixar: (nome: string, texto: string) => void = 
     return pts + fora;
   }
   function atualizar(): void {
-    lidos = lerCoordenadas(caixa.value);
+    lidos = lerCampos(campos);
     situacao.textContent = contagem();
     erros.replaceChildren(...lidos.erros.map((e) => h('li', {}, `Linha ${e.linha}: ${e.motivo}`)));
     botao.disabled = lidos.pontos.length === 0;
+    const comErro = new Set(lidos.erros.map((e) => e.linha));
+    [...lista.children].forEach((linha, i) => {
+      for (const cls of ['c-e', 'c-n']) {
+        const input = linha.querySelector(`.${cls}`)!;
+        if (comErro.has(i + 1)) input.setAttribute('aria-invalid', 'true');
+        else input.removeAttribute('aria-invalid');
+      }
+    });
   }
-  caixa.addEventListener('input', atualizar);
+
+  function colar(i: number, ev: Event): void {
+    const texto = (ev as ClipboardEvent).clipboardData?.getData('text') ?? '';
+    if (!(/[\n\t]/.test(texto) || lerCoordenadas(texto).pontos.length >= 1)) return;
+    ev.preventDefault();
+    const novas = camposDeColagem(texto);
+    if (novas.length === 0) return;
+    campos.splice(i, 1, ...novas);
+    desenhar();
+  }
+
+  function linha(c: Campos, i: number): HTMLElement {
+    const entrada = (cls: 'c-nome' | 'c-e' | 'c-n', chave: keyof Campos, rotulo: string, ph: string, decimal: boolean) => {
+      const input = h('input', {
+        type: 'text', class: cls, 'aria-label': `${rotulo} da linha ${i + 1}`, placeholder: ph,
+        spellcheck: 'false', autocomplete: 'off', inputmode: decimal ? 'decimal' : undefined, value: c[chave],
+      });
+      input.addEventListener('input', () => { c[chave] = input.value; atualizar(); });
+      input.addEventListener('paste', (ev) => colar(campos.indexOf(c), ev));
+      return input;
+    };
+    const tira = h('button', { type: 'button', class: 'tira-coord', 'aria-label': `Tirar a linha ${i + 1}`, hidden: campos.length === 1 }, '✕');
+    tira.addEventListener('click', () => {
+      campos.splice(campos.indexOf(c), 1);
+      if (campos.length === 0) campos.push(vazia());
+      desenhar();
+    });
+    return h('div', { class: 'linha-coord' },
+      entrada('c-nome', 'nome', 'Ponto', 'P33', false),
+      entrada('c-e', 'e', 'E', '552245,74', true),
+      entrada('c-n', 'n', 'N', '9588543,22', true),
+      tira);
+  }
+  function desenhar(): void {
+    lista.replaceChildren(...campos.map(linha));
+    atualizar();
+  }
+
+  mais.addEventListener('click', () => {
+    campos.push(vazia());
+    desenhar();
+    (lista.lastElementChild!.querySelector('.c-nome') as HTMLInputElement).focus();
+  });
   botao.addEventListener('click', () => {
     if (lidos.pontos.length === 0) return;
     baixar(nomeArquivoKml(lidos.pontos), kmlDeCoordenadas(lidos.pontos));
     situacao.textContent = `${contagem()} Baixado: dê dois cliques no arquivo para abrir no Google Earth.`;
   });
 
+  desenhar();
   return h('div', { class: 'ferr-rapida', 'data-rapida': 'coordenada' },
     h('h3', {}, 'Coordenada → Google Earth'),
-    h('label', { for: 'coord-earth' }, 'Um ponto por linha: nome, E e N (UTM SIRGAS 2000, fuso 24 Sul). Pode colar do Excel ou do ID do AutoCAD.'),
-    caixa,
+    h('p', { class: 'ajuda-coord' }, 'Um ponto por linha, em UTM SIRGAS 2000, fuso 24 Sul. Pode colar várias linhas do Excel ou o ID do AutoCAD no primeiro campo.'),
+    h('div', { class: 'cab-coord', 'aria-hidden': 'true' }, h('span', {}, 'Ponto'), h('span', {}, 'E'), h('span', {}, 'N')),
+    lista,
+    mais,
     h('div', { class: 'rodape-coord' }, situacao, botao),
     erros);
 }

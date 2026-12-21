@@ -110,3 +110,49 @@ export function nomeArquivoKml(pontos: PontoLido[]): string {
   const limpo = pontos[0].nome.replace(/[\\/:*?"<>|]/g, '').replace(/[\s.]+$/, '').trim();
   return `${limpo || 'coordenada'}.kml`;
 }
+
+export type Campos = { nome: string; e: string; n: string };
+
+/** Lê as linhas da tela (Ponto, E, N). A linha i da tela é a linha i + 1 nos erros. */
+export function lerCampos(linhas: Campos[]): { pontos: PontoLido[]; erros: ErroLinha[] } {
+  const pontos: PontoLido[] = [];
+  const erros: ErroLinha[] = [];
+  linhas.forEach((c, i) => {
+    const nome = c.nome.trim();
+    const e = c.e.trim();
+    const n = c.n.trim();
+    if (!nome && !e && !n) return;
+    const r = lerCoordenadas(`${e} ${n}`);
+    if (r.pontos.length === 1) {
+      const p = r.pontos[0];
+      pontos.push({ linha: i + 1, nome: nome || `Ponto ${pontos.length + 1}`, e: p.e, n: p.n });
+      return;
+    }
+    const texto = `${nome} ${e} ${n}`.replace(/\s+/g, ' ').trim();
+    const motivo = !e && !n ? 'Falta o E e o N.' : (r.erros[0]?.motivo ?? MOTIVO.fora);
+    erros.push({ linha: i + 1, texto, motivo });
+  });
+  return { pontos, erros };
+}
+
+const virgula = (v: number) => String(v).replace('.', ',');
+
+/** Texto colado (Excel, AutoCAD) vira linhas de campos Ponto, E, N. */
+export function camposDeColagem(texto: string): Campos[] {
+  const saida: Campos[] = [];
+  for (const bruta of texto.split(/\r?\n/)) {
+    const linha = bruta.trim();
+    if (!linha) continue;
+    const r = lerCoordenadas(linha);
+    if (r.pontos.length === 1) {
+      const p = r.pontos[0];
+      const gerado = /^Ponto \d+$/.test(p.nome) && !linha.includes('Ponto');
+      saida.push({ nome: gerado ? '' : p.nome, e: virgula(p.e), n: virgula(p.n) });
+      continue;
+    }
+    const partes = linha.split(/\t|;/);
+    if (partes.length >= 3) saida.push({ nome: partes[0].trim(), e: partes[1].trim(), n: partes[2].trim() });
+    else saida.push({ nome: '', e: linha, n: '' });
+  }
+  return saida;
+}
