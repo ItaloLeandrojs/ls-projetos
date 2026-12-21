@@ -100,4 +100,21 @@ describe('Coordenada → Google Earth', () => {
     botao().click();
     expect(situacao().textContent).toBe('1 ponto lido. Baixado: dê dois cliques no arquivo para abrir no Google Earth.');
   });
+
+  it('colar uma célula do Excel (vem com enter no fim) fica no próprio campo', () => {
+    preencher(0, 'P33', '552245,74', '');
+    const ev = colar(campo(0, 'c-n'), '9588543,22\r\n');
+    expect(ev.defaultPrevented).toBe(false);
+    expect(linhas()).toHaveLength(1);
+    expect(campo(0, 'c-e').value).toBe('552245,74');
+  });
+
+  it('colar E e N juntos numa linha que já tem nome mantém o nome', () => {
+    preencher(0, 'P33', '', '');
+    colar(campo(0, 'c-e'), '552245,74\t9588543,22\r\n');
+    expect(linhas()).toHaveLength(1);
+    expect(campo(0, 'c-nome').value).toBe('P33');
+    expect(campo(0, 'c-e').value).toBe('552245,74');
+    expect(campo(0, 'c-n').value).toBe('9588543,22');
+  });
 });

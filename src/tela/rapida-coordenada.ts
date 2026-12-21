@@ -47,11 +47,14 @@ export function criarCoordenada(baixar: (nome: string, texto: string) => void = 
   }
 
   function colar(i: number, ev: Event): void {
-    const texto = (ev as ClipboardEvent).clipboardData?.getData('text') ?? '';
+    // célula do Excel vem com enter no fim: sem o trim, um número só ia parar no campo E de uma linha nova
+    const texto = ((ev as ClipboardEvent).clipboardData?.getData('text') ?? '').trim();
     if (!(/[\n\t]/.test(texto) || lerCoordenadas(texto).pontos.length >= 1)) return;
     ev.preventDefault();
     const novas = camposDeColagem(texto);
     if (novas.length === 0) return;
+    // colou só E e N numa linha que já tinha o nome: o nome fica
+    if (!novas[0].nome && campos[i].nome.trim()) novas[0] = { ...novas[0], nome: campos[i].nome };
     campos.splice(i, 1, ...novas);
     desenhar();
   }
