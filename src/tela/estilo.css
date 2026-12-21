@@ -968,6 +968,23 @@ body[data-tela="mapa"] .app { visibility: hidden; }
 .cartao-ferr .seta { display: inline-flex; }
 .cartao-ferr .seta svg { width: 16px; height: 16px; transition: transform .15s ease-out; }
 .inicio .aviso-ferr { margin: 0; color: #a11d16; font-size: 13.5px; }
+/* faixa de ferramentas rápidas: usadas ali mesmo, sem trocar de tela */
+.rapidas { margin-top: 36px; }
+.rapidas h2 { display: flex; align-items: center; gap: 14px; margin: 0 0 14px; font: 650 15px var(--fonte-titulo); color: var(--texto-2); }
+.rapidas h2::after { content: ''; flex: 1; height: 1px; background: var(--linha); }
+.ferr-rapida { display: grid; gap: 10px; padding: 22px 24px; background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; }
+.ferr-rapida h3 { margin: 0; font: 650 18px var(--fonte-titulo); }
+.ferr-rapida label { color: var(--texto-2); font-size: 14px; }
+.ferr-rapida textarea { width: 100%; box-sizing: border-box; min-height: 96px; resize: vertical; padding: 10px 12px; border: 1px solid var(--linha-forte); border-radius: 8px;
+  font: 14px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; color: var(--texto); background: var(--papel); }
+.ferr-rapida textarea:focus-visible { outline: 3px solid var(--tinta); outline-offset: 1px; }
+.rodape-coord { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.situacao-coord { margin: 0; color: var(--texto-2); font-size: 14px; }
+.botao-coord { min-height: 44px; padding: 0 20px; border: 0; border-radius: 8px; background: var(--tinta); color: #fff; font-family: inherit; font-weight: 650; font-size: 14.5px; cursor: pointer; }
+.botao-coord:disabled { background: var(--papel-3); color: var(--texto-3); cursor: not-allowed; }
+.botao-coord:focus-visible { outline: 3px solid var(--tinta); outline-offset: 2px; }
+.erros-coord { margin: 0; padding-left: 18px; color: #a11d16; font-size: 13.5px; }
+.erros-coord:empty { display: none; }
 @media (max-width: 700px) { .inicio { padding: 0 18px 24px; } .inicio-topo .lema { display: none; } .cartoes-ferr { grid-template-columns: minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { .cartao-ferr, .cartao-ferr .seta svg { transition: none; } .cartao-ferr:hover { transform: none; } }
 

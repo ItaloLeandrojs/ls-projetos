@@ -1,6 +1,7 @@
 // Início do LS Projetos: um cartão grande por ferramenta. Ferramenta nova = mais um item em FERRAMENTAS.
 // Visual aprovado em 18/12 (prova-entrada/teste-estilo). Não sabe nada das ferramentas: só chama de volta quem abre cada uma.
 import { h } from './painel.ts';
+import { criarCoordenada } from './rapida-coordenada.ts';
 
 export interface DepsInicio {
   aoLicencas(): void;
@@ -49,7 +50,11 @@ export function criarInicio(el: HTMLElement, deps: DepsInicio): { mostrar(foco?:
     h('div', { class: 'inicio-miolo' },
       h('h1', {}, 'O que vamos fazer hoje?'),
       h('p', { class: 'chamada' }, 'Escolha a ferramenta. Nada sai do seu computador.'),
-      h('div', { class: 'cartoes-ferr' }, ...caixas)));
+      h('div', { class: 'cartoes-ferr' }, ...caixas),
+      // ferramentas pequenas, usadas ali mesmo sem trocar de tela; a próxima entra nesta faixa
+      h('section', { class: 'rapidas', 'aria-labelledby': 'titulo-rapidas' },
+        h('h2', { id: 'titulo-rapidas' }, 'Ferramentas rápidas'),
+        criarCoordenada())));
 
   return {
     // o foco volta ao cartão de onde a pessoa saiu (do Mapa, cai no cartão do Mapa)

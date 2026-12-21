@@ -54,3 +54,15 @@ describe('início do LS Projetos', () => {
     expect(alertas[0].closest('[data-ferramenta-caixa="mapa"]')).not.toBeNull();
   });
 });
+
+describe('faixa de ferramentas rápidas', () => {
+  it('vem depois dos cartões, com título e a ferramenta de coordenada', () => {
+    montar();
+    const faixa = el.querySelector('section.rapidas')!;
+    expect(faixa).not.toBeNull();
+    expect(faixa.querySelector('h2')!.textContent).toBe('Ferramentas rápidas');
+    expect(el.querySelector('.cartoes-ferr')!.compareDocumentPosition(faixa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(faixa.querySelector('h3')!.textContent).toBe('Coordenada → Google Earth');
+    expect(el.querySelectorAll('button.cartao-ferr')).toHaveLength(2);
+  });
+});
