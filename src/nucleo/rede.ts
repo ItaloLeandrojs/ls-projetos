@@ -80,7 +80,7 @@ interface Lado { id: string; camada: string; cor: number | null; pts: [Pt, Pt] }
 
 // o desenho sem os textos, cotas e setas da sugestão de aterramento; as linhas e os blocos ficam, porque os ids são a ordem
 // deles no arquivo: quem os percorre (lados, simbolosDePoste, postesDoDxf) pula os da cópia
-function semSugestao(d: DxfGeo): DxfGeo {
+export function semSugestao(d: DxfGeo): DxfGeo {
   const c = copiaDaSugestao(d);
   if (c.textos.size === 0) return d;
   return { ...d, textos: d.textos.filter((t) => !c.textos.has(t)), cotas: d.cotas.filter((x) => !c.cotas.has(x)), setas: d.setas?.filter((s) => !c.setas.has(s)) };
