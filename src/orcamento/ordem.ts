@@ -9,7 +9,8 @@ export interface Resultado extends Candidato { mesmoTipo: boolean; distancia: nu
 export const PESOS = { poste: 3, metros: 50, kva: 30, retirada: 1 };
 
 const difere = <T>(a: T | null, b: T | null): boolean => a !== null && b !== null && a !== b;
-const chaves = (a: Ficha, b: Ficha): string[] => [...new Set([...Object.keys(a.postesNovos), ...Object.keys(b.postesNovos)])].sort();
+const chaves = (a: Ficha, b: Ficha): string[] => [...new Set([...Object.keys(a.postesNovos), ...Object.keys(b.postesNovos)])]
+  .sort((x, y) => x.localeCompare(y, 'pt-BR', { numeric: true }));
 
 // classe 'nenhuma' na obra nova = classe desconhecida, não separa
 export function mesmoTipo(nova: Ficha, nota: Ficha): boolean {

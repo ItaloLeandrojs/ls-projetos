@@ -73,6 +73,52 @@ describe('lerNota', () => {
   });
 });
 
+describe('lerNota, ajustes das notas reais', () => {
+  it('título com enfeite e plural; linha com número não é título', () => {
+    for (const t of ['ESTRUTURAS', '**ESTRUTURA:**', 'ESTRUTURA:,', '- Estrutura -']) {
+      expect(nota([t, 'N1 - 1']).itens.estrutura).toEqual([item('N1', 1)]);
+    }
+    const n = nota(['MATERIAIS', '300/9 - 1', 'MATERIAL 2', 'MÃOS DE OBRA', 'CABO - 1']);
+    expect(n.itens.material).toEqual([item('300/9', 1)]);
+    expect(n.naoLidas).toEqual(['MATERIAL 2']);
+    expect(n.itens.maoDeObra).toEqual([item('CABO', 1)]);
+  });
+
+  it('tira o markdown antes de tudo, também do cabeçalho e do número', () => {
+    const n = nota(['**ORÇAMENTO:** 0059000005', 'OBRA\\_TESTE', '**ESTRUTURA:**', '**S2B\\_S - 3**']);
+    expect(n.numero).toBe('0059000005');
+    expect(n.cabecalho).toEqual(['ORÇAMENTO: 0059000005', 'OBRA_TESTE']);
+    expect(n.itens.estrutura).toEqual([item('S2B_S', 3)]);
+  });
+
+  it('RET=, RET: e RETIRADA= sozinhos ligam a retirada', () => {
+    for (const r of ['RET=', 'RET:', 'RETIRADA=', 'RETIRADA = ']) {
+      const n = nota(['ESTRUTURA:', r, 'N1 - 1']);
+      expect(n.itens.estrutura).toEqual([item('N1', 1, null, true)]);
+      expect(n.naoLidas).toEqual([]);
+    }
+  });
+
+  it('nome, quantidade e OK ou KO sem traço é item; sem OK ou KO não é', () => {
+    const n = nota(['ESTRUTURA:', 'S2B 1 OK', 'S1 2,5 KO', 'N1 1']);
+    expect(n.itens.estrutura).toEqual([item('S2B', 1), item('S1', 2.5)]);
+    expect(n.naoLidas).toEqual(['N1 1']);
+  });
+
+  it('SERVIÇOS: não é OS:', () => {
+    expect(nota(['SERVIÇOS: 0059000009', 'OS: 0059000006']).numero).toBe('0059000006');
+    expect(nota(['SERVIÇOS: 0059000009']).numero).toBeNull();
+  });
+
+  it('naoLidas só com linhas de dentro das seções, sem separador, título e RETIRADA', () => {
+    const n = nota([
+      'linha do cabeçalho', 'ESTRUTURA:', '////', '', 'linha solta', 'RETIRADA:', 'outra solta',
+      'MATERIAL:', '330993 - 5', 'SERVIÇO:', 'texto do serviço',
+    ]);
+    expect(n.naoLidas).toEqual(['linha solta', 'outra solta']);
+  });
+});
+
 describe('textoParaCopiar', () => {
   it('normais primeiro, depois os retirados', () => {
     expect(textoParaCopiar([

@@ -55,6 +55,42 @@ describe('fichaDaNota', () => {
     expect(fichaDaNota(nota(['MAO DE OBRA:', 'POSTE MT - 1'])).classe).toBe('MT');
   });
 
+  it('nome que começa com RET ou RETIRA conta como retirado', () => {
+    const r = fichaDaNota(nota([
+      'ESTRUTURA:', 'RET TR15 - 1', 'RET N3 - 1', 'S1 - 1', 'MATERIAL:', 'RETIRADA 300/9 - 2', 'RET TT15 - 1',
+      'MÃO DE OBRA:', 'RETIRADA POSTE MT - 1', 'RETIRAA CABO BT - 40',
+    ]));
+    expect(r).toMatchObject({
+      classe: 'BT', trafo: false, kva: null, postesNovos: {}, postesRetirados: 2,
+      metrosMT: null, metrosBT: null, temRetirada: true,
+    });
+  });
+
+  const metros = (mao: string[], material: string[] = [], estrutura: string[] = []) => {
+    const f = fichaDaNota(nota(['ESTRUTURA:', ...estrutura, 'MATERIAL:', ...material, 'MÃO DE OBRA:', ...mao]));
+    return [f.metrosMT, f.metrosBT];
+  };
+
+  it('CABO MT e CABO BT, com ou sem código no nome', () => {
+    expect(metros(['CABO MT - 100', 'CABO BT - 5000000391 - 86', 'CABO BT- 4'])).toEqual([100, 90]);
+    expect(metros(['CABO MT - 100'], ['330993 - 7'])).toEqual([100, null]);
+  });
+
+  it('CABO sem tipo segue o material, depois a classe', () => {
+    expect(metros(['CABO - 50 - 5000000391'], ['330993 - 7', '310001 - 3'])).toEqual([null, 50]);
+    expect(metros(['CABO - 50'], ['APARTADO 8 - 310001 - 30'])).toEqual([50, null]);
+    expect(metros(['CABO - 50'], ['CABO INVENTADO - 30 - 310002'])).toEqual([50, null]);
+    expect(metros(['CABO - 50'], ['RET 330993 - 7', '310001 - 3'])).toEqual([50, null]);
+    expect(metros(['CABO - 50'], [], ['N1 - 1'])).toEqual([50, null]);
+    expect(metros(['CABO - 50'], [], ['S1 - 1'])).toEqual([null, 50]);
+    expect(metros(['CABO - 50'], [], ['N1 - 1', 'S1 - 1'])).toEqual([null, null]);
+  });
+
+  it('CABO sem tipo soma no CABO BT explícito quando o material indica BT', () => {
+    expect(metros(['CABO BT - 20', 'CABO - 30'], ['330994 - 1'])).toEqual([null, 50]);
+    expect(metros(['CABO BT - 20', 'CABO - 30'], ['310001 - 1'])).toEqual([30, 20]);
+  });
+
   it('sem CABO na mão de obra, metrosBT é a soma do material de cabo BT', () => {
     const n = nota(['MATERIAL:', '330993 - 10', '330994 - 20', '330757 - 5', '330786 - 1', '999999 - 7']);
     expect(fichaDaNota(n).metrosBT).toBe(36);
@@ -98,7 +134,19 @@ describe('fichaDoDxf', () => {
     const semTipo: Vao = { ...vao('BT', 9, 'troca'), tipo: null };
     expect(fichaDoDxf(desenho([]), rede(vao('BT', 35, 'troca'), vao('BT', 40), vao('MT', 100, 'realocado'), semTipo)))
       .toMatchObject({ classe: 'BT', metrosBT: 75, metrosMT: null, temRetirada: true });
-    expect(fichaDoDxf(desenho([]), rede(semTipo))).toMatchObject({ classe: 'nenhuma', temRetirada: false });
+    expect(fichaDoDxf(desenho([]), rede(semTipo))).toMatchObject({ classe: 'nenhuma', temRetirada: true });
+  });
+
+  it('poste novo de 10 m ou mais conta como MT, abaixo disso como BT', () => {
+    expect(fichaDoDxf(desenho(['(1)600/12']), rede()).classe).toBe('MT');
+    expect(fichaDoDxf(desenho(['(1)150/10']), rede()).classe).toBe('MT');
+    expect(fichaDoDxf(desenho(['(1)300/9']), rede()).classe).toBe('BT');
+    expect(fichaDoDxf(desenho(['(3)600/12', '600/12']), rede()).classe).toBe('nenhuma');
+    expect(fichaDoDxf(desenho(['(1)600/12']), rede(vao('BT', 30))).classe).toBe('MT+BT');
+  });
+
+  it('trafo novo conta como MT e BT', () => {
+    expect(fichaDoDxf(desenho(['(1)TR15']), rede()).classe).toBe('MT+BT');
   });
 
   it('trafo e kVA do texto (1)', () => {
@@ -116,6 +164,21 @@ describe('fichaDoDxf', () => {
     expect(f(['/1/2AN004'])).toBe(2);
     expect(f(['(1)AM035T', '(1)2xAM050T', '(1)2XAM050T', '(1)CM016M', '(3)P3AN010', 'P3AN010'])).toBeNull();
     expect(f(['(1)P2AN004'], ['(1)P3AN004<>'])).toBeNull();
+  });
+
+  it('as fases ignoram a cota da cópia da sugestão', () => {
+    const d = desenho([]);
+    d.textos = [
+      texto('(1)300/9', [0, 0], 2), texto('(1)600/12', [100, 0], 2),
+      texto('(1)300/9', [500, 500], 1), texto('(1)600/12', [550, 500], 1),
+    ];
+    d.linhas = [
+      { camada: 'BT', cor: null, pts: [[0, 0], [100, 0]] },
+      { camada: 'BT', cor: null, pts: [[500, 500], [550, 500]] },
+    ];
+    const cota = (modelo: string, p1: Pt, p2: Pt) => ({ camada: 'COTA', estilo: 'PADRAO', modelo, p1, p2, medida: 10 });
+    d.cotas = [cota('(1)P3AN004<>', [0, 0], [100, 0]), cota('(1)P2AN004<>', [500, 500], [550, 500])];
+    expect(fichaDoDxf(d, rede()).fases).toBe(3);
   });
 
   it('ignora a cópia da sugestão de aterramento', () => {

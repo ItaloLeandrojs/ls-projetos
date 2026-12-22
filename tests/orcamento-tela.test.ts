@@ -90,6 +90,17 @@ describe('tela do orçamento parecido', () => {
     expect(artigos()[3].textContent!.match(/tipo diferente/g)).toHaveLength(1);
   });
 
+  it('linhas não entendidas da nota aparecem como texto no resultado', async () => {
+    const com = { nome: 'com-sobra.txt', texto: 'ESTRUTURA:\nS1 - 1\n<b>linha solta</b>\noutra sobra\n' };
+    montar({ escolherPasta: async () => pasta([com, txt('bt-simples.txt')]) });
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(2));
+    const de = (nome: string) => artigos().find((a) => a.querySelector('h3')!.textContent === nome)!;
+    expect(de('com-sobra.txt').textContent).toContain('Linhas que não entendi (confira na nota): <b>linha solta</b>; outra sobra');
+    expect(de('bt-simples.txt').textContent).not.toContain('Linhas que não entendi');
+  });
+
   it('copiar', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });

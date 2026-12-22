@@ -95,6 +95,15 @@ describe('motivo', () => {
     expect(motivo(ficha({ trafo: true }), ficha())).toBe('BT, com trafo (nova: sem trafo)');
   });
 
+  it('postes em ordem numérica', () => {
+    const f = ficha({ postesNovos: { '1000/12': 1, '300/9': 1, '150/10.5': 1 } });
+    expect(motivo(f, f)).toBe('BT, 1 poste 150/10,5, 1 poste 300/9, 1 poste 1000/12');
+  });
+
+  it('metros iguais depois de arredondar não ganham parênteses', () => {
+    expect(motivo(ficha({ metrosBT: 90.4 }), ficha({ metrosBT: 89.6 }))).toBe('BT, 90 m de cabo BT');
+  });
+
   it('desconhecido não gera parênteses nem parte', () => {
     expect(motivo(ficha({ trafo: true, kva: 75, fases: 1, metrosBT: 40 }), ficha({ trafo: null }))).toBe('BT, com trafo 75 kVA, 1 fase, 40 m de cabo BT');
     expect(motivo(ficha({ trafo: null }), ficha({ trafo: true, fases: 3, metrosBT: 40 }))).toBe('BT');

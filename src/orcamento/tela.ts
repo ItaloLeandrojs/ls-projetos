@@ -254,6 +254,9 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
         r.mesmoTipo ? null : h('span', { class: 'orc-marca' }, 'tipo diferente'),
         h('span', {}, porque),
         faseDesconhecida(r.ficha)),
+      r.nota.naoLidas.length
+        ? h('p', { class: 'orc-aviso' }, `Linhas que não entendi (confira na nota): ${r.nota.naoLidas.join('; ')}`)
+        : null,
       h('div', { class: 'orc-blocos' }, ...BLOCOS.map(([secao, titulo]) => bloco(r, secao, titulo))),
       r.nota.cabecalho.length
         ? h('details', {}, h('summary', {}, 'Ver cabeçalho'), h('pre', {}, r.nota.cabecalho.join('\n')))
