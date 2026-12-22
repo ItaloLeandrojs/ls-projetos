@@ -5,33 +5,40 @@ import type { NotaOrcamento } from './nota.ts';
 export interface Candidato { nota: NotaOrcamento; ficha: Ficha }
 export interface Resultado extends Candidato { mesmoTipo: boolean; distancia: number; motivo: string }
 
-// Pesos iniciais, a calibrar com notas reais: pontos por poste e tamanho do passo que vale 1 ponto.
-export const PESOS = { poste: 3, metros: 50, kva: 30, retirada: 1 };
+// Conferidos nas notas reais em 21/12/2026. poste e retirada: pontos; metros e kva: passo que vale 1 ponto;
+// desconhecido: pontos quando só um lado diz os metros (acima de 0) ou a nota tem trafo e a obra nova não diz.
+export const PESOS = { poste: 3, metros: 50, kva: 30, retirada: 1, desconhecido: 0.5 };
 
 const difere = <T>(a: T | null, b: T | null): boolean => a !== null && b !== null && a !== b;
 const chaves = (a: Ficha, b: Ficha): string[] => [...new Set([...Object.keys(a.postesNovos), ...Object.keys(b.postesNovos)])]
   .sort((x, y) => x.localeCompare(y, 'pt-BR', { numeric: true }));
 
+const mesmaClasse = (nova: Ficha, nota: Ficha): boolean => nota.classe === nova.classe || nota.classe === nova.outraClasse;
+
 // classe 'nenhuma' na obra nova = classe desconhecida, não separa
 export function mesmoTipo(nova: Ficha, nota: Ficha): boolean {
-  return (nova.classe === 'nenhuma' || nova.classe === nota.classe)
+  return (nova.classe === 'nenhuma' || mesmaClasse(nova, nota))
     && !difere(nova.trafo, nota.trafo)
     && !difere(nova.fases, nota.fases);
 }
 
 function distancia(nova: Ficha, f: Ficha): number {
   const passos = (a: number | null, b: number | null, passo: number) => (a === null || b === null ? 0 : Math.abs(a - b) / passo);
+  const metros = (a: number | null, b: number | null) =>
+    ((a === null) !== (b === null) && (a ?? b)! > 0 ? PESOS.desconhecido : passos(a, b, PESOS.metros));
   const postes = chaves(nova, f).reduce((s, k) => s + Math.abs((nova.postesNovos[k] ?? 0) - (f.postesNovos[k] ?? 0)), 0);
   return PESOS.poste * postes
-    + passos(nova.metrosBT, f.metrosBT, PESOS.metros)
-    + passos(nova.metrosMT, f.metrosMT, PESOS.metros)
+    + metros(nova.metrosBT, f.metrosBT)
+    + metros(nova.metrosMT, f.metrosMT)
+    + (nova.trafo === null && f.trafo ? PESOS.desconhecido : 0)
     + passos(nova.kva, f.kva, PESOS.kva)
     + (nova.temRetirada === f.temRetirada ? 0 : PESOS.retirada);
 }
 
 export function motivo(f: Ficha, nova: Ficha): string {
-  const classe = f.classe === 'nenhuma' ? 'sem rede nova' : f.classe;
-  const outraClasse = nova.classe !== 'nenhuma' && nova.classe !== f.classe;
+  // outraClasse só existe na obra nova: na linha dela saem as duas
+  const classe = f.classe === 'nenhuma' ? 'sem rede nova' : f.outraClasse ? `${f.classe} ou ${f.outraClasse}` : f.classe;
+  const outraClasse = nova.classe !== 'nenhuma' && !mesmaClasse(nova, f);
   const partes: string[] = [outraClasse ? `tipo diferente: ${classe}` : classe];
 
   const trafo = (kva: number | null) => (kva === null ? 'com trafo' : `com trafo ${String(kva).replace('.', ',')} kVA`);
@@ -57,6 +64,7 @@ export function motivo(f: Ficha, nova: Ficha): string {
   for (const [tipo, v, outro] of [['MT', f.metrosMT, nova.metrosMT], ['BT', f.metrosBT, nova.metrosBT]] as const) {
     if (v === null) continue;
     const m = Math.round(v), daNova = outro === null ? null : Math.round(outro);
+    if (m === 0 && !daNova) continue;
     partes.push(`${m} m de cabo ${tipo}` + (difere(m, daNova) ? ` (nova: ${daNova} m)` : ''));
   }
 

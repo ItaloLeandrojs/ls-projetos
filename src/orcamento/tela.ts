@@ -36,7 +36,8 @@ function lerDxfPadrao(bytes: Uint8Array): Promise<Ficha> {
       if (e.data.ok) ok(e.data.ficha);
       else falha(new Error(e.data.erro));
     };
-    w.onerror = w.onmessageerror = () => { w.terminate(); falha(new Error(ERRO_DXF)); };
+    // Worker que não carrega: lê na própria página
+    w.onerror = w.onmessageerror = () => { w.terminate(); naPagina().then(ok, falha); };
     w.postMessage({ bytes } satisfies PedidoDxf);
   });
 }
@@ -56,14 +57,16 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   // ---------- passo 1 ----------
   const situacao = h('p', { class: 'orc-situacao', 'aria-live': 'polite' });
   const erroPasta = h('p', { class: 'orc-erro', role: 'alert' });
+  const dica = h('p', { class: 'orc-vazio' }, 'Escolha a pasta da equipe com um .txt por obra. Nada sai do seu computador.');
   const naoLidos = h('div', { class: 'orc-naolidos' });
   const botao = (rotulo: string, aoClicar: () => void, classe = 'botao') =>
     h('button', { type: 'button', class: classe, onclick: aoClicar }, rotulo);
 
   const comPicker = biblioteca.temPasta();
   const seletor = h('input', { type: 'file', multiple: true, accept: '.txt', id: 'orc-notas' });
-  const rotuloSeletor = h('label', { for: 'orc-notas' }, 'Escolher os arquivos .txt das notas');
-  const caixaSeletor = h('div', { class: 'orc-seletor' }, rotuloSeletor, seletor);
+  // o campo fica invisível, mas com foco; quem aparece é o rótulo com cara de botão
+  const rotuloSeletor = h('label', { for: 'orc-notas', class: 'botao forte' }, 'Escolher os arquivos .txt das notas');
+  const caixaSeletor = h('div', { class: 'orc-seletor' }, seletor, rotuloSeletor);
   const escolher = botao('Escolher a pasta das notas', () => void abrirPasta(), 'botao forte');
   const lerDeNovo = botao('Ler de novo', () => void relerPasta());
   const trocar = botao('Trocar pasta', () => void abrirPasta());
@@ -74,6 +77,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     // aria-disabled em vez de disabled: o botão não perde o foco durante a leitura
     for (const b of botoes) b.setAttribute('aria-disabled', String(sim));
     seletor.disabled = sim;
+    if (!sim && ficha && !candidatos) desenharResultados(); // troca o "Lendo a pasta…" do resultado
   }
   function mostrarBotoes(quais: HTMLButtonElement[]): void {
     const focado = botoes.find((b) => b === document.activeElement);
@@ -84,6 +88,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
 
   function falhaDePasta(nome: string | null, podeReler: boolean): void {
     candidatos = null;
+    dica.hidden = false;
     situacao.textContent = '';
     erroPasta.textContent = erroDePasta(nome);
     naoLidos.replaceChildren();
@@ -96,6 +101,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     candidatos = notas.filter((n) => n.lida).map((nota) => ({ nota, ficha: fichaDaNota(nota) }));
     const fora = notas.filter((n) => !n.lida);
     const obras = plural(candidatos.length, 'obra', 'obras');
+    dica.hidden = true;
     situacao.textContent = nome === null ? `Arquivos escolhidos: ${obras}` : `Pasta: ${nome}, ${obras}`;
     erroPasta.textContent = candidatos.length ? ''
       : nome === null ? 'Não achei nota com ESTRUTURA nesses arquivos. Escolha outros arquivos.'
@@ -137,7 +143,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     try {
       const lembrada = await biblioteca.pastaLembrada();
       if (!lembrada) {
-        if (aPedido) falhaDePasta(null, false);
+        if (aPedido) erroPasta.textContent = erroDePasta(null); // o que já foi lido continua
         return;
       }
       nome = lembrada.nome;
@@ -223,6 +229,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   });
 
   const faseDesconhecida = (f: Ficha) => (f.fases === null ? h('span', { class: 'orc-fase' }, 'fase ?') : null);
+  const trafoDesconhecido = (f: Ficha) => (f.trafo === null ? h('span', { class: 'orc-fase' }, 'trafo ?') : null);
 
   function bloco(r: Resultado, secao: Secao, titulo: string): HTMLElement {
     const itens = r.nota.itens[secao];
@@ -259,7 +266,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
         : null,
       h('div', { class: 'orc-blocos' }, ...BLOCOS.map(([secao, titulo]) => bloco(r, secao, titulo))),
       r.nota.cabecalho.length
-        ? h('details', {}, h('summary', {}, 'Ver cabeçalho'), h('pre', {}, r.nota.cabecalho.join('\n')))
+        ? h('details', {}, h('summary', {}, 'Ver cabeçalho'), h('pre', { tabindex: '0' }, r.nota.cabecalho.join('\n')))
         : null);
   }
 
@@ -277,9 +284,9 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     aviso.textContent = '';
     verMais.hidden = true;
     if (!ficha) return;
-    resumo.append(h('span', {}, `Obra nova: ${motivo(ficha, ficha)}`), ...[faseDesconhecida(ficha)].filter((x) => x !== null));
+    resumo.append(h('span', {}, `Obra nova: ${motivo(ficha, ficha)}`), ...[trafoDesconhecido(ficha), faseDesconhecida(ficha)].filter((x) => x !== null));
     if (ficha.classe === 'nenhuma' && !Object.keys(ficha.postesNovos).length) aviso.textContent = SEM_REDE;
-    else if (!candidatos) aviso.textContent = 'Escolha a pasta das notas no passo 1 para ver as obras parecidas.';
+    else if (!candidatos) aviso.textContent = ocupado ? 'Lendo a pasta…' : 'Escolha a pasta das notas no passo 1 para ver as obras parecidas.';
     else {
       resultados = ordenar(ficha, candidatos);
       mostrarMais(3);
@@ -288,7 +295,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
 
   el.replaceChildren(h('div', { class: 'orc-miolo' },
     h('header', { class: 'orc-topo' }, botao('Voltar ao início', () => deps.aoVoltar()), h('h1', {}, 'Orçamento parecido')),
-    h('section', { class: 'orc-passo' }, h('h2', {}, '1. Biblioteca'), situacao, erroPasta,
+    h('section', { class: 'orc-passo' }, h('h2', {}, '1. Biblioteca'), dica, situacao, erroPasta,
       h('div', { class: 'orc-botoes' }, ...botoes, caixaSeletor), naoLidos),
     h('section', { class: 'orc-passo' }, h('h2', {}, '2. Obra nova'), area, andamento, erroDxf),
     h('section', { class: 'orc-resultado', 'aria-label': 'Obras parecidas' }, resumo, aviso, lista, verMais)));

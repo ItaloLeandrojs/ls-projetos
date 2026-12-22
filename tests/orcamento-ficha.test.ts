@@ -32,7 +32,7 @@ describe('fichaDaNota', () => {
       'MATERIAL:', '300/9 - 3', '330993 - 90', 'MÃO DE OBRA:', 'POSTE BT - 3 - 3000020047', 'CABO - 86 - 5000000391',
     ]);
     expect(fichaDaNota(n)).toEqual({
-      classe: 'BT', trafo: false, kva: null, fases: null, postesNovos: { '300/9': 3 }, postesRetirados: 0,
+      classe: 'BT', outraClasse: null, trafo: false, kva: null, fases: null, postesNovos: { '300/9': 3 }, postesRetirados: 0,
       metrosMT: null, metrosBT: 86, temRetirada: false,
     });
   });
@@ -91,6 +91,18 @@ describe('fichaDaNota', () => {
     expect(metros(['CABO BT - 20', 'CABO - 30'], ['310001 - 1'])).toEqual([30, 20]);
   });
 
+  it('cabo novo conta para a classe', () => {
+    const c = (mao: string[], material: string[] = [], estrutura: string[] = []) =>
+      fichaDaNota(nota(['ESTRUTURA:', ...estrutura, 'MATERIAL:', ...material, 'MÃO DE OBRA:', ...mao])).classe;
+    expect(c(['CABO MT - 100'])).toBe('MT');
+    expect(c(['CABO BT - 100'])).toBe('BT');
+    expect(c([], ['310001 - 3'])).toBe('MT');
+    expect(c([], ['APARTADO 8 - 310001 - 3'])).toBe('MT');
+    expect(c([], ['330757 - 3'])).toBe('BT');
+    expect(c(['CABO BT - 10'], [], ['N1 - 1'])).toBe('MT+BT');
+    expect(c(['RET CABO MT - 100'], ['RETIRADA:', '330993 - 3'])).toBe('nenhuma');
+  });
+
   it('sem CABO na mão de obra, metrosBT é a soma do material de cabo BT', () => {
     const n = nota(['MATERIAL:', '330993 - 10', '330994 - 20', '330757 - 5', '330786 - 1', '999999 - 7']);
     expect(fichaDaNota(n).metrosBT).toBe(36);
@@ -101,14 +113,14 @@ describe('fichaDoDxf', () => {
   it('lê classe, metros, postes e fases', () => {
     const d = desenho(['(1)300/9', '(1)300/9', '(1)600/12', '(3)150/10,5', '(1)P3AN010100', '(1)AM035T40']);
     expect(fichaDoDxf(d, rede(vao('BT', 40), vao('BT', 40), vao('MT', 100)))).toEqual({
-      classe: 'MT+BT', trafo: null, kva: null, fases: 3, postesNovos: { '300/9': 2, '600/12': 1 }, postesRetirados: 1,
+      classe: 'MT+BT', outraClasse: null, trafo: null, kva: null, fases: 3, postesNovos: { '300/9': 2, '600/12': 1 }, postesRetirados: 1,
       metrosMT: 100, metrosBT: 80, temRetirada: true,
     });
   });
 
   it('vazio', () => {
     expect(fichaDoDxf(desenho([]), rede())).toEqual({
-      classe: 'nenhuma', trafo: null, kva: null, fases: null, postesNovos: {}, postesRetirados: 0,
+      classe: 'nenhuma', outraClasse: null, trafo: null, kva: null, fases: null, postesNovos: {}, postesRetirados: 0,
       metrosMT: null, metrosBT: null, temRetirada: false,
     });
   });
@@ -127,43 +139,66 @@ describe('fichaDoDxf', () => {
 
   it('obra só de troca de cabo BT conta como nova e tem retirada', () => {
     expect(fichaDoDxf(desenho([]), rede(vao('BT', 35, 'troca'))))
-      .toMatchObject({ classe: 'BT', metrosBT: 35, metrosMT: null, temRetirada: true });
+      .toMatchObject({ classe: 'BT', metrosBT: 35, metrosMT: 0, temRetirada: true });
   });
 
   it('troca soma com vão novo; realocado e tipo null ficam fora', () => {
     const semTipo: Vao = { ...vao('BT', 9, 'troca'), tipo: null };
     expect(fichaDoDxf(desenho([]), rede(vao('BT', 35, 'troca'), vao('BT', 40), vao('MT', 100, 'realocado'), semTipo)))
-      .toMatchObject({ classe: 'BT', metrosBT: 75, metrosMT: null, temRetirada: true });
+      .toMatchObject({ classe: 'BT', metrosBT: 75, metrosMT: 0, temRetirada: true });
     expect(fichaDoDxf(desenho([]), rede(semTipo))).toMatchObject({ classe: 'nenhuma', temRetirada: true });
   });
 
-  it('poste novo de 10 m ou mais conta como MT, abaixo disso como BT', () => {
-    expect(fichaDoDxf(desenho(['(1)600/12']), rede()).classe).toBe('MT');
-    expect(fichaDoDxf(desenho(['(1)150/10']), rede()).classe).toBe('MT');
-    expect(fichaDoDxf(desenho(['(1)300/9']), rede()).classe).toBe('BT');
-    expect(fichaDoDxf(desenho(['(3)600/12', '600/12']), rede()).classe).toBe('nenhuma');
-    expect(fichaDoDxf(desenho(['(1)600/12']), rede(vao('BT', 30))).classe).toBe('MT+BT');
+  it('a altura do poste não define a classe: só abre a segunda que também se aceita', () => {
+    const f = (t: string[], ...v: Vao[]) => {
+      const { classe, outraClasse } = fichaDoDxf(desenho(t), rede(...v));
+      return [classe, outraClasse];
+    };
+    expect(f(['(1)600/12'])).toEqual(['nenhuma', null]);
+    expect(f(['(1)300/9'])).toEqual(['nenhuma', null]);
+    expect(f(['(1)600/12'], vao('BT', 30))).toEqual(['BT', 'MT+BT']);
+    expect(f(['(1)150/10'], vao('BT', 30))).toEqual(['BT', 'MT+BT']);
+    expect(f(['(1)300/9'], vao('BT', 30))).toEqual(['BT', null]);
+    expect(f(['(1)300/9'], vao('MT', 30))).toEqual(['MT', 'MT+BT']);
+    expect(f(['(1)600/12'], vao('MT', 30))).toEqual(['MT', null]);
+    expect(f(['(1)600/12', '(1)300/9'], vao('CONJ', 30))).toEqual(['MT+BT', null]);
+    expect(f(['(1)600/12', '(1)TR45'], vao('BT', 30))).toEqual(['MT+BT', null]);
   });
 
   it('trafo novo conta como MT e BT', () => {
     expect(fichaDoDxf(desenho(['(1)TR15']), rede()).classe).toBe('MT+BT');
   });
 
-  it('trafo e kVA do texto (1)', () => {
-    expect(fichaDoDxf(desenho(['(1)TR15']), rede())).toMatchObject({ trafo: true, kva: 15 });
-    expect(fichaDoDxf(desenho(['(1)TRAFO 112,5 kVA']), rede())).toMatchObject({ trafo: true, kva: 112.5 });
+  it('com vão, o tipo sem vão vale 0 m; sem vão, os dois são desconhecidos', () => {
+    expect(fichaDoDxf(desenho([]), rede(vao('MT', 20)))).toMatchObject({ metrosMT: 20, metrosBT: 0 });
+    expect(fichaDoDxf(desenho([]), rede(vao('BT', 20, 'retirado')))).toMatchObject({ metrosMT: null, metrosBT: null });
   });
 
-  it('kVA solto do modelo não é trafo', () => {
-    expect(fichaDoDxf(desenho(['112,5kVA', '(3)TR15']), rede())).toMatchObject({ trafo: null, kva: null });
+  const rotulo = (...linhas: string[]) => {
+    const d = desenho([]);
+    d.textos = [{ ...texto(''), linhas }];
+    return fichaDoDxf(d, rede());
+  };
+
+  it('rótulo de várias linhas: cada linha vale pelo prefixo dela', () => {
+    for (const l of [['(3)300/9', '(1)600/12 N1'], ['(1)600/12 N1', '(3)300/9']]) {
+      expect(rotulo(...l)).toMatchObject({ postesNovos: { '600/12': 1 }, postesRetirados: 1 });
+    }
+    expect(rotulo('600/12 N1', '(1)TR45')).toMatchObject({ trafo: true, kva: 45, postesNovos: {} });
+    expect(rotulo('(1)300/9', 'TR45')).toMatchObject({ trafo: null, kva: null });
+    expect(rotulo('(1)300/9', '(2)TR45')).toMatchObject({ trafo: null, kva: null });
+    expect(rotulo('(1)300/9', '(1)P3AN004').fases).toBe(3);
+    expect(fichaDoDxf(desenho([], ['300/9\\P(1)P2AN004<>']), rede()).fases).toBe(2);
   });
 
-  it('fases: texto e cota, /1/; sem dígito não conta; discordância é desconhecido', () => {
-    const f = (t: string[], c: string[] = []) => fichaDoDxf(desenho(t, c), rede()).fases;
-    expect(f([], ['(1)P3AN004<>'])).toBe(3);
-    expect(f(['/1/2AN004'])).toBe(2);
-    expect(f(['(1)AM035T', '(1)2xAM050T', '(1)2XAM050T', '(1)CM016M', '(3)P3AN010', 'P3AN010'])).toBeNull();
-    expect(f(['(1)P2AN004'], ['(1)P3AN004<>'])).toBeNull();
+  it('formas de escrever o trafo na linha (1)', () => {
+    for (const [t, kva] of [
+      ['TR45', 45], ['TR-45', 45], ['TR 45', 45], ['TRAFO 45', 45], ['TRAFO 15kVA', 15], ['15 kVA', 15],
+      ['TR112,5', 112.5], ['SPTR45', 45], ['TRAFO', null],
+    ] as const) {
+      expect([t, rotulo(`(1)${t}`).trafo, rotulo(`(1) ${t}`).kva]).toEqual([t, true, kva]);
+    }
+    expect(rotulo('(1)ESTRUTURA 2').trafo).toBeNull();
   });
 
   it('as fases ignoram a cota da cópia da sugestão', () => {

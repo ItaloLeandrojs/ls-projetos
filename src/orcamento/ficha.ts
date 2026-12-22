@@ -7,6 +7,7 @@ import type { ItemNota, NotaOrcamento } from './nota.ts';
 export type Classe = 'MT' | 'BT' | 'MT+BT' | 'nenhuma';
 export interface Ficha {
   classe: Classe;
+  outraClasse: Classe | null;     // "também aceita": poste novo de altura que sugere a outra rede
   trafo: boolean | null;          // null = não dá para saber
   kva: number | null;
   fases: 1 | 2 | 3 | null;
@@ -28,10 +29,9 @@ const KVA_ESTRUTURA = /^(?:SP)?TR\s*(\d+(?:[.,]\d+)?)/;
 const CABOS_BT = ['330993', '330994', '330757', '330786'];
 // Cabo de MT no material: código de 6 dígitos começando com 310.
 const CABO_MT = /^310\d{3}(?!\d)/;
-// Poste novo desta altura para cima é de MT; trafo novo é MT e BT.
-// 21/12/2026: conferido nas notas reais, a confirmar com o Italo.
+// Poste novo desta altura para cima sugere MT, abaixo sugere BT: não define a classe, só abre a MT+BT.
+// Trafo novo é MT e BT. 21/12/2026: conferido nas notas reais, a confirmar com o Italo.
 const ALTURA_POSTE_MT = 10;
-const CLASSES_DO_TRAFO_NOVO: TipoRede[] = ['MT', 'BT'];
 // item de retirada escrito no próprio nome: "RET ...", "RETIRADA ...", "RETIRAA ..."
 const NOME_RETIRADO = /^(RET |RETIRA)/;
 // Como a nota mostra a fase ainda não foi dito (21/12/2026): preencher com nome do item → fases.
@@ -42,7 +42,9 @@ const POSTE_NOVO_DXF = /^\(1\)\s*\d{3,4}\/\d{1,2}([.,]\d)?/;
 const POSTE_RETIRADO_DXF = /^\(3\)\s*\d{3,4}\/\d{1,2}([.,]\d)?/;
 const TEXTO_NOVO = /^\(1\)/;
 const KVA_DXF = /(\d+(?:[.,]\d+)?)\s*KVA/i;
-const TR_DXF = /TR(\d+(?:[.,]\d+)?)/i;
+// TR45, TR-45, TR 45, SPTR45, TRAFO 45, TRAFO
+const TRAFO_DXF = /(?<![A-Z])(?:SP)?TR(?:AFO(?![A-Z])|\s*-?\s*\d)/i;
+const TR_DXF = /(?<![A-Z])(?:SP)?TR(?:AFO)?\s*-?\s*(\d+(?:[.,]\d+)?)/i;
 // dígito de fase da etiqueta (1) de cabo: P2AN004, 2AN004; o X de "2xAM050T" é quantidade de cabo, não conta
 const FASE_DXF = /^(?:\(1\)|\/1\/)\s*[A-Z]?([123])(?![xX])[A-Z]{1,3}\d{3}/;
 
@@ -91,6 +93,11 @@ export function fichaDaNota(n: NotaOrcamento): Ficha {
     if (norm(i.nome) === 'POSTE BT') bt = true;
   }
 
+  // cabo novo também diz a classe
+  const nomeia = (re: RegExp) => [...maoDeObra, ...material].some((i) => re.test(norm(i.nome)));
+  if (nomeia(/^CABO\s*MT\b/) || material.some(caboDeMT)) mt = true;
+  if (nomeia(/^CABO\s*BT\b/) || material.some(caboDeBT)) bt = true;
+
   const trafo = estrutura.some((i) => ESTRUTURA_TRAFO.test(norm(i.nome))) || material.some((i) => MATERIAL_TRAFO.test(norm(i.nome)));
   const kva = [
     ...material.map((i) => KVA_MATERIAL.exec(norm(i.nome))),
@@ -108,6 +115,7 @@ export function fichaDaNota(n: NotaOrcamento): Ficha {
 
   return {
     classe,
+    outraClasse: null,
     trafo,
     kva: kva ? numero(kva[1]) : null,
     fases: unico(estrutura.flatMap((i) => FASES_NA_NOTA[norm(i.nome)] ?? [])),
@@ -120,35 +128,39 @@ export function fichaDaNota(n: NotaOrcamento): Ficha {
 
 export function fichaDoDxf(d: DxfGeo, r: Rede): Ficha {
   const limpo = semSugestao(d); // a cópia da sugestão de aterramento repete textos e cotas
-  const primeiras = limpo.textos.map((t) => (t.linhas[0] ?? '').trim());
+  // rótulo de várias linhas: cada linha vale pelo prefixo dela ((1) novo, (3) retirado)
+  const linhas = limpo.textos.flatMap((t) => t.linhas.map((l) => l.trim()));
 
   // CONJ é MT e BT no mesmo traçado: conta nas duas classes
   // a troca instala cabo novo e retira o velho: conta como nova (realocado e sem tipo ficam fora)
   const vaos = r.vaos.filter((v) => (v.situacao === 'novo' || v.situacao === 'troca') && v.tipo !== null);
   const doTipo = (t: TipoRede) => vaos.filter((v) => v.tipo === t || v.tipo === 'CONJ');
   const mt = doTipo('MT'), bt = doTipo('BT');
-  const metros = (l: typeof vaos) => (l.length ? Math.round(l.reduce((s, v) => s + metrosDoVao(v), 0)) : null);
+  // com algum vão, o tipo que não aparece vale 0 m; sem vão nenhum, não dá para saber
+  const metros = (l: typeof vaos) => (vaos.length ? Math.round(l.reduce((s, v) => s + metrosDoVao(v), 0)) : null);
 
   const postesNovos: Record<string, number> = {};
-  for (const t of primeiras) {
+  for (const t of linhas) {
     const k = POSTE_NOVO_DXF.test(t) ? chavePoste(t) : null;
     if (k) postesNovos[k] = (postesNovos[k] ?? 0) + 1;
   }
-  const postesRetirados = primeiras.filter((t) => POSTE_RETIRADO_DXF.test(t)).length;
+  const postesRetirados = linhas.filter((t) => POSTE_RETIRADO_DXF.test(t)).length;
 
   // só texto (1): o modelo traz kVA solto em todo DXF
-  const trafos = limpo.textos.map((t) => t.linhas.join(' ').trim()).filter((t) => TEXTO_NOVO.test(t) && (/TR\d/i.test(t) || KVA_DXF.test(t)));
+  const trafos = linhas.filter((t) => TEXTO_NOVO.test(t) && (TRAFO_DXF.test(t) || KVA_DXF.test(t)));
   const kva = trafos.map((t) => KVA_DXF.exec(t) ?? TR_DXF.exec(t)).find((m) => m !== null);
 
-  const etiquetas = [...primeiras, ...limpo.cotas.map((c) => c.modelo.trim())];
+  const etiquetas = [...linhas, ...limpo.cotas.flatMap((c) => c.modelo.split(/\\P/i).map((l) => l.trim()))];
 
+  const comTrafo = trafos.length > 0;
+  const classe = classeDe(mt.length > 0 || comTrafo, bt.length > 0 || comTrafo);
   const alturas = Object.keys(postesNovos).map((k) => Number(k.split('/')[1]));
-  const temClasse = (t: TipoRede) => (t === 'MT' ? mt : bt).length > 0
-    || alturas.some((a) => (a >= ALTURA_POSTE_MT ? 'MT' : 'BT') === t)
-    || (trafos.length > 0 && CLASSES_DO_TRAFO_NOVO.includes(t));
+  const outraMTeBT = (classe === 'BT' && alturas.some((a) => a >= ALTURA_POSTE_MT))
+    || (classe === 'MT' && alturas.some((a) => a < ALTURA_POSTE_MT));
 
   return {
-    classe: classeDe(temClasse('MT'), temClasse('BT')),
+    classe,
+    outraClasse: outraMTeBT ? 'MT+BT' : null,
     trafo: trafos.length ? true : null,
     kva: kva ? numero(kva[1]) : null,
     fases: unico(etiquetas.flatMap((t) => { const m = FASE_DXF.exec(t); return m ? [Number(m[1]) as 1 | 2 | 3] : []; })),

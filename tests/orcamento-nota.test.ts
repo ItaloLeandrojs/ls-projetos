@@ -119,6 +119,42 @@ describe('lerNota, ajustes das notas reais', () => {
   });
 });
 
+describe('lerNota, revisão final', () => {
+  it('título com complemento terminado em ":"; seções repetidas somam', () => {
+    const n = nota(['ESTRUTURA MT:', 'N1 - 1', '**ESTRUTURA BT:**', 'S1 - 2', 'MATERIAL BT:', '330993 - 5', 'MÃO DE OBRA MT:', 'CABO - 1']);
+    expect(n.itens.estrutura).toEqual([item('N1', 1), item('S1', 2)]);
+    expect(n.itens.material).toEqual([item('330993', 5)]);
+    expect(n.itens.maoDeObra).toEqual([item('CABO', 1)]);
+    expect(n.naoLidas).toEqual([]);
+  });
+
+  it('título com complemento que diz RETIRAD abre a seção já com a retirada ligada', () => {
+    for (const t of ['MATERIAL RETIRADO:', 'MATERIAL DE RETIRADA:', '**MATERIAL RETIRADAS:**']) {
+      const n = nota(['ESTRUTURA RETIRADA:', 'N1 - 1', t, '300/9 - 2', 'MÃO DE OBRA:', 'CABO - 1']);
+      expect(n.itens.estrutura).toEqual([item('N1', 1, null, true)]);
+      expect(n.itens.material).toEqual([item('300/9', 2, null, true)]);
+      expect(n.itens.maoDeObra).toEqual([item('CABO', 1)]);
+    }
+  });
+
+  it('item depois de SERVIÇO: vai para o cabeçalho e também para naoLidas', () => {
+    const n = nota([
+      'N9 - 9', 'ESTRUTURA:', 'N1 - 1', 'SERVIÇO: TESTE - 1', 'N2 - 1', 'texto solto',
+      'CENTRO DE EDIÇÃO: 2', 'S1 - 2',
+    ]);
+    expect(n.cabecalho).toEqual(['N9 - 9', 'SERVIÇO: TESTE - 1', 'N2 - 1', 'texto solto', 'CENTRO DE EDIÇÃO: 2', 'S1 - 2']);
+    expect(n.naoLidas).toEqual(['N2 - 1', 'S1 - 2']);
+  });
+
+  it('linha sem número que começa com RETIRAD liga a retirada', () => {
+    for (const r of ['RETIRADAS:', 'RETIRADA DE MATERIAL:', '(RETIRADA)', '- Retirado -']) {
+      const n = nota(['ESTRUTURA:', r, 'N1 - 1']);
+      expect(n.itens.estrutura).toEqual([item('N1', 1, null, true)]);
+      expect(n.naoLidas).toEqual([]);
+    }
+  });
+});
+
 describe('textoParaCopiar', () => {
   it('normais primeiro, depois os retirados', () => {
     expect(textoParaCopiar([

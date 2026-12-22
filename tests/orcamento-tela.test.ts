@@ -220,33 +220,111 @@ describe('tela do orçamento parecido', () => {
     expect(deps.aoVoltar).toHaveBeenCalledTimes(1);
   });
 
-  it('Ler de novo sem pasta lembrada (navegador sem IndexedDB) pede a escolha', async () => {
+  it('Ler de novo sem pasta lembrada mantém a lista e os resultados e só avisa', async () => {
     montar();
     await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(3));
     botao('Ler de novo').click();
     await esperar(() => expect(el.textContent).toContain('Não consegui abrir a pasta. Escolha a pasta de novo.'));
-    expect(botao('Escolher a pasta das notas')).toBeDefined();
+    expect(artigos()).toHaveLength(3);
+    expect(el.textContent).toContain('Pasta: Notas inventadas, 4 obras');
+    expect(botao('Trocar pasta')).toBeDefined();
+  });
+
+  it('DXF solto enquanto a pasta é lida mostra "Lendo a pasta…"', async () => {
+    let terminar!: (r: 'sumiu') => void;
+    montar({
+      pastaLembrada: async () => ({ nome: 'Antiga' }),
+      lerPastaLembrada: () => new Promise((ok) => { terminar = ok; }),
+    });
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.querySelector('.orc-resultado .orc-aviso')!.textContent).toBe('Lendo a pasta…'));
+    terminar('sumiu');
+    await esperar(() => expect(el.querySelector('.orc-resultado .orc-aviso')!.textContent)
+      .toContain('Escolha a pasta das notas no passo 1'));
+  });
+
+  it('o cabeçalho recebe foco para rolar pelo teclado', async () => {
+    montar();
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(3));
+    expect(artigos()[0].querySelector('details pre')!.getAttribute('tabindex')).toBe('0');
+  });
+
+  it('obra nova sem trafo dito mostra "trafo ?"', async () => {
+    let trafo: boolean | null = null;
+    montar({}, async () => ({ ...fichaBT(), trafo }));
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.querySelector('.orc-ficha')!.textContent).toContain('trafo ?'));
+    trafo = true;
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.querySelector('.orc-ficha')!.textContent).toContain('com trafo'));
+    expect(el.querySelector('.orc-ficha')!.textContent).not.toContain('trafo ?');
+  });
+
+  it('antes de escolher a pasta diz o que escolher; depois some', async () => {
+    const dica = 'Escolha a pasta da equipe com um .txt por obra. Nada sai do seu computador.';
+    const visivel = () => [...el.querySelectorAll('p')].some((p) => p.textContent === dica && !p.hidden);
+    montar();
+    expect(visivel()).toBe(true);
+    await escolher();
+    expect(visivel()).toBe(false);
+  });
+
+  it('seletor de .txt com cara de botão e foco visível', () => {
+    montar({ temPasta: () => false });
+    const input = el.querySelector<HTMLInputElement>('input[accept=".txt"]')!;
+    const rotulo = input.nextElementSibling as HTMLLabelElement;
+    expect(rotulo.htmlFor).toBe(input.id);
+    expect(rotulo.classList.contains('botao')).toBe(true);
+    const css = readFileSync(join(process.cwd(), 'src', 'orcamento', 'orcamento.css'), 'utf8');
+    expect(css).toMatch(/\.orc-seletor input\[type="file"\] \{[^}]*opacity: 0/);
+    expect(css).toMatch(/\.orc-seletor input:focus-visible \+ \.botao \{[^}]*outline/);
   });
 });
 
 describe('abrirTelaOrcamento', () => {
-  it('Worker que não carrega vira a mensagem de erro; reabrir não duplica', async () => {
+  const comWorker = async (responder: (w: { onmessage: ((e: unknown) => void) | null; onerror: (() => void) | null }) => void,
+    conferir: () => void) => {
     vi.stubGlobal('Worker', class {
+      onmessage: ((e: unknown) => void) | null = null;
       onerror: (() => void) | null = null;
-      postMessage() { queueMicrotask(() => this.onerror?.()); }
+      postMessage() { queueMicrotask(() => responder(this)); }
       terminate() {}
     });
     try {
-      const voltar = vi.fn();
       abrirTelaOrcamento(el, () => {});
-      abrirTelaOrcamento(el, voltar);
-      expect(el.querySelectorAll('h1')).toHaveLength(1);
       soltar(arquivoDxf());
-      await esperar(() => expect(el.textContent).toContain('Não consegui ler este DXF.'));
-      botao('Voltar ao início').click();
-      expect(voltar).toHaveBeenCalledTimes(1);
+      await esperar(conferir);
     } finally {
       vi.unstubAllGlobals();
     }
+  };
+
+  it('Worker que não carrega lê na própria página', async () => {
+    await comWorker((w) => w.onerror?.(), () => expect(el.textContent).toContain('DXF lido: obra.dxf'));
+    expect(el.querySelector('.orc-ficha')!.textContent).toContain('80 m de cabo BT');
+  });
+
+  it('resposta do Worker com a ficha', async () => {
+    const ficha = { ...fichaBT(), metrosBT: 77 };
+    await comWorker((w) => w.onmessage?.({ data: { ok: true, ficha } }),
+      () => expect(el.textContent).toContain('77 m de cabo BT'));
+  });
+
+  it('resposta do Worker com erro vira a mensagem', async () => {
+    await comWorker((w) => w.onmessage?.({ data: { ok: false, erro: 'x' } }),
+      () => expect(el.textContent).toContain('Não consegui ler este DXF.'));
+  });
+
+  it('reabrir não duplica e o Voltar usa o último aoVoltar', () => {
+    const voltar = vi.fn();
+    abrirTelaOrcamento(el, () => {});
+    abrirTelaOrcamento(el, voltar);
+    expect(el.querySelectorAll('h1')).toHaveLength(1);
+    botao('Voltar ao início').click();
+    expect(voltar).toHaveBeenCalledTimes(1);
   });
 });

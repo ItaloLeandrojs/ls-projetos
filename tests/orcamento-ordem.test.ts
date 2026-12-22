@@ -6,7 +6,7 @@ import type { Candidato } from '../src/orcamento/ordem.ts';
 
 // fichas e notas inventadas
 const ficha = (p: Partial<Ficha> = {}): Ficha => ({
-  classe: 'BT', trafo: false, kva: null, fases: null, postesNovos: {}, postesRetirados: 0,
+  classe: 'BT', outraClasse: null, trafo: false, kva: null, fases: null, postesNovos: {}, postesRetirados: 0,
   metrosMT: null, metrosBT: null, temRetirada: false, ...p,
 });
 const cand = (arquivo: string, p: Partial<Ficha> = {}): Candidato => ({ nota: lerNota('', arquivo), ficha: ficha(p) });
@@ -56,8 +56,8 @@ describe('ordenar', () => {
     const [r] = ordenar(nova, [cand('a.txt', {
       trafo: true, kva: 15, metrosMT: 50, metrosBT: 500, temRetirada: true, postesNovos: { '300/9': 2 },
     })]);
-    expect(PESOS).toEqual({ poste: 3, metros: 50, kva: 30, retirada: 1 });
-    expect(r.distancia).toBe(3 * 3 + 50 / 50 + 60 / 30 + 1);
+    expect(PESOS).toEqual({ poste: 3, metros: 50, kva: 30, retirada: 1, desconhecido: 0.5 });
+    expect(r.distancia).toBe(3 * 3 + 50 / 50 + 60 / 30 + 1 + 0.5); // 500 m de BT que a nova não diz
   });
 
   it('empate pelo nome do arquivo, sem mexer na lista recebida', () => {
@@ -67,7 +67,50 @@ describe('ordenar', () => {
   });
 });
 
+describe('valor desconhecido de um lado só', () => {
+  it('metros: 132 m vem antes da nota sem CABO', () => {
+    const c = [cand('a-sem.txt'), cand('b-132.txt', { metrosBT: 132 })];
+    expect(nomes(ficha({ metrosBT: 130 }), c)).toEqual(['b-132.txt', 'a-sem.txt']);
+  });
+
+  it('soma meio ponto em MT e BT, nos dois sentidos; 0 m não conta', () => {
+    const d = (nova: Partial<Ficha>, nota: Partial<Ficha>) => ordenar(ficha(nova), [cand('a.txt', nota)])[0].distancia;
+    expect(d({ metrosBT: 90 }, {})).toBe(0.5);
+    expect(d({}, { metrosMT: 90, metrosBT: 90 })).toBe(1);
+    expect(d({ metrosMT: 0 }, {})).toBe(0);
+  });
+
+  it('nova sem trafo dito: a nota sem trafo vem antes da igual com trafo', () => {
+    const c = [cand('a-com.txt', { trafo: true }), cand('b-sem.txt')];
+    expect(nomes(ficha({ trafo: null }), c)).toEqual(['b-sem.txt', 'a-com.txt']);
+  });
+});
+
+describe('segunda classe aceita', () => {
+  const nova = ficha({ outraClasse: 'MT+BT' });
+
+  it('vale como mesmo tipo, sem "tipo diferente" no motivo', () => {
+    expect(mesmoTipo(nova, ficha({ classe: 'MT+BT' }))).toBe(true);
+    expect(mesmoTipo(nova, ficha({ classe: 'MT' }))).toBe(false);
+    expect(motivo(ficha({ classe: 'MT+BT' }), nova)).toBe('MT+BT');
+    expect(motivo(ficha({ classe: 'MT' }), nova)).toBe('tipo diferente: MT');
+  });
+
+  it('a linha da obra nova mostra as duas', () => {
+    expect(motivo(nova, nova)).toBe('BT ou MT+BT');
+    const mt = ficha({ classe: 'MT', outraClasse: 'MT+BT' });
+    expect(motivo(mt, mt)).toBe('MT ou MT+BT');
+  });
+});
+
 describe('motivo', () => {
+  it('0 m só é escrito quando a obra nova tem metros', () => {
+    expect(motivo(ficha({ metrosMT: 0 }), ficha())).toBe('BT');
+    expect(motivo(ficha({ metrosMT: 0 }), ficha({ metrosMT: 0 }))).toBe('BT');
+    expect(motivo(ficha({ metrosBT: 400 }), ficha({ metrosBT: 0 }))).toBe('BT, 400 m de cabo BT (nova: 0 m)');
+    expect(motivo(ficha({ metrosMT: 0 }), ficha({ metrosMT: 50 }))).toBe('BT, 0 m de cabo MT (nova: 50 m)');
+  });
+
   it('mostra o valor da obra nova no que difere', () => {
     const f = ficha({ postesNovos: { '300/9': 3 }, metrosBT: 131 });
     const nova = ficha({ postesNovos: { '300/9': 3 }, metrosBT: 90 });

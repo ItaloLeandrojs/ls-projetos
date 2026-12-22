@@ -39,7 +39,9 @@ describe.skipIf(textos.length === 0)('orçamento parecido nas notas reais', () =
     console.log(`acham a si mesmas: ${candidatos.length - perdidas.length} de ${candidatos.length}`);
     expect(perdidas).toEqual([]);
   });
+});
 
+describe.skipIf(textos.length === 0 || listar(DXFS, '.dxf').length === 0)('orçamento parecido nos DXFs reais', () => {
   it('DXF real acha a própria nota entre as 3 primeiras', () => {
     const posicoes = listar(DXFS, '.dxf').map((nome) => {
       const numero = nome.replace(/\.dxf$/i, '');

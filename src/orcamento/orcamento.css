@@ -20,8 +20,11 @@
 #tela-orcamento .botao { height: auto; min-height: 44px; }
 #tela-orcamento .botao[aria-disabled="true"] { color: var(--texto-3); background: var(--superficie-2); border-color: var(--linha); cursor: default; }
 #tela-orcamento .orc-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
-#tela-orcamento .orc-seletor { display: grid; gap: 6px; min-width: 0; max-width: 100%; }
-#tela-orcamento input[type="file"] { max-width: 100%; min-height: 44px; font: inherit; }
+#tela-orcamento .orc-seletor { position: relative; min-width: 0; max-width: 100%; }
+#tela-orcamento .orc-seletor input[type="file"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+#tela-orcamento .orc-seletor .botao { display: inline-flex; align-items: center; }
+#tela-orcamento .orc-seletor input:focus-visible + .botao { outline: 2px solid var(--amarelo); outline-offset: 2px; }
+#tela-orcamento .orc-seletor input:disabled + .botao { color: var(--texto-3); background: var(--superficie-2); border-color: var(--linha); cursor: default; }
 #tela-orcamento summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
 #tela-orcamento summary::before { content: "+"; color: var(--texto-3); }
 #tela-orcamento details[open] > summary::before { content: "\2212"; }
