@@ -234,7 +234,7 @@ export function criarCasca(deps: DepsCasca): Casca {
   function aoTeclar(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     // o Início do LS Projetos ou a tela do mapa estão por cima: as teclas da obra não valem
-    if (body.dataset.tela === 'mapa' || body.dataset.tela === 'inicio') return;
+    if (body.dataset.tela === 'mapa' || body.dataset.tela === 'orcamento' || body.dataset.tela === 'inicio') return;
     const baseAberta = caixaBases.hasAttribute('open');
     // Esc na entrada fecha mesmo com o foco num campo ou caixa de marcar (Esc não digita nada)
     if (e.key === 'Escape' && !entrada.hidden && !baseAberta && estado.ler().projeto) { mostrarEntrada(false); return; }

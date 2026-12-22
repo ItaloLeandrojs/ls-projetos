@@ -207,6 +207,23 @@ function abrirMapa(aoVoltar: () => void, aoFalhar: () => void): void {
 
 const ERRO_MAPA_SEM_CODIGO = 'Não consegui abrir o mapa de situação. Confira a internet e recarregue a página.';
 
+// orçamento parecido: igual ao mapa, o código só é baixado quando a ferramenta abre
+function abrirOrcamento(aoVoltar: () => void, aoFalhar: () => void): void {
+  const tela = document.getElementById('tela-orcamento')!;
+  document.getElementById('entrada')!.hidden = true;
+  document.body.dataset.tela = 'orcamento';
+  import('../orcamento/tela.ts').then(({ abrirTelaOrcamento }) => abrirTelaOrcamento(tela, () => {
+    tela.hidden = true;
+    aoVoltar();
+  }), () => {
+    tela.hidden = true;
+    aoVoltar();
+    aoFalhar();
+  });
+}
+
+const ERRO_ORCAMENTO_SEM_CODIGO = 'Não consegui abrir o orçamento parecido. Confira a internet e recarregue a página.';
+
 // a casca (barra, fases, avisos, entrada e teclas) lê os estados e decide entrada ou fase só depois de a OS guardada voltar
 function montarCasca(): void {
   let casca: Casca;
@@ -215,11 +232,13 @@ function montarCasca(): void {
   // Início do LS Projetos: um cartão por ferramenta; o site sempre abre nele
   const inicio = criarInicio(document.getElementById('inicio')!, {
     aoLicencas: () => { inicio.esconder(); casca.mostrarEntrada(true); },
-    aoMapa: () => { inicio.esconder(); abrirMapa(() => irAoInicio('mapa'), () => inicio.avisarMapa(ERRO_MAPA_SEM_CODIGO)); },
+    aoMapa: () => { inicio.esconder(); abrirMapa(() => irAoInicio('mapa'), () => inicio.avisar('mapa', ERRO_MAPA_SEM_CODIGO)); },
+    aoOrcamento: () => { inicio.esconder(); abrirOrcamento(() => irAoInicio('orcamento'), () => inicio.avisar('orcamento', ERRO_ORCAMENTO_SEM_CODIGO)); },
   });
-  function irAoInicio(foco: 'licencas' | 'mapa' = 'licencas'): void {
+  function irAoInicio(foco: 'licencas' | 'mapa' | 'orcamento' = 'licencas'): void {
     document.getElementById('entrada')!.hidden = true;
     document.getElementById('tela-mapa')!.hidden = true;
+    document.getElementById('tela-orcamento')!.hidden = true;
     document.body.dataset.tela = 'inicio';
     document.querySelector('.app')!.setAttribute('inert', '');
     delete document.body.dataset.carregando;

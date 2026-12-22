@@ -1,0 +1,47 @@
+/* Tela do orçamento parecido. Tudo começa com #tela-orcamento: nada vaza para o resto do site.
+   As cores e fontes são as variáveis de src/tela/estilo.css. */
+#tela-orcamento { position: fixed; inset: 0; z-index: 40; overflow-y: auto; overflow-x: hidden; background: var(--fundo); }
+#tela-orcamento [hidden] { display: none !important; }
+#tela-orcamento .orc-miolo { max-width: 1120px; margin: 0 auto; padding: 24px 18px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+#tela-orcamento .orc-topo { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; }
+#tela-orcamento h1 { margin: 0; font: 650 26px/1.2 var(--fonte-titulo); }
+#tela-orcamento h2 { margin: 0; font: 650 18px var(--fonte-titulo); }
+#tela-orcamento h3 { margin: 0; font: 650 16px var(--fonte-titulo); overflow-wrap: anywhere; }
+#tela-orcamento h4 { margin: 0; font-size: 13px; font-weight: 650; color: var(--texto-2); }
+
+#tela-orcamento .orc-passo, #tela-orcamento .orc-obra {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px;
+  background: var(--papel); border: 1px solid var(--linha); border-radius: 10px;
+}
+#tela-orcamento .orc-situacao:empty, #tela-orcamento .orc-erro:empty, #tela-orcamento .orc-aviso:empty,
+#tela-orcamento .orc-ficha:empty, #tela-orcamento .orc-feito:empty, #tela-orcamento .orc-naolidos:empty { position: absolute; }
+#tela-orcamento .orc-erro { color: var(--vermelho); }
+#tela-orcamento .orc-aviso { font-weight: 600; }
+#tela-orcamento .botao { height: auto; min-height: 44px; }
+#tela-orcamento .botao[aria-disabled="true"] { color: var(--texto-3); background: var(--superficie-2); border-color: var(--linha); cursor: default; }
+#tela-orcamento .orc-botoes { display: flex; flex-wrap: wrap; gap: 8px; }
+#tela-orcamento .orc-seletor { display: grid; gap: 6px; min-width: 0; max-width: 100%; }
+#tela-orcamento input[type="file"] { max-width: 100%; min-height: 44px; font: inherit; }
+#tela-orcamento summary { min-height: 44px; display: flex; align-items: center; gap: 6px; cursor: pointer; font-weight: 600; }
+#tela-orcamento summary::before { content: "+"; color: var(--texto-3); }
+#tela-orcamento details[open] > summary::before { content: "\2212"; }
+#tela-orcamento ul { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+
+#tela-orcamento .orc-soltar {
+  display: grid; justify-items: center; gap: 10px; padding: 28px 16px; text-align: center;
+  border: 2px dashed var(--linha-forte); border-radius: 10px;
+}
+#tela-orcamento .orc-soltar.sobre { border-color: var(--tinta); background: var(--superficie-2); }
+
+#tela-orcamento .orc-resultado { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; justify-items: start; }
+#tela-orcamento .orc-lista { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; justify-self: stretch; }
+#tela-orcamento .orc-ficha, #tela-orcamento .orc-motivo { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; overflow-wrap: anywhere; }
+#tela-orcamento .orc-ficha { font-size: 16px; font-weight: 600; }
+#tela-orcamento .orc-numero, #tela-orcamento .orc-vazio, #tela-orcamento .orc-fase { color: var(--texto-3); }
+#tela-orcamento .orc-marca { padding: 1px 9px; font-size: 12px; font-weight: 650; color: var(--amarelo); background: var(--amarelo-fundo); border: 1px solid var(--amarelo-borda); border-radius: 99px; }
+#tela-orcamento .orc-blocos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px; }
+#tela-orcamento .orc-bloco { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+#tela-orcamento pre {
+  align-self: stretch; margin: 0; max-height: 260px; overflow: auto; padding: 10px 12px;
+  font: 13px/1.5 var(--fonte-dado); background: var(--fundo); border: 1px solid var(--linha); border-radius: var(--raio);
+}

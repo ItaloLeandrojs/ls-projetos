@@ -6,7 +6,7 @@ let el: HTMLElement;
 beforeEach(() => { document.body.innerHTML = '<section id="inicio" hidden></section>'; el = document.getElementById('inicio')!; });
 
 function montar() {
-  const deps = { aoLicencas: vi.fn(), aoMapa: vi.fn() };
+  const deps = { aoLicencas: vi.fn(), aoMapa: vi.fn(), aoOrcamento: vi.fn() };
   const ini = criarInicio(el, deps);
   return { deps, ini };
 }
@@ -16,8 +16,8 @@ describe('início do LS Projetos', () => {
   it('tem um cartão por ferramenta, na ordem, com título e etiquetas', () => {
     montar();
     const cartoes = [...el.querySelectorAll<HTMLButtonElement>('button.cartao-ferr')];
-    expect(cartoes.map((c) => c.dataset.ferramenta)).toEqual(['licencas', 'mapa']);
-    expect(cartoes.map((c) => c.querySelector('.titulo')!.textContent)).toEqual(['Licenças e autorizações', 'Mapa de situação']);
+    expect(cartoes.map((c) => c.dataset.ferramenta)).toEqual(['licencas', 'mapa', 'orcamento']);
+    expect(cartoes.map((c) => c.querySelector('.titulo')!.textContent)).toEqual(['Licenças e autorizações', 'Mapa de situação', 'Orçamento parecido']);
     const etiquetas = [...cartao('licencas').querySelectorAll('.etiquetas span')].map((s) => s.textContent);
     expect(etiquetas).toEqual(['Licença ambiental', 'Travessia SOP', 'Paralelismo SOP']);
     expect(el.querySelector('h1')!.textContent).toBe('O que vamos fazer hoje?');
@@ -30,6 +30,8 @@ describe('início do LS Projetos', () => {
     expect(deps.aoMapa).not.toHaveBeenCalled();
     cartao('mapa').click();
     expect(deps.aoMapa).toHaveBeenCalledTimes(1);
+    cartao('orcamento').click();
+    expect(deps.aoOrcamento).toHaveBeenCalledTimes(1);
   });
 
   it('mostrar tira o hidden e põe o foco no primeiro cartão; esconder volta o hidden', () => {
@@ -44,10 +46,10 @@ describe('início do LS Projetos', () => {
     expect(el.querySelector('button h2, button h1')).toBeNull();
   });
 
-  it('avisarMapa põe um alerta no cartão do mapa, sem repetir', () => {
+  it('avisar põe um alerta no cartão da ferramenta, sem repetir', () => {
     const { ini } = montar();
-    ini.avisarMapa('Sem internet.');
-    ini.avisarMapa('Sem internet de novo.');
+    ini.avisar('mapa', 'Sem internet.');
+    ini.avisar('mapa', 'Sem internet de novo.');
     const alertas = el.querySelectorAll('[role="alert"]');
     expect(alertas.length).toBe(1);
     expect(alertas[0].textContent).toBe('Sem internet de novo.');
@@ -63,6 +65,6 @@ describe('faixa de ferramentas rápidas', () => {
     expect(faixa.querySelector('h2')!.textContent).toBe('Ferramentas rápidas');
     expect(el.querySelector('.cartoes-ferr')!.compareDocumentPosition(faixa) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(faixa.querySelector('h3')!.textContent).toBe('Coordenada → Google Earth');
-    expect(el.querySelectorAll('button.cartao-ferr')).toHaveLength(2);
+    expect(el.querySelectorAll('button.cartao-ferr')).toHaveLength(3);
   });
 });

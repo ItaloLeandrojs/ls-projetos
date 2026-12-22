@@ -1,0 +1,241 @@
+// @vitest-environment happy-dom
+// Tela do "Orçamento parecido". Notas e desenho inventados (tests/dados/orcamento/).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { decodificarTxt, type Biblioteca, type ArquivoTxt } from '../src/orcamento/biblioteca.ts';
+import { fichaDoArquivoDxf } from '../src/orcamento/ficha-dxf.ts';
+import type { Ficha } from '../src/orcamento/ficha.ts';
+import { lerNota, textoParaCopiar } from '../src/orcamento/nota.ts';
+import { abrirTelaOrcamento, montarTela, type DepsTela } from '../src/orcamento/tela.ts';
+
+const dados = join(process.cwd(), 'tests', 'dados', 'orcamento');
+const bytes = (n: string) => new Uint8Array(readFileSync(join(dados, n)));
+const txt = (n: string): ArquivoTxt => ({ nome: n, texto: decodificarTxt(bytes(n)) });
+const NOTAS = ['bt-retirada.txt', 'bt-simples.txt', 'mt-bt.txt', 'mt-trafo.txt', 'nao-e-nota.txt'].map(txt);
+const fichaBT = (): Ficha => fichaDoArquivoDxf(bytes('obra-inventada.dxf'));
+const pasta = (arquivos: ArquivoTxt[] = NOTAS) => ({ nome: 'Notas inventadas', arquivos });
+
+let el: HTMLElement;
+beforeEach(() => { document.body.innerHTML = '<section id="tela-orcamento"></section>'; el = document.getElementById('tela-orcamento')!; });
+
+function montar(bib: Partial<Biblioteca> = {}, lerDxf: DepsTela['lerDxf'] = async () => fichaBT()) {
+  const deps = {
+    biblioteca: {
+      temPasta: () => true,
+      escolherPasta: vi.fn(async () => pasta()),
+      pastaLembrada: vi.fn(async () => null),
+      lerPastaLembrada: vi.fn(async () => pasta()),
+      lerArquivos: vi.fn(async () => NOTAS),
+      ...bib,
+    } as Biblioteca,
+    lerDxf: vi.fn(lerDxf),
+    aoVoltar: vi.fn(),
+  };
+  montarTela(el, deps);
+  return deps;
+}
+
+const botao = (rotulo: string) => [...el.querySelectorAll('button')].find((b) => b.textContent === rotulo && !b.closest('[hidden]'))!;
+const esperar = (f: () => void) => vi.waitFor(f);
+const escolher = async () => {
+  await esperar(() => expect(botao('Escolher a pasta das notas').getAttribute('aria-disabled')).toBe('false'));
+  botao('Escolher a pasta das notas').click();
+  await esperar(() => expect(el.textContent).toContain('Pasta: Notas inventadas'));
+};
+const arquivoDxf = (nome = 'obra.dxf') => new File([bytes('obra-inventada.dxf')], nome);
+function soltar(arquivo: File, onde = '.orc-soltar'): Event {
+  const ev = new Event('drop', { bubbles: true, cancelable: true });
+  Object.defineProperty(ev, 'dataTransfer', { value: { files: [arquivo] } });
+  el.querySelector(onde)!.dispatchEvent(ev);
+  return ev;
+}
+const artigos = () => [...el.querySelectorAll('article')];
+const nomes = () => artigos().map((a) => a.querySelector('h3')!.textContent);
+
+describe('dados inventados', () => {
+  it('o DXF dá ficha BT e a nota BT parecida vem em 1º', async () => {
+    expect(fichaBT()).toMatchObject({ classe: 'BT', metrosBT: 80, postesNovos: { '300/9': 2 } });
+    montar();
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(nomes()[0]).toBe('bt-simples.txt'));
+  });
+});
+
+describe('tela do orçamento parecido', () => {
+  it('escolher pasta e soltar DXF mostra 3 resultados', async () => {
+    montar();
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(3));
+    expect(el.textContent).toContain('4 obras');
+    expect(el.textContent).toContain('1 arquivo não lido');
+    expect(el.querySelector('.orc-naolidos li')!.textContent).toBe('nao-e-nota.txt');
+    expect(el.textContent).not.toContain('café');
+    const nota = lerNota(txt('bt-simples.txt').texto, 'bt-simples.txt');
+    expect(artigos()[0].querySelector('.orc-bloco pre')!.textContent).toBe(textoParaCopiar(nota.itens.estrutura));
+    expect(artigos()[0].textContent).toContain('Orçamento 0059000101');
+    expect(artigos()[0].textContent).toContain('fase ?');
+  });
+
+  it('Ver mais mostra o resto, com a marca de tipo diferente uma vez só', async () => {
+    montar();
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(3));
+    botao('Ver mais').click();
+    expect(artigos()).toHaveLength(4);
+    expect(botao('Ver mais')).toBeUndefined();
+    expect(artigos()[3].textContent!.match(/tipo diferente/g)).toHaveLength(1);
+  });
+
+  it('copiar', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    montar();
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(3));
+    const bloco = artigos()[0].querySelector('.orc-bloco')!;
+    bloco.querySelector('button')!.click();
+    expect(writeText).toHaveBeenCalledWith(bloco.querySelector('pre')!.textContent);
+    writeText.mockRejectedValueOnce(new Error('não'));
+    bloco.querySelector('button')!.click();
+    await esperar(() => expect(el.textContent).toContain('Não consegui copiar sozinho: selecione o texto e use Ctrl+C.'));
+  });
+
+  it('DXF sem rede e sem poste novo: aviso, sem lista; com poste novo, lista', async () => {
+    let ficha: Ficha = { ...fichaBT(), classe: 'nenhuma', postesNovos: {} };
+    montar({}, async () => ficha);
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.textContent).toContain('O DXF não tem rede nova nem poste novo marcado com (1). Confira o desenho.'));
+    expect(artigos()).toHaveLength(0);
+    ficha = { ...ficha, postesNovos: { '300/9': 2 } };
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(3));
+    expect(el.textContent).not.toContain('O DXF não tem rede nova');
+  });
+
+  it('DXF antes da pasta: pede a pasta e mostra o resultado quando ela chega', async () => {
+    const deps = montar();
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.textContent).toContain('Escolha a pasta das notas no passo 1'));
+    await escolher();
+    expect(artigos()).toHaveLength(3);
+    expect(deps.lerDxf).toHaveBeenCalledTimes(1);
+  });
+
+  it('dois DXFs: vale o último', async () => {
+    const respostas: ((f: Ficha) => void)[] = [];
+    montar({}, () => new Promise<Ficha>((ok) => respostas.push(ok)));
+    await escolher();
+    soltar(arquivoDxf('primeiro.dxf'));
+    await esperar(() => expect(respostas).toHaveLength(1));
+    soltar(arquivoDxf('segundo.dxf'));
+    await esperar(() => expect(respostas).toHaveLength(2));
+    respostas[1](fichaBT());
+    await esperar(() => expect(artigos()).toHaveLength(3));
+    respostas[0]({ ...fichaBT(), classe: 'nenhuma', postesNovos: {} });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(artigos()).toHaveLength(3);
+  });
+
+  it('erro na leitura do DXF vira alerta', async () => {
+    montar({}, async () => { throw new Error('x'); });
+    soltar(arquivoDxf());
+    await esperar(() => expect([...el.querySelectorAll('[role="alert"]')].map((a) => a.textContent))
+      .toContain('Não consegui ler este DXF. Confira se é o DXF do projeto e solte de novo.'));
+    expect(el.textContent).not.toContain('Lendo o DXF…');
+  });
+
+  it('arquivo solto fora da área não sai da página nem é lido', () => {
+    const deps = montar();
+    expect(soltar(arquivoDxf(), 'h1').defaultPrevented).toBe(true);
+    expect(deps.lerDxf).not.toHaveBeenCalled();
+  });
+
+  it('pasta sumiu', async () => {
+    montar({ pastaLembrada: async () => ({ nome: 'Antiga' }), lerPastaLembrada: async () => 'sumiu' });
+    await esperar(() => expect(el.textContent).toContain('Não consegui abrir a pasta Antiga. Escolha a pasta de novo.'));
+    expect(botao('Escolher a pasta das notas')).toBeDefined();
+    expect(botao('Ler de novo')).toBeUndefined();
+  });
+
+  it('pasta sem licença: dá para escolher ou ler de novo', async () => {
+    const ler = vi.fn<Biblioteca['lerPastaLembrada']>().mockResolvedValueOnce('sem-licenca').mockResolvedValue(pasta());
+    montar({ pastaLembrada: async () => ({ nome: 'Notas inventadas' }), lerPastaLembrada: ler });
+    await esperar(() => expect(el.textContent).toContain('Escolha a pasta de novo.'));
+    expect(botao('Escolher a pasta das notas')).toBeDefined();
+    botao('Ler de novo').click();
+    await esperar(() => expect(el.textContent).toContain('Pasta: Notas inventadas, 4 obras'));
+    expect(botao('Trocar pasta')).toBeDefined();
+  });
+
+  it('cancelar a escolha não muda nada; outra falha mostra a mensagem', async () => {
+    const escolherPasta = vi.fn<Biblioteca['escolherPasta']>()
+      .mockRejectedValueOnce(new DOMException('cancelou', 'AbortError'))
+      .mockRejectedValueOnce(new Error('falhou'));
+    montar({ escolherPasta });
+    await esperar(() => expect(botao('Escolher a pasta das notas').getAttribute('aria-disabled')).toBe('false'));
+    const antes = el.textContent;
+    botao('Escolher a pasta das notas').click();
+    botao('Escolher a pasta das notas').click();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(escolherPasta).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toBe(antes);
+    botao('Escolher a pasta das notas').click();
+    await esperar(() => expect(el.textContent).toContain('Não consegui abrir a pasta. Escolha a pasta de novo.'));
+  });
+
+  it('pasta sem nota legível pede outra', async () => {
+    montar({ escolherPasta: async () => pasta([txt('nao-e-nota.txt')]) });
+    await escolher();
+    expect(el.textContent).toContain('Não achei nota com ESTRUTURA');
+  });
+
+  it('sem showDirectoryPicker usa o seletor de .txt; montar de novo não duplica; Voltar chama aoVoltar', async () => {
+    const deps = montar({ temPasta: () => false });
+    montarTela(el, deps);
+    expect(el.querySelectorAll('h1')).toHaveLength(1);
+    const input = el.querySelector<HTMLInputElement>('input[accept=".txt"]')!;
+    expect(input.multiple).toBe(true);
+    await esperar(() => expect(input.disabled).toBe(false));
+    Object.defineProperty(input, 'files', { value: [new File(['x'], 'a.txt')], configurable: true });
+    input.dispatchEvent(new Event('change'));
+    await esperar(() => expect(el.textContent).toContain('4 obras'));
+    botao('Voltar ao início').click();
+    expect(deps.aoVoltar).toHaveBeenCalledTimes(1);
+  });
+
+  it('Ler de novo sem pasta lembrada (navegador sem IndexedDB) pede a escolha', async () => {
+    montar();
+    await escolher();
+    botao('Ler de novo').click();
+    await esperar(() => expect(el.textContent).toContain('Não consegui abrir a pasta. Escolha a pasta de novo.'));
+    expect(botao('Escolher a pasta das notas')).toBeDefined();
+  });
+});
+
+describe('abrirTelaOrcamento', () => {
+  it('Worker que não carrega vira a mensagem de erro; reabrir não duplica', async () => {
+    vi.stubGlobal('Worker', class {
+      onerror: (() => void) | null = null;
+      postMessage() { queueMicrotask(() => this.onerror?.()); }
+      terminate() {}
+    });
+    try {
+      const voltar = vi.fn();
+      abrirTelaOrcamento(el, () => {});
+      abrirTelaOrcamento(el, voltar);
+      expect(el.querySelectorAll('h1')).toHaveLength(1);
+      soltar(arquivoDxf());
+      await esperar(() => expect(el.textContent).toContain('Não consegui ler este DXF.'));
+      botao('Voltar ao início').click();
+      expect(voltar).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
