@@ -253,6 +253,19 @@ describe('tela do orçamento parecido', () => {
     expect(artigos()[0].querySelector('details pre')!.getAttribute('tabindex')).toBe('0');
   });
 
+  it('ligação trifásica traz o lembrete dos 37,5 kW; monofásica não', async () => {
+    let ligacao: Ficha['ligacao'] = 3;
+    montar({}, async () => ({ ...fichaBT(), ligacao }));
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.querySelector('.orc-ficha')!.textContent).toContain('ligação trifásica'));
+    expect(el.querySelector('.orc-ficha')!.textContent).not.toContain('fase ?');
+    expect(el.textContent).toContain('37,5 kW');
+    ligacao = 1;
+    soltar(arquivoDxf());
+    await esperar(() => expect(el.querySelector('.orc-ficha')!.textContent).toContain('ligação monofásica'));
+    expect(el.textContent).not.toContain('37,5 kW');
+  });
+
   it('obra nova sem trafo dito mostra "trafo ?"', async () => {
     let trafo: boolean | null = null;
     montar({}, async () => ({ ...fichaBT(), trafo }));

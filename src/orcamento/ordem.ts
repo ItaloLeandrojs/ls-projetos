@@ -6,12 +6,18 @@ export interface Candidato { nota: NotaOrcamento; ficha: Ficha }
 export interface Resultado extends Candidato { mesmoTipo: boolean; distancia: number; motivo: string }
 
 // Conferidos nas notas reais em 21/12/2026. poste e retirada: pontos; metros e kva: passo que vale 1 ponto;
+// estrutura: pontos por unidade (22/12/2026; pesa menos que o poste, que já conta a maior parte da obra);
 // desconhecido: pontos quando só um lado diz os metros (acima de 0) ou a nota tem trafo e a obra nova não diz.
-export const PESOS = { poste: 3, metros: 50, kva: 30, retirada: 1, desconhecido: 0.5 };
+export const PESOS = { poste: 3, metros: 50, kva: 30, retirada: 1, estrutura: 0.5, desconhecido: 0.5 };
 
 const difere = <T>(a: T | null, b: T | null): boolean => a !== null && b !== null && a !== b;
-const chaves = (a: Ficha, b: Ficha): string[] => [...new Set([...Object.keys(a.postesNovos), ...Object.keys(b.postesNovos)])]
+type Contagem = Record<string, number>;
+const chaves = (a: Contagem, b: Contagem): string[] => [...new Set([...Object.keys(a), ...Object.keys(b)])]
   .sort((x, y) => x.localeCompare(y, 'pt-BR', { numeric: true }));
+
+// quantas unidades mudam entre as duas contagens
+const diferenca = (a: Contagem, b: Contagem): number => chaves(a, b).reduce((s, k) => s + Math.abs((a[k] ?? 0) - (b[k] ?? 0)), 0);
+const dizEstrutura = (nova: Ficha): boolean => Object.keys(nova.estruturas).length > 0;
 
 const mesmaClasse = (nova: Ficha, nota: Ficha): boolean => nota.classe === nova.classe || nota.classe === nova.outraClasse;
 
@@ -26,8 +32,8 @@ function distancia(nova: Ficha, f: Ficha): number {
   const passos = (a: number | null, b: number | null, passo: number) => (a === null || b === null ? 0 : Math.abs(a - b) / passo);
   const metros = (a: number | null, b: number | null) =>
     ((a === null) !== (b === null) && (a ?? b)! > 0 ? PESOS.desconhecido : passos(a, b, PESOS.metros));
-  const postes = chaves(nova, f).reduce((s, k) => s + Math.abs((nova.postesNovos[k] ?? 0) - (f.postesNovos[k] ?? 0)), 0);
-  return PESOS.poste * postes
+  return PESOS.poste * diferenca(nova.postesNovos, f.postesNovos)
+    + (dizEstrutura(nova) ? PESOS.estrutura * diferenca(nova.estruturas, f.estruturas) : 0)
     + metros(nova.metrosBT, f.metrosBT)
     + metros(nova.metrosMT, f.metrosMT)
     + (nova.trafo === null && f.trafo ? PESOS.desconhecido : 0)
@@ -53,11 +59,19 @@ export function motivo(f: Ficha, nova: Ficha): string {
     partes.push(`${f.fases} ${f.fases === 1 ? 'fase' : 'fases'}` + (difere(f.fases, nova.fases) ? ` (nova: ${nova.fases})` : ''));
   }
 
-  for (const k of chaves(f, nova)) {
+  for (const k of chaves(f.postesNovos, nova.postesNovos)) {
     const tem = f.postesNovos[k] ?? 0, daNova = nova.postesNovos[k] ?? 0;
     const nome = k.replace('.', ',');
     if (tem) partes.push(`${tem} ${tem === 1 ? 'poste' : 'postes'} ${nome}` + (tem === daNova ? '' : ` (nova: ${daNova})`));
     else if (daNova) partes.push(`sem poste ${nome} (nova: ${daNova})`);
+  }
+
+  if (dizEstrutura(nova)) {
+    for (const k of chaves(f.estruturas, nova.estruturas)) {
+      const tem = f.estruturas[k] ?? 0, daNova = nova.estruturas[k] ?? 0;
+      if (tem) partes.push(`${tem} ${k}` + (tem === daNova ? '' : ` (nova: ${daNova})`));
+      else if (daNova) partes.push(`sem ${k} (nova: ${daNova})`);
+    }
   }
 
   // compara já arredondado, para não mostrar "(nova: 90 m)" ao lado de 90 m

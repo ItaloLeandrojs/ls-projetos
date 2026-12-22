@@ -51,5 +51,5 @@ describe.skipIf(textos.length === 0 || listar(DXFS, '.dxf').length === 0)('orça
     });
     posicoes.forEach((p, i) => console.log(`DXF ${i + 1}: posição ${p.posicao}, mesmo tipo ${p.mesmoTipo ? 'sim' : 'não'}`));
     expect(posicoes.map((p) => p.posicao >= 1 && p.posicao <= 3 && p.mesmoTipo)).toEqual(posicoes.map(() => true));
-  });
+  }, 60_000);
 });

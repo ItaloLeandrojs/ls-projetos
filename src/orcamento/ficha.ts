@@ -11,6 +11,8 @@ export interface Ficha {
   trafo: boolean | null;          // null = não dá para saber
   kva: number | null;
   fases: 1 | 2 | 3 | null;
+  ligacao: 1 | 2 | 3 | null;      // fases pedidas pelo cliente (só o DXF diz); não separa as notas
+  estruturas: Record<string, number>; // novas, nome curto: 'MB3', 'N3.3', 'S2C'; vazio na obra nova = o desenho não diz
   postesNovos: Record<string, number>; // chave normalizada '300/9', '150/10.5'
   postesRetirados: number;
   metrosMT: number | null;        // null = desconhecido
@@ -30,7 +32,7 @@ const CABOS_BT = ['330993', '330994', '330757', '330786'];
 // Cabo de MT no material: código de 6 dígitos começando com 310.
 const CABO_MT = /^310\d{3}(?!\d)/;
 // Poste novo desta altura para cima sugere MT, abaixo sugere BT: não define a classe, só abre a MT+BT.
-// Trafo novo é MT e BT. 21/12/2026: conferido nas notas reais, a confirmar com o Italo.
+// Trafo novo é MT; só vira MT+BT com extensão de BT: a S2B e a SPCXDT do próprio trafo não contam (Italo, 22/12/2026).
 const ALTURA_POSTE_MT = 10;
 // item de retirada escrito no próprio nome: "RET ...", "RETIRADA ...", "RETIRAA ..."
 const NOME_RETIRADO = /^(RET |RETIRA)/;
@@ -48,6 +50,13 @@ const TR_DXF = /(?<![A-Z])(?:SP)?TR(?:AFO)?\s*-?\s*(\d+(?:[.,]\d+)?)/i;
 // dígito de fase da etiqueta (1) de cabo: P2AN004, 2AN004; o X de "2xAM050T" é quantidade de cabo, não conta
 const FASE_DXF = /^(?:\(1\)|\/1\/)\s*[A-Z]?([123])(?![xX])[A-Z]{1,3}\d{3}/;
 
+// 'LIGAÇÃO TRIFÁSICO', 'LIGAÇÃO NOVA MONOFÁSICA'
+const LIGACAO_DXF = /LIGACAO\s+(?:NOVA\s+)?(MONO|BI|TRI)FASIC/;
+const FASES_LIGACAO = { MONO: 1, BI: 2, TRI: 3 } as const;
+// Nome da estrutura sem o cabo (CAA1/0), sem o sufixo (_S) e sem a quantidade; trafo e acessórios ficam fora.
+const ESTRUTURA = /^(?:(\d)X)?((?:MB|M|N|B)[1-4](?:\.[1-4])?(?:C(?![A-Z]))?|S[1-4][A-Z])(?![0-9])/;
+const EXISTENTE = /_E$/;
+
 const norm = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toUpperCase();
 const numero = (s: string): number => parseFloat(s.replace(',', '.'));
 const classeDe = (mt: boolean, bt: boolean): Classe => (mt && bt ? 'MT+BT' : mt ? 'MT' : bt ? 'BT' : 'nenhuma');
@@ -58,6 +67,15 @@ const somar = (itens: ItemNota[]): number => itens.reduce((s, i) => s + i.qtd, 0
 export function chavePoste(s: string): string | null {
   const m = POSTE.exec(s.trim());
   return m ? `${m[1]}/${m[2].replace(',', '.')}` : null;
+}
+
+function contarEstruturas(itens: [nome: string, qtd: number][]): Record<string, number> {
+  const r: Record<string, number> = {};
+  for (const [nome, qtd] of itens) {
+    const m = EXISTENTE.test(norm(nome)) ? null : ESTRUTURA.exec(norm(nome));
+    if (m) r[m[2]] = (r[m[2]] ?? 0) + qtd * Number(m[1] ?? 1);
+  }
+  return r;
 }
 
 const retirado = (i: ItemNota): boolean => i.retirada || NOME_RETIRADO.test(norm(i.nome));
@@ -82,10 +100,12 @@ export function fichaDaNota(n: NotaOrcamento): Ficha {
   const fica = (l: ItemNota[]) => l.filter((i) => !retirado(i));
   const estrutura = fica(n.itens.estrutura), material = fica(n.itens.material), maoDeObra = fica(n.itens.maoDeObra);
 
-  let mt = false, bt = false;
+  const trafo = estrutura.some((i) => ESTRUTURA_TRAFO.test(norm(i.nome))) || material.some((i) => MATERIAL_TRAFO.test(norm(i.nome)));
+  let mt = trafo, bt = false;
   for (const i of estrutura) {
     const nome = norm(i.nome);
-    if (ESTRUTURA_BT.test(nome)) bt = true;
+    // com trafo, estrutura de BT não prova extensão: quem prova é poste ou cabo de BT
+    if (ESTRUTURA_BT.test(nome)) bt ||= !trafo;
     else if (ESTRUTURA_MT.test(nome)) mt = true;
   }
   for (const i of maoDeObra) {
@@ -98,7 +118,6 @@ export function fichaDaNota(n: NotaOrcamento): Ficha {
   if (nomeia(/^CABO\s*MT\b/) || material.some(caboDeMT)) mt = true;
   if (nomeia(/^CABO\s*BT\b/) || material.some(caboDeBT)) bt = true;
 
-  const trafo = estrutura.some((i) => ESTRUTURA_TRAFO.test(norm(i.nome))) || material.some((i) => MATERIAL_TRAFO.test(norm(i.nome)));
   const kva = [
     ...material.map((i) => KVA_MATERIAL.exec(norm(i.nome))),
     ...estrutura.map((i) => KVA_ESTRUTURA.exec(norm(i.nome))),
@@ -119,6 +138,8 @@ export function fichaDaNota(n: NotaOrcamento): Ficha {
     trafo,
     kva: kva ? numero(kva[1]) : null,
     fases: unico(estrutura.flatMap((i) => FASES_NA_NOTA[norm(i.nome)] ?? [])),
+    ligacao: null,
+    estruturas: contarEstruturas(estrutura.map((i) => [i.nome, i.qtd])),
     postesNovos,
     postesRetirados: somar(postesFora),
     ...metrosDaNota(maoDeObra, material, classe),
@@ -152,8 +173,16 @@ export function fichaDoDxf(d: DxfGeo, r: Rede): Ficha {
 
   const etiquetas = [...linhas, ...limpo.cotas.flatMap((c) => c.modelo.split(/\\P/i).map((l) => l.trim()))];
 
+  // cada marca (1), (2), (3) vale até a próxima: '(1)600/12 MB3 TR15', 'S2B (1)N3C'
+  const novas = linhas.flatMap((l) => l.split(/(?=\(\d\))/)).filter((p) => TEXTO_NOVO.test(p));
+  const estruturas = contarEstruturas(novas.flatMap((p) => p.replace(TEXTO_NOVO, '').split(/\s+|\^I/).map((n): [string, number] => [n, 1])));
+  const ligacao = unico(linhas.flatMap((l) => {
+    const m = LIGACAO_DXF.exec(norm(l));
+    return m ? [FASES_LIGACAO[m[1] as keyof typeof FASES_LIGACAO]] : [];
+  }));
+
   const comTrafo = trafos.length > 0;
-  const classe = classeDe(mt.length > 0 || comTrafo, bt.length > 0 || comTrafo);
+  const classe = classeDe(mt.length > 0 || comTrafo, bt.length > 0);
   const alturas = Object.keys(postesNovos).map((k) => Number(k.split('/')[1]));
   const outraMTeBT = (classe === 'BT' && alturas.some((a) => a >= ALTURA_POSTE_MT))
     || (classe === 'MT' && alturas.some((a) => a < ALTURA_POSTE_MT));
@@ -164,6 +193,8 @@ export function fichaDoDxf(d: DxfGeo, r: Rede): Ficha {
     trafo: trafos.length ? true : null,
     kva: kva ? numero(kva[1]) : null,
     fases: unico(etiquetas.flatMap((t) => { const m = FASE_DXF.exec(t); return m ? [Number(m[1]) as 1 | 2 | 3] : []; })),
+    ligacao,
+    estruturas,
     postesNovos,
     postesRetirados,
     metrosMT: metros(mt),

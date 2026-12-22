@@ -15,6 +15,9 @@ export interface DepsTela { biblioteca: Biblioteca; lerDxf(bytes: Uint8Array): P
 const ERRO_DXF = 'Não consegui ler este DXF. Confira se é o DXF do projeto e solte de novo.';
 const SEM_REDE = 'O DXF não tem rede nova nem poste novo marcado com (1). Confira o desenho.';
 const ERRO_COPIA = 'Não consegui copiar sozinho: selecione o texto e use Ctrl+C.';
+// Regra do Italo (22/12/2026): só ligação nova; acréscimo de carga o cliente já paga. A carga não vem no DXF.
+const LEMBRETE_TRIFASICA = 'Ligação trifásica: se for ligação nova com carga até 37,5 kW, o cliente custeia uma fase. Confira a carga no pedido.';
+const LIGACAO = { 1: 'ligação monofásica', 2: 'ligação bifásica', 3: 'ligação trifásica' } as const;
 const BLOCOS: [Secao, string][] = [['estrutura', 'Estrutura'], ['material', 'Material'], ['maoDeObra', 'Mão de obra']];
 
 const plural = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
@@ -220,6 +223,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   // ---------- resultado ----------
   const resumo = h('p', { class: 'orc-ficha' });
   const aviso = h('p', { class: 'orc-aviso', 'aria-live': 'polite' });
+  const lembrete = h('p', { class: 'orc-aviso', 'aria-live': 'polite' });
   const lista = h('div', { class: 'orc-lista' });
   const verMais = botao('Ver mais', () => {
     const antes = lista.children.length;
@@ -281,10 +285,11 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     resultados = [];
     lista.replaceChildren();
     resumo.replaceChildren();
-    aviso.textContent = '';
+    aviso.textContent = lembrete.textContent = '';
     verMais.hidden = true;
     if (!ficha) return;
-    resumo.append(h('span', {}, `Obra nova: ${motivo(ficha, ficha)}`), ...[trafoDesconhecido(ficha), faseDesconhecida(ficha)].filter((x) => x !== null));
+    resumo.append(h('span', {}, `Obra nova: ${motivo(ficha, ficha)}${ficha.ligacao ? `, ${LIGACAO[ficha.ligacao]}` : ''}`), ...[trafoDesconhecido(ficha), ficha.ligacao ? null : faseDesconhecida(ficha)].filter((x) => x !== null));
+    if (ficha.ligacao === 3) lembrete.textContent = LEMBRETE_TRIFASICA;
     if (ficha.classe === 'nenhuma' && !Object.keys(ficha.postesNovos).length) aviso.textContent = SEM_REDE;
     else if (!candidatos) aviso.textContent = ocupado ? 'Lendo a pasta…' : 'Escolha a pasta das notas no passo 1 para ver as obras parecidas.';
     else {
@@ -298,7 +303,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     h('section', { class: 'orc-passo' }, h('h2', {}, '1. Biblioteca'), dica, situacao, erroPasta,
       h('div', { class: 'orc-botoes' }, ...botoes, caixaSeletor), naoLidos),
     h('section', { class: 'orc-passo' }, h('h2', {}, '2. Obra nova'), area, andamento, erroDxf),
-    h('section', { class: 'orc-resultado', 'aria-label': 'Obras parecidas' }, resumo, aviso, lista, verMais)));
+    h('section', { class: 'orc-resultado', 'aria-label': 'Obras parecidas' }, resumo, aviso, lembrete, lista, verMais)));
 
   verMais.hidden = true;
   travar(true);

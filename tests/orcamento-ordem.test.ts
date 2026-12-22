@@ -6,7 +6,7 @@ import type { Candidato } from '../src/orcamento/ordem.ts';
 
 // fichas e notas inventadas
 const ficha = (p: Partial<Ficha> = {}): Ficha => ({
-  classe: 'BT', outraClasse: null, trafo: false, kva: null, fases: null, postesNovos: {}, postesRetirados: 0,
+  classe: 'BT', outraClasse: null, trafo: false, kva: null, fases: null, ligacao: null, estruturas: {}, postesNovos: {}, postesRetirados: 0,
   metrosMT: null, metrosBT: null, temRetirada: false, ...p,
 });
 const cand = (arquivo: string, p: Partial<Ficha> = {}): Candidato => ({ nota: lerNota('', arquivo), ficha: ficha(p) });
@@ -56,7 +56,7 @@ describe('ordenar', () => {
     const [r] = ordenar(nova, [cand('a.txt', {
       trafo: true, kva: 15, metrosMT: 50, metrosBT: 500, temRetirada: true, postesNovos: { '300/9': 2 },
     })]);
-    expect(PESOS).toEqual({ poste: 3, metros: 50, kva: 30, retirada: 1, desconhecido: 0.5 });
+    expect(PESOS).toEqual({ poste: 3, metros: 50, kva: 30, retirada: 1, estrutura: 0.5, desconhecido: 0.5 });
     expect(r.distancia).toBe(3 * 3 + 50 / 50 + 60 / 30 + 1 + 0.5); // 500 m de BT que a nova não diz
   });
 
@@ -83,6 +83,27 @@ describe('valor desconhecido de um lado só', () => {
   it('nova sem trafo dito: a nota sem trafo vem antes da igual com trafo', () => {
     const c = [cand('a-com.txt', { trafo: true }), cand('b-sem.txt')];
     expect(nomes(ficha({ trafo: null }), c)).toEqual(['b-sem.txt', 'a-com.txt']);
+  });
+});
+
+describe('estruturas', () => {
+  const nova = ficha({ estruturas: { S2N: 7, M3: 1 } });
+
+  it('meio ponto por unidade que muda, e o motivo mostra', () => {
+    const [r] = ordenar(nova, [cand('a.txt', { estruturas: { S2N: 5, S2C: 1 } })]);
+    expect(r.distancia).toBe(0.5 * 4);
+    expect(r.motivo).toBe('BT, sem M3 (nova: 1), 1 S2C (nova: 0), 5 S2N (nova: 7)');
+    expect(motivo(nova, nova)).toBe('BT, 1 M3, 7 S2N');
+  });
+
+  it('desempata obras com os mesmos postes', () => {
+    const c = [cand('a.txt', { estruturas: { S2C: 8 } }), cand('b.txt', { estruturas: { S2N: 7, M3: 1 } })];
+    expect(nomes(nova, c)).toEqual(['b.txt', 'a.txt']);
+  });
+
+  it('desenho sem nome de estrutura: não pesa nem aparece', () => {
+    const [r] = ordenar(ficha(), [cand('a.txt', { estruturas: { S2N: 5 } })]);
+    expect([r.distancia, r.motivo]).toEqual([0, 'BT']);
   });
 });
 
