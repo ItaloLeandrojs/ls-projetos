@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { lerNota, textoParaCopiar } from '../src/orcamento/nota.ts';
+import { lerNota, textoDaNota, textoParaCopiar } from '../src/orcamento/nota.ts';
 
 // Notas inventadas.
 const nota = (linhas: string[]) => lerNota(linhas.join('\r\n'), 'nota.txt');
@@ -152,6 +152,15 @@ describe('lerNota, revisão final', () => {
       expect(n.itens.estrutura).toEqual([item('N1', 1, null, true)]);
       expect(n.naoLidas).toEqual([]);
     }
+  });
+});
+
+describe('textoDaNota', () => {
+  it('uma parte embaixo da outra, com a retirada dentro da parte; lida de novo, dá os mesmos itens', () => {
+    const nota = lerNota('ESTRUTURA:\nN3 - 1 OK\nRETIRADA:\nN1 - 2\nMÃO DE OBRA\nCABO - 9,5 3000000000', 'a');
+    const texto = textoDaNota(nota.itens);
+    expect(texto).toBe('ESTRUTURA:\nN3 - 1\nRETIRADA:\nN1 - 2\n\nMATERIAL:\n\nMÃO DE OBRA:\nCABO - 9,5 - 3000000000');
+    expect(lerNota(texto, 'a').itens).toEqual(nota.itens);
   });
 });
 

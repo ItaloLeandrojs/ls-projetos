@@ -18,6 +18,7 @@ export interface Ficha {
   metrosMT: number | null;        // null = desconhecido
   metrosBT: number | null;
   temRetirada: boolean;
+  cidade?: string | null;         // do carimbo do DXF; decide a mão de obra A ou B
 }
 
 // Classe pela estrutura (Italo, 21/12/2026). Comparação sem acento e em maiúsculas; BT é testado antes (SPTR, SPALÇA).

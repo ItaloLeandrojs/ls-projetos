@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodificarTxt, type Biblioteca, type ArquivoTxt } from '../src/orcamento/biblioteca.ts';
 import { fichaDoArquivoDxf } from '../src/orcamento/ficha-dxf.ts';
 import type { Ficha } from '../src/orcamento/ficha.ts';
-import { lerNota, textoParaCopiar } from '../src/orcamento/nota.ts';
+import { lerNota, textoDaNota } from '../src/orcamento/nota.ts';
 import { abrirTelaOrcamento, montarTela, type DepsTela } from '../src/orcamento/tela.ts';
 
 const dados = join(process.cwd(), 'tests', 'dados', 'orcamento');
@@ -74,7 +74,7 @@ describe('tela do orçamento parecido', () => {
     expect(el.querySelector('.orc-naolidos li')!.textContent).toBe('nao-e-nota.txt');
     expect(el.textContent).not.toContain('café');
     const nota = lerNota(txt('bt-simples.txt').texto, 'bt-simples.txt');
-    expect(artigos()[0].querySelector('.orc-bloco pre')!.textContent).toBe(textoParaCopiar(nota.itens.estrutura));
+    expect(artigos()[0].querySelector('textarea')!.value).toBe(textoDaNota(nota.itens));
     expect(artigos()[0].textContent).toContain('Orçamento 0059000101');
     expect(artigos()[0].textContent).toContain('fase ?');
   });
@@ -108,11 +108,21 @@ describe('tela do orçamento parecido', () => {
     await escolher();
     soltar(arquivoDxf());
     await esperar(() => expect(artigos()).toHaveLength(3));
-    const bloco = artigos()[0].querySelector('.orc-bloco')!;
-    bloco.querySelector('button')!.click();
-    expect(writeText).toHaveBeenCalledWith(bloco.querySelector('pre')!.textContent);
+    const nota = artigos()[0].querySelector('.orc-nota')!;
+    const texto = nota.querySelector('textarea')!;
+    const copiar = nota.querySelector('button')!;
+    expect(copiar.textContent).toBe('Copiar tudo');
+    const original = texto.value;
+    expect(original).toMatch(/^ESTRUTURA:[^]*\n\nMATERIAL:[^]*\n\nMÃO DE OBRA:/);
+    texto.value = `${original}\nALTERADO - 2`;
+    texto.dispatchEvent(new Event('input'));
+    copiar.click();
+    expect(writeText).toHaveBeenLastCalledWith(`${original}\nALTERADO - 2`);
+    botao('Voltar ao original').click();
+    expect(texto.value).toBe(original);
+    expect(botao('Voltar ao original')).toBeUndefined();
     writeText.mockRejectedValueOnce(new Error('não'));
-    bloco.querySelector('button')!.click();
+    copiar.click();
     await esperar(() => expect(el.textContent).toContain('Não consegui copiar sozinho: selecione o texto e use Ctrl+C.'));
   });
 
@@ -339,5 +349,46 @@ describe('abrirTelaOrcamento', () => {
     expect(el.querySelectorAll('h1')).toHaveLength(1);
     botao('Voltar ao início').click();
     expect(voltar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('valoração e mão de obra A/B', () => {
+  const comTabela = () => {
+    const base = txt('bt-simples.txt');
+    const cod = lerNota(base.texto, 'x').itens.maoDeObra.find((i) => i.codigo)!.codigo!;
+    return { cod, arquivos: [{ ...base, texto: `VALORAÇÃO: 0009999999\nCIDADE: JATI\n${base.texto}` },
+      { nome: 'tabela.txt', texto: `TABELA MÃO DE OBRA A/B\nXX;1234567890;${cod};X` }] };
+  };
+  it('mostra a valoração, troca o código pela cidade e deixa mudar à mão', async () => {
+    const { cod, arquivos } = comTabela();
+    montar({ escolherPasta: vi.fn(async () => pasta(arquivos)) }, async () => ({ ...fichaBT(), cidade: 'CRATO' }));
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(1));
+    expect(el.querySelector('.orc-naolidos')!.textContent).toBe('');
+    expect(el.querySelector('.orc-valoracao')!.textContent).toContain('0009999999JATI');
+    const texto = () => el.querySelector('textarea')!;
+    expect(el.textContent).toContain('Mão de obra A.');
+    expect(texto().value).toContain('1234567890');
+    // o que já foi alterado continua quando a letra muda
+    texto().value = texto().value.replace('ESTRUTURA:', 'ESTRUTURA:\nMINHA - 3');
+    texto().dispatchEvent(new Event('input'));
+    const s = el.querySelector<HTMLSelectElement>('#orc-letra')!;
+    s.value = 'B'; s.dispatchEvent(new Event('change'));
+    expect(el.textContent).toContain('Mão de obra B.');
+    expect(texto().value).toContain(cod);
+    expect(texto().value).not.toContain('1234567890');
+    expect(texto().value).toContain('MINHA - 3');
+    // obra nova: começa da nota outra vez
+    soltar(arquivoDxf('outra.dxf'));
+    await esperar(() => expect(el.textContent).toContain('DXF lido: outra.dxf'));
+    expect(texto().value).not.toContain('MINHA - 3');
+  });
+  it('sem cidade não escolhe sozinho e avisa', async () => {
+    montar({ escolherPasta: vi.fn(async () => pasta(comTabela().arquivos)) }, async () => ({ ...fichaBT(), cidade: null }));
+    await escolher();
+    soltar(arquivoDxf());
+    await esperar(() => expect(artigos()).toHaveLength(1));
+    expect(el.textContent).toContain('Escolha a mão de obra A ou B');
   });
 });

@@ -5,7 +5,8 @@ import { h } from '../tela/painel.ts';
 import { criarBiblioteca, type ArquivoTxt, type Biblioteca } from './biblioteca.ts';
 import { fichaDoArquivoDxf } from './ficha-dxf.ts';
 import { fichaDaNota, type Ficha } from './ficha.ts';
-import { lerNota, textoParaCopiar, type Secao } from './nota.ts';
+import { lerTabelaAB, letraDaCidade, textoComLetra, type Letra, type TabelaAB } from './mao-de-obra.ts';
+import { lerNota, textoDaNota, type NotaOrcamento } from './nota.ts';
 import { motivo, ordenar, type Candidato, type Resultado } from './ordem.ts';
 import type { PedidoDxf, RespostaDxf } from './trabalhador.ts';
 import './orcamento.css';
@@ -18,7 +19,6 @@ const ERRO_COPIA = 'Não consegui copiar sozinho: selecione o texto e use Ctrl+C
 // Regra do Italo (22/12/2026): só ligação nova; acréscimo de carga o cliente já paga. A carga não vem no DXF.
 const LEMBRETE_TRIFASICA = 'Ligação trifásica: se for ligação nova com carga até 37,5 kW, o cliente custeia uma fase. Confira a carga no pedido.';
 const LIGACAO = { 1: 'ligação monofásica', 2: 'ligação bifásica', 3: 'ligação trifásica' } as const;
-const BLOCOS: [Secao, string][] = [['estrutura', 'Estrutura'], ['material', 'Material'], ['maoDeObra', 'Mão de obra']];
 
 const plural = (n: number, um: string, varios: string): string => `${n} ${n === 1 ? um : varios}`;
 const erroDePasta = (nome: string | null): string => `Não consegui abrir a pasta${nome ? ` ${nome}` : ''}. Escolha a pasta de novo.`;
@@ -53,7 +53,10 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
 
   let candidatos: Candidato[] | null = null; // null = nenhuma pasta lida
   let ficha: Ficha | null = null;
+  let tabelaAB: TabelaAB | null = null; // vem na pasta das notas
+  let letra: Letra | null = null; // mão de obra da obra nova: do carimbo ou escolhida à mão
   let resultados: Resultado[] = [];
+  const alterados = new Map<NotaOrcamento, string>(); // o que a pessoa mudou no texto, para esta obra nova
   let ocupado = true; // uma leitura de pasta por vez
   let pedido = 0; // o último DXF solto é o que vale
 
@@ -100,7 +103,13 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   }
 
   function carregar(nome: string | null, arquivos: ArquivoTxt[]): void {
-    const notas = arquivos.map((a) => lerNota(a.texto, a.nome));
+    tabelaAB = null;
+    const soNotas = arquivos.filter((a) => {
+      const t = lerTabelaAB(a.texto);
+      if (t) tabelaAB = t;
+      return !t;
+    });
+    const notas = soNotas.map((a) => lerNota(a.texto, a.nome));
     candidatos = notas.filter((n) => n.lida).map((nota) => ({ nota, ficha: fichaDaNota(nota) }));
     const fora = notas.filter((n) => !n.lida);
     const obras = plural(candidatos.length, 'obra', 'obras');
@@ -186,6 +195,8 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   async function lerObra(arquivo: File): Promise<void> {
     const meu = ++pedido;
     ficha = null;
+    letra = null;
+    alterados.clear();
     erroDxf.textContent = '';
     andamento.textContent = 'Lendo o DXF…';
     desenharResultados();
@@ -193,6 +204,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
       const lida = await deps.lerDxf(new Uint8Array(await arquivo.arrayBuffer()));
       if (meu !== pedido) return;
       ficha = lida;
+      letra = letraDaCidade(lida.cidade);
       andamento.textContent = `DXF lido: ${arquivo.name}`;
     } catch {
       if (meu !== pedido) return;
@@ -223,6 +235,19 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   // ---------- resultado ----------
   const resumo = h('p', { class: 'orc-ficha' });
   const aviso = h('p', { class: 'orc-aviso', 'aria-live': 'polite' });
+  const letras = h('select', { id: 'orc-letra' },
+    h('option', { value: '' }, 'Escolha A ou B'),
+    h('option', { value: 'A' }, 'A (Crato, Juazeiro do Norte, Barbalha)'),
+    h('option', { value: 'B' }, 'B (outras cidades)'));
+  const cidadeObra = h('span', { class: 'orc-cidade' });
+  const escolhaLetra = h('div', { class: 'orc-letra' }, h('label', { for: 'orc-letra' }, 'Mão de obra'), letras, cidadeObra);
+  letras.addEventListener('change', () => {
+    letra = (letras.value || null) as Letra | null;
+    if (letra && tabelaAB) for (const [nota, texto] of alterados) alterados.set(nota, textoComLetra(texto, letra, tabelaAB).texto);
+    const quantos = lista.children.length;
+    lista.replaceChildren();
+    mostrarMais(quantos);
+  });
   const lembrete = h('p', { class: 'orc-aviso', 'aria-live': 'polite' });
   const lista = h('div', { class: 'orc-lista' });
   const verMais = botao('Ver mais', () => {
@@ -235,24 +260,70 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
   const faseDesconhecida = (f: Ficha) => (f.fases === null ? h('span', { class: 'orc-fase' }, 'fase ?') : null);
   const trafoDesconhecido = (f: Ficha) => (f.trafo === null ? h('span', { class: 'orc-fase' }, 'trafo ?') : null);
 
-  function bloco(r: Resultado, secao: Secao, titulo: string): HTMLElement {
-    const itens = r.nota.itens[secao];
-    const titulado = h('h4', {}, titulo);
-    if (!itens.length) return h('div', { class: 'orc-bloco' }, titulado, h('p', { class: 'orc-vazio' }, 'A nota não tem itens aqui.'));
-    const texto = textoParaCopiar(itens);
-    const feito = h('p', { class: 'orc-feito', 'aria-live': 'polite' });
-    const falhou = h('p', { class: 'orc-erro', role: 'alert' });
-    const copiar = botao('Copiar', async () => {
-      feito.textContent = falhou.textContent = '';
-      try {
-        await navigator.clipboard.writeText(texto);
-        feito.textContent = 'Copiado.';
-      } catch {
-        falhou.textContent = ERRO_COPIA;
+  // valoração da obra parecida: é por ela que se copia no sistema
+  function valoracao(r: Resultado): HTMLElement {
+    const cidade = r.nota.cidade ? h('span', { class: 'orc-cidade' }, r.nota.cidade) : null;
+    const numero = r.nota.valoracao;
+    if (!numero) return h('p', { class: 'orc-valoracao' }, h('span', { class: 'orc-vazio' }, 'Sem valoração na nota.'), cidade);
+    const feito = h('span', { class: 'orc-feito', 'aria-live': 'polite' });
+    const falhou = h('span', { class: 'orc-erro', role: 'alert' });
+    const copiar = botao('Copiar valoração', () => void copiarTexto(numero, feito, falhou));
+    copiar.setAttribute('aria-label', `Copiar valoração ${numero}`);
+    return h('div', { class: 'orc-valoracao' },
+      h('span', {}, 'Valoração ', h('strong', {}, numero)), cidade, copiar, feito, falhou);
+  }
+
+  async function copiarTexto(texto: string, feito: HTMLElement, falhou: HTMLElement): Promise<void> {
+    feito.textContent = falhou.textContent = '';
+    try {
+      await navigator.clipboard.writeText(texto);
+      feito.textContent = 'Copiado.';
+    } catch {
+      falhou.textContent = ERRO_COPIA;
+    }
+  }
+
+  // estrutura, material e mão de obra num texto só, para alterar aqui mesmo e copiar de uma vez
+  function notaEditavel(r: Resultado): HTMLElement {
+    let original = textoDaNota(r.nota.itens);
+    let conferir = '';
+    if (r.nota.itens.maoDeObra.length) {
+      if (!letra) conferir = 'Escolha a mão de obra A ou B lá em cima. Até lá, confira os códigos.';
+      else if (!tabelaAB) conferir = `Falta a tabela A/B na pasta das notas. Os códigos estão como na nota: confira se são ${letra}.`;
+      else {
+        const trocado = textoComLetra(original, letra, tabelaAB);
+        original = trocado.texto;
+        if (trocado.semPar.length) conferir = `Fora da tabela A/B, confira o código: ${trocado.semPar.join('; ')}`;
       }
+    }
+    const texto = h('textarea', { class: 'orc-texto', spellcheck: 'false', 'aria-label': `Estrutura, material e mão de obra de ${r.nota.arquivo}` });
+    texto.value = alterados.get(r.nota) ?? original;
+    texto.rows = texto.value.split('\n').length + 1;
+    const feito = h('span', { class: 'orc-feito', 'aria-live': 'polite' });
+    const falhou = h('span', { class: 'orc-erro', role: 'alert' });
+    const copiar = botao('Copiar tudo', async () => {
+      await copiarTexto(texto.value, feito, falhou);
+      if (falhou.textContent) texto.select(); // só falta o Ctrl+C
     });
-    copiar.setAttribute('aria-label', `Copiar ${titulo.toLowerCase()} de ${r.nota.arquivo}`);
-    return h('div', { class: 'orc-bloco' }, titulado, h('pre', { tabindex: '0' }, texto), copiar, feito, falhou);
+    copiar.setAttribute('aria-label', `Copiar tudo de ${r.nota.arquivo}`);
+    const desfazer = botao('Voltar ao original', () => {
+      alterados.delete(r.nota);
+      texto.value = original;
+      feito.textContent = falhou.textContent = '';
+      desfazer.hidden = true;
+      texto.focus();
+    });
+    desfazer.hidden = !alterados.has(r.nota);
+    texto.addEventListener('input', () => {
+      alterados.set(r.nota, texto.value);
+      feito.textContent = falhou.textContent = ''; // o "Copiado." era do texto de antes
+      desfazer.hidden = false;
+    });
+    return h('div', { class: 'orc-nota' },
+      h('p', { class: 'orc-cidade' }, `Altere as quantidades aqui mesmo e copie.${letra && tabelaAB ? ` Mão de obra ${letra}.` : ''}`),
+      conferir ? h('p', { class: 'orc-aviso' }, conferir) : null,
+      texto,
+      h('div', { class: 'orc-botoes' }, copiar, desfazer, feito, falhou));
   }
 
   function artigo(r: Resultado): HTMLElement {
@@ -261,6 +332,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     return h('article', { class: 'orc-obra', tabindex: '-1' },
       h('h3', {}, r.nota.arquivo),
       r.nota.numero ? h('p', { class: 'orc-numero' }, `Orçamento ${r.nota.numero}`) : null,
+      valoracao(r),
       h('p', { class: 'orc-motivo' },
         r.mesmoTipo ? null : h('span', { class: 'orc-marca' }, 'tipo diferente'),
         h('span', {}, porque),
@@ -268,7 +340,7 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
       r.nota.naoLidas.length
         ? h('p', { class: 'orc-aviso' }, `Linhas que não entendi (confira na nota): ${r.nota.naoLidas.join('; ')}`)
         : null,
-      h('div', { class: 'orc-blocos' }, ...BLOCOS.map(([secao, titulo]) => bloco(r, secao, titulo))),
+      notaEditavel(r),
       r.nota.cabecalho.length
         ? h('details', {}, h('summary', {}, 'Ver cabeçalho'), h('pre', { tabindex: '0' }, r.nota.cabecalho.join('\n')))
         : null);
@@ -287,7 +359,10 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     resumo.replaceChildren();
     aviso.textContent = lembrete.textContent = '';
     verMais.hidden = true;
+    escolhaLetra.hidden = !ficha;
     if (!ficha) return;
+    letras.value = letra ?? '';
+    cidadeObra.textContent = ficha.cidade ? `Cidade no carimbo: ${ficha.cidade}` : 'Não achei a cidade no carimbo.';
     resumo.append(h('span', {}, `Obra nova: ${motivo(ficha, ficha)}${ficha.ligacao ? `, ${LIGACAO[ficha.ligacao]}` : ''}`), ...[trafoDesconhecido(ficha), ficha.ligacao ? null : faseDesconhecida(ficha)].filter((x) => x !== null));
     if (ficha.ligacao === 3) lembrete.textContent = LEMBRETE_TRIFASICA;
     if (ficha.classe === 'nenhuma' && !Object.keys(ficha.postesNovos).length) aviso.textContent = SEM_REDE;
@@ -303,9 +378,10 @@ export function montarTela(el: HTMLElement, deps: DepsTela): void {
     h('section', { class: 'orc-passo' }, h('h2', {}, '1. Biblioteca'), dica, situacao, erroPasta,
       h('div', { class: 'orc-botoes' }, ...botoes, caixaSeletor), naoLidos),
     h('section', { class: 'orc-passo' }, h('h2', {}, '2. Obra nova'), area, andamento, erroDxf),
-    h('section', { class: 'orc-resultado', 'aria-label': 'Obras parecidas' }, resumo, aviso, lembrete, lista, verMais)));
+    h('section', { class: 'orc-resultado', 'aria-label': 'Obras parecidas' }, resumo, escolhaLetra, aviso, lembrete, lista, verMais)));
 
   verMais.hidden = true;
+  escolhaLetra.hidden = true;
   travar(true);
   mostrarBotoes(comPicker ? [escolher] : []);
   // pasta lembrada: lê já; sem licença, a mensagem traz o botão que pede

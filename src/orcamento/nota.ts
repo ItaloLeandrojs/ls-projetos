@@ -5,6 +5,8 @@ export interface ItemNota { nome: string; qtd: number; codigo: string | null; re
 export interface NotaOrcamento {
   arquivo: string;                 // nome do .txt
   numero: string | null;           // 10 dígitos de ORÇAMENTO:/OS:, sem espaço
+  valoracao: string | null;        // 10 dígitos de VALORAÇÃO: (a que serve de cópia)
+  cidade: string | null;           // linha CIDADE:
   cabecalho: string[];             // linhas antes da 1ª seção (só para mostrar)
   itens: Record<Secao, ItemNota[]>;
   lida: boolean;                   // false = sem seção ESTRUTURA com itens
@@ -22,7 +24,7 @@ const TITULOS: [RegExp, Secao][] = [[/^estruturas?$/, 'estrutura'], [/^materia(l
 const COM_COMPLEMENTO: [RegExp, Secao][] = [[/^estruturas?\b.*:$/, 'estrutura'], [/^materia(l|is)\b.*:$/, 'material'], [/^(mao|maos) ?de ?obras?\b.*:$/, 'maoDeObra']];
 
 // Título só vale com a linha inteira, tirando o enfeite em volta; linha com número não é título.
-function titulo(linha: string): Secao | undefined {
+export function titulo(linha: string): Secao | undefined {
   if (/\d/.test(linha)) return undefined;
   const miolo = norm(linha).replace(/^[^a-z]+|[^a-z]+$/g, '');
   const comEspacos = semAcento(linha).replace(/^[^a-z]+/, '');
@@ -77,7 +79,15 @@ export function lerNota(texto: string, arquivo: string): NotaOrcamento {
     }
   }
   const numero = /(?<!\p{L})(?:OR[ÇC]AMENTO|OS):\s*(\d{10})/iu.exec(limpo)?.[1] ?? null;
-  return { arquivo, numero, cabecalho, itens, lida: itens.estrutura.length > 0, naoLidas };
+  const valoracao = /^\s*VALORA[ÇC][ÃA]O[^\d\n]*(\d{10})\s*$/imu.exec(limpo)?.[1] ?? null;
+  const cidade = /^[ \t]*CIDADE:[ \t]*(\S.*?)[ \t]*$/imu.exec(limpo)?.[1] ?? null;
+  return { arquivo, numero, valoracao, cidade, cabecalho, itens, lida: itens.estrutura.length > 0, naoLidas };
+}
+
+/** A nota inteira, como no bloco de notas: uma parte embaixo da outra. Parte vazia fica só com o título. */
+export function textoDaNota(itens: Record<Secao, ItemNota[]>): string {
+  const partes: [string, Secao][] = [['ESTRUTURA:', 'estrutura'], ['MATERIAL:', 'material'], ['MÃO DE OBRA:', 'maoDeObra']];
+  return partes.map(([t, s]) => [t, textoParaCopiar(itens[s])].filter(Boolean).join('\n')).join('\n\n');
 }
 
 export function textoParaCopiar(itens: ItemNota[]): string {
