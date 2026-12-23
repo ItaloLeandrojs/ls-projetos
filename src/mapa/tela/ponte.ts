@@ -61,7 +61,7 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
   };
   let visto: Estado = {
     arquivo: null, obra: null, candidatos: [], janela: null, quadro: { w: 124.6, h: 113 }, ligados: [], lugaresNaJanela: [],
-    ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false,
+    ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false, automatica: null,
     detalhe: { disponivel: false, ligado: false, canto: 'id', automatico: true, sugestao: 'nenhuma', viradas: [], viradasDesligadas: [], refs: [], refsDesligadas: [] },
   };
 
@@ -160,6 +160,14 @@ export function criarPonte(worker: WorkerLike, lerArquivo: (b: Uint8Array) => Ar
       }
       return pedir('abrirArquivoLido', [arquivo]);
     },
+    abrirCoordenada(obra) {
+      if (!parou) etapa('ler');
+      return pedir('abrirCoordenada', [obra]);
+    },
+    trocarPartida: (nome) => pedir('trocarPartida', [nome]),
+    trocarRota: (i) => pedir('trocarRota', [i]),
+    passarPor: (p) => pedir('passarPor', [p]),
+    limparPassagens: () => pedir('limparPassagens', []),
     escolherObra: (p) => pedir('escolherObra', [p]),
     propostaArea: () => pedir('propostaArea', []),
     moverArea: (dx, dy) => pedir('moverArea', [dx, dy]),

@@ -39,7 +39,8 @@ function montar(raiz: HTMLElement): void {
   const estado = criarCalculo();
   const palco = $('palco');
   const vista = ligarArrasto(palco, estado);
-  const painel = montarPainel(estado, vista, FATOR_ZOOM, raiz);
+  const gavetas = ligarGavetas($('doca'));
+  const painel = montarPainel(estado, vista, FATOR_ZOOM, raiz, gavetas.fechar);
 
   // movimento: cartão das etapas, traço ao abrir e fio nos ajustes (sem movimento se a pessoa pediu menos)
   const menosMovimento = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -71,15 +72,17 @@ function montar(raiz: HTMLElement): void {
     return svg;
   }
 
-  const gavetas = ligarGavetas($('doca'));
   let arquivoAberto: Estado['arquivo'] = null;
+  let automaticaAntes = false;
 
   estado.aoMudar((e) => {
     // arquivo novo: as gavetas abertas eram do anterior
+    // (na rota automática o arquivo muda a cada escolha da gaveta Rota: ela fica aberta)
     if (e.arquivo !== arquivoAberto) {
+      if (!e.automatica || !automaticaAntes) gavetas.fechar();
       arquivoAberto = e.arquivo;
-      gavetas.fechar();
     }
+    automaticaAntes = e.automatica !== null;
     painel.mostrar(e);
     const svgNovo = mostrarPrevia(e);
     animacao.mudou({ ocupado: e.ocupado, aviso: e.aviso, desenho: e.desenho, detalhe: caixaDoDetalheNaTela(e) }, svgNovo);

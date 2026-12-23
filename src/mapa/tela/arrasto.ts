@@ -1,7 +1,7 @@
 // mexer na prévia com o mouse: arrastar texto (ajuste), arrastar o fundo (mover a área), roda e botões (aproximar).
 // Dentro do quadrinho do detalhe, o fundo e a roda mexem na área do detalhe
-import { MEDIDAS } from '../nucleo/medidas.ts';
-import type { PtU } from '../nucleo/tipos.ts';
+import { escala, MEDIDAS } from '../nucleo/medidas.ts';
+import type { Pt, PtU } from '../nucleo/tipos.ts';
 import { caixaDoDetalheNaTela, idsDoBloco } from './estado.ts';
 import type { TelaDoMapa } from './ponte.ts';
 
@@ -16,6 +16,9 @@ export function ligarArrasto(palco: HTMLElement, estado: TelaDoMapa) {
   // aproximação do detalhe pedida pela roda e ainda não composta
   let fatorDetalhe = 1;
   let relogioDetalhe: ReturnType<typeof setTimeout> | undefined;
+
+  // esperando um clique no mapa geral para saber por onde a rota passa
+  let marcar: ((p: Pt) => void) | null = null;
 
   const svg = () => palco.querySelector<SVGSVGElement>('svg.desenho');
   // px por unidade da prancha, sem contar a aproximação ainda pendente
@@ -94,11 +97,32 @@ export function ligarArrasto(palco: HTMLElement, estado: TelaDoMapa) {
   palco.addEventListener('pointerdown', (ev) => {
     const s = svg();
     if (!s || ev.button !== 0) return;
+    if (marcar && !noDetalhe(s, ev)) {
+      esperarClique(ev, s);
+      arrastarFundo(ev, s); // arrastar continua movendo o mapa
+      return;
+    }
     const alvo = (ev.target as Element).closest<SVGTextElement>('text[data-id]');
     if (alvo) arrastarTexto(ev, s, alvo);
     else if (noDetalhe(s, ev)) arrastarDetalhe(ev, s);
     else arrastarFundo(ev, s);
   });
+
+  // clique sem arrastar: o ponto da prancha vira coordenada
+  function esperarClique(ev: PointerEvent, s: SVGSVGElement) {
+    const { janela, quadro } = estado.ler();
+    if (!janela) return;
+    const r = s.getBoundingClientRect();
+    const px = r.width / quadro.w;
+    const p = escala(janela, quadro).paraMetros([(ev.clientX - r.left) / px, quadro.h - (ev.clientY - r.top) / px]);
+    const fim = (m: PointerEvent) => {
+      palco.removeEventListener('pointerup', fim);
+      palco.removeEventListener('pointercancel', fim);
+      if (m.type === 'pointerup' && Math.hypot(m.clientX - ev.clientX, m.clientY - ev.clientY) < MINIMO) marcar?.(p);
+    };
+    palco.addEventListener('pointerup', fim);
+    palco.addEventListener('pointercancel', fim);
+  }
 
   // durante o arrasto o bloco anda junto; ao soltar o ajuste vai para o estado
   function arrastarTexto(ev: PointerEvent, s: SVGSVGElement, alvo: SVGTextElement) {
@@ -184,5 +208,12 @@ export function ligarArrasto(palco: HTMLElement, estado: TelaDoMapa) {
     palco.addEventListener('pointercancel', soltar);
   }
 
-  return { aproximar };
+  return {
+    aproximar,
+    /** Liga (função) ou desliga (null) o clique que marca um ponto no mapa. */
+    marcarPonto(f: ((p: Pt) => void) | null): void {
+      marcar = f;
+      palco.classList.toggle('m-marcando', f !== null);
+    },
+  };
 }

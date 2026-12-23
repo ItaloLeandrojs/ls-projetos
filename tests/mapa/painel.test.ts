@@ -10,7 +10,7 @@ import { ERRO_CALCULO, type TelaDoMapa } from '../../src/mapa/tela/ponte';
 const DESENHO: Desenho = { quadro: { w: 124.6, h: 113 }, prims: [] };
 const VAZIO: Estado = {
   arquivo: null, obra: null, candidatos: [], janela: null, quadro: { w: 124.6, h: 113 }, ligados: [], lugaresNaJanela: [],
-  ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false,
+  ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false, automatica: null,
   detalhe: { disponivel: false, ligado: false, canto: 'id', automatico: true, sugestao: 'nenhuma', viradas: [], viradasDesligadas: [], refs: [], refsDesligadas: [] },
 };
 const ARQUIVO = { caminhos: [], alfinetes: [] } as unknown as NonNullable<Estado['arquivo']>;
@@ -36,10 +36,47 @@ function montar(e: Estado) {
   const estado = new Proxy({ ler: () => e, aoMudar: () => {}, aoEtapa: () => {} } as unknown as TelaDoMapa, {
     get: (alvo, nome) => (nome in alvo ? alvo[nome as keyof TelaDoMapa] : vi.fn(async () => {})),
   });
-  const painel = montarPainel(estado, { aproximar: vi.fn() }, 1.25, raiz);
+  const painel = montarPainel(estado, { aproximar: vi.fn(), marcarPonto: vi.fn() }, 1.25, raiz);
   painel.mostrar(e);
   return painel;
 }
+
+describe('rota só com a coordenada', () => {
+  const AUTO: Estado = {
+    ...PRONTO,
+    automatica: {
+      partidas: [{ nome: 'A', ponto: [0, 0], km: 1 }, { nome: 'B', ponto: [0, 0], km: 2 }], partida: 'A',
+      rotas: [{ caminho: [], metros: 12340 }, { caminho: [], metros: 15000 }], rota: 0, passagens: [], reta: 526,
+    },
+  };
+
+  it('coordenada que não dá para ler mostra o erro ao lado do campo', () => {
+    montar(VAZIO);
+    $<HTMLInputElement>('coord').value = 'Porteiras';
+    $('coord-form').dispatchEvent(new Event('submit', { cancelable: true }));
+    expect($('coord-erro').textContent).toContain('Não entendi a coordenada');
+    expect($('coord').getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('a gaveta Rota mostra cidades e caminhos, e a faixa avisa a reta até a obra', () => {
+    montar(AUTO);
+    expect($('rota-km').textContent).toBe('12,3 km');
+    expect([...$('rota-partidas').querySelectorAll('button')].map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['A', 'true'], ['B', 'false']]);
+    expect($('rota-opcoes').textContent).toBe('1ª: 12,3 km2ª: 15,0 km');
+    expect($('arquivo-nome').textContent).toBe('Rota saindo de A');
+    expect($('aviso').textContent).toContain('530 m');
+    $('rota-passar').click();
+    expect($('rota-dica').hidden).toBe(false);
+    $('rota-cancelar').click();
+    expect($('rota-dica').hidden).toBe(true);
+  });
+
+  it('com KMZ a escolha de cidade não aparece', () => {
+    montar(PRONTO);
+    expect($('rota-auto').hidden).toBe(true);
+    expect($('faixa').hidden).toBe(true);
+  });
+});
 
 describe('tela nova do mapa', () => {
   beforeEach(() => {

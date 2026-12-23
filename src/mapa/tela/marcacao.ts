@@ -45,12 +45,18 @@ export const MARCACAO_MAPA = `<header class="m-topo">
       <h1>Solte o KMZ aqui</h1>
       <p>KML ou KMZ do Google Earth. O arquivo não sai do seu computador.</p>
       <button type="button" class="m-escolher" id="mapa-escolher">Escolher arquivo</button>
+      <form class="m-por-coord" id="mapa-coord-form">
+        <label for="mapa-coord">Sem KMZ? Digite só a coordenada da obra</label>
+        <div><input id="mapa-coord" type="text" placeholder="492174, 9166581" autocomplete="off" spellcheck="false" aria-describedby="mapa-coord-erro"><button type="submit">Gerar mapa</button></div>
+        <p id="mapa-coord-erro" class="m-erro" role="alert"></p>
+        <p>UTM ou latitude e longitude. A rota sai da cidade do Ceará mais perto.</p>
+      </form>
     </div>
 
     <aside class="m-etapas" id="mapa-etapas" aria-live="polite" aria-label="Montando o mapa">
       <div class="m-cab"><b>Montando o mapa</b><span id="mapa-tempo">0,0 s</span></div>
       <ol>
-        ${etapa('ler', 'Lendo o KMZ')}
+        ${etapa('ler', 'Lendo o local da obra')}
         ${etapa('estradas', 'Buscando estradas')}
         ${etapa('rota', 'Traçando a rota')}
         ${etapa('desenho', 'Montando o desenho')}
@@ -68,9 +74,14 @@ export const MARCACAO_MAPA = `<header class="m-topo">
       <button type="button" class="m-aceitar" id="mapa-det-aceitar">Aceitar</button>
       <button type="button" id="mapa-det-recusar">Recusar</button>
     </div>
+    <div class="m-sugestao" id="mapa-rota-dica" hidden>
+      <p>Clique na estrada por onde a rota deve passar</p>
+      <button type="button" id="mapa-rota-cancelar">Cancelar</button>
+    </div>
   </div>
 
   <nav class="m-doca" id="mapa-doca" aria-label="Ajustes do mapa" hidden>
+    <button type="button" data-gaveta="rota" aria-expanded="false" aria-controls="mapa-g-rota">Rota <small id="mapa-rota-km"></small></button>
     <button type="button" data-gaveta="area" aria-expanded="false" aria-controls="mapa-g-area">Área</button>
     <button type="button" data-gaveta="detalhe" aria-expanded="false" aria-controls="mapa-g-detalhe">Detalhe</button>
     <button type="button" data-gaveta="cidades" aria-expanded="false" aria-controls="mapa-g-cidades">Cidades <small id="mapa-contagem"></small></button>
@@ -80,6 +91,26 @@ export const MARCACAO_MAPA = `<header class="m-topo">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/></svg>
       Baixar DXF
     </button>
+
+    <section class="m-gaveta" id="mapa-g-rota" aria-label="Rota até a obra">
+      <h2>Rota até a obra</h2>
+      <div id="mapa-rota-auto" hidden>
+        <h3 class="m-sub">Saindo de</h3>
+        <ul class="m-fichas" id="mapa-rota-partidas"></ul>
+        <h3 class="m-sub">Caminho</h3>
+        <ul class="m-fichas" id="mapa-rota-opcoes"></ul>
+        <div class="m-linha-g">
+          <button type="button" class="m-link" id="mapa-rota-passar">Passar por outra estrada</button>
+          <button type="button" class="m-link" id="mapa-rota-limpar">Voltar à rota do site</button>
+        </div>
+        <p class="m-ajuda">O site não sabe se a estrada está boa. Confira a rota antes de baixar.</p>
+      </div>
+      <form class="m-por-coord" id="mapa-coord2-form">
+        <label for="mapa-coord2">Outra obra, só pela coordenada</label>
+        <div><input id="mapa-coord2" type="text" placeholder="492174, 9166581" autocomplete="off" spellcheck="false" aria-describedby="mapa-coord2-erro"><button type="submit">Gerar mapa</button></div>
+        <p id="mapa-coord2-erro" class="m-erro" role="alert"></p>
+      </form>
+    </section>
 
     <section class="m-gaveta" id="mapa-g-area" aria-label="Área do mapa">
       <h2>Área do mapa <small id="mapa-area-km"></small></h2>

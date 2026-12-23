@@ -12,17 +12,27 @@ import { separarRota } from '../nucleo/grafo.ts';
 import { lerArquivoGoogle } from '../nucleo/kml.ts';
 import { escala, escalaNaCaixa, MEDIDAS } from '../nucleo/medidas.ts';
 import { candidatosObra, escolherObra as obraAutomatica, type CandidatoObra } from '../nucleo/obra.ts';
+import {
+  acharRotas, carregarCeara, ERRO_LONGE, janelaDaRota, montarMalha, partidasPerto, type Contorno, type Malha, type Partida, type RotaAchada,
+} from '../nucleo/rota-automatica.ts';
 import type { ArquivoGoogle, Base, Canto, Desenho, Estradinha, Janela, Lugar, Primitiva, Pt, PtU, Quadro } from '../nucleo/tipos.ts';
 
 /** Etapas do cartão da tela ao abrir um arquivo ou escolher a obra: cada aviso diz que a etapa começou (as anteriores
  * terminaram). pronto: desenho publicado; escolher: arquivo sem obra, esperando a escolha. */
 export type Etapa = 'ler' | 'estradas' | 'rota' | 'desenho' | 'pronto' | 'escolher';
+/** Rota feita só com a coordenada da obra (sem KMZ): as cidades para sair, as rotas achadas e o que a pessoa escolheu. */
+export interface Automatica {
+  partidas: Partida[]; partida: string; rotas: RotaAchada[]; rota: number;
+  passagens: Pt[]; // pontos por onde a pessoa mandou passar
+  reta: number; // m em linha reta da estrada mais perto até a obra
+}
 export type Sugestao = 'nenhuma' | 'pendente' | 'aceita' | 'recusada';
 export interface Estado {
   arquivo: ArquivoGoogle | null; obra: Pt | null; candidatos: CandidatoObra[];
   janela: Janela | null; quadro: Quadro; ligados: string[]; lugaresNaJanela: Lugar[];
   ajustes: Record<string, PtU>; credito: boolean;
   desenho: Desenho | null; aviso: string | null; ocupado: boolean;
+  automatica: Automatica | null; // null: rota de um KMZ
   detalhe: {
     disponivel: boolean; // false: obra na beira da rodovia
     ligado: boolean; canto: Canto; automatico: boolean; // automatico: o canto é o de cantoMaisVazio
@@ -213,6 +223,7 @@ interface Escolhas {
   quadro: Quadro; credito: boolean; ajustes: Ajustes;
   ligadosAMao: Set<string>; desligadosAMao: Set<string>;
   detalhe: EscolhasDetalhe;
+  automatica: Automatica | null;
 }
 // o que se apaga dos ajustes de texto ao compor: nada, tudo (arquivo ou obra nova), só os do detalhe ou só os do mapa geral
 type Limpa = 'nada' | 'tudo' | 'detalhe' | 'geral';
@@ -226,11 +237,11 @@ const respirar = () =>
 export function criarEstado(buscar: Buscar) {
   let atual: Escolhas = {
     arquivo: null, candidatos: [], obra: null, janela: null, quadro: QUADRO_PADRAO, credito: true, ajustes: {},
-    ligadosAMao: new Set(), desligadosAMao: new Set(), detalhe: SEM_DETALHE,
+    ligadosAMao: new Set(), desligadosAMao: new Set(), detalhe: SEM_DETALHE, automatica: null,
   };
   const s: Estado = {
     arquivo: null, obra: null, candidatos: [], janela: null, quadro: QUADRO_PADRAO, ligados: [], lugaresNaJanela: [],
-    ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false, detalhe: DETALHE_VAZIO,
+    ajustes: {}, credito: true, desenho: null, aviso: null, ocupado: false, detalhe: DETALHE_VAZIO, automatica: null,
   };
   const ouvintes: ((e: Estado) => void)[] = [];
   const ouvintesEtapa: ((e: Etapa) => void)[] = [];
@@ -241,6 +252,8 @@ export function criarEstado(buscar: Buscar) {
   let cobre: Janela | null = null; // área em que a base carregada vale
   let terra: Estradinha[] | null = null;
   let cobreTerra: Janela | null = null; // área em que as estradinhas carregadas valem
+  let ceara: Contorno | null = null;
+  let malha: { m: Malha; j: Janela; b: Base } | null = null; // a última rede da rota automática
   let semAjustes: Desenho | null = null; // último desenho composto, antes dos ajustes de texto
 
   const ler = (): Estado => ({ ...s });
@@ -325,7 +338,7 @@ export function criarEstado(buscar: Buscar) {
     atual = e;
     Object.assign(s, {
       arquivo: e.arquivo, obra: e.obra, candidatos: e.candidatos, janela: e.janela, quadro: e.quadro,
-      credito: e.credito, ajustes: e.janela ? naPrancha(e.ajustes, e.janela, e.quadro) : {}, ...extra,
+      credito: e.credito, automatica: e.automatica, ajustes: e.janela ? naPrancha(e.ajustes, e.janela, e.quadro) : {}, ...extra,
     });
   }
 
@@ -511,7 +524,7 @@ export function criarEstado(buscar: Buscar) {
   async function abrirLido(arquivo: ArquivoGoogle): Promise<void> {
     const novo: Escolhas = {
       ...atual, arquivo, candidatos: candidatosObra(arquivo), obra: null, janela: null, ajustes: {},
-      ligadosAMao: new Set(), desligadosAMao: new Set(), detalhe: SEM_DETALHE,
+      ligadosAMao: new Set(), desligadosAMao: new Set(), detalhe: SEM_DETALHE, automatica: null,
     };
     const auto = obraAutomatica(arquivo);
     if (auto) await comObra(novo, auto.ponto);
@@ -519,6 +532,35 @@ export function criarEstado(buscar: Buscar) {
       await aplicar(novo, 'tudo'); // sem obra: a prévia mostra a rota e os candidatos
       etapa('escolher');
     }
+  }
+
+  // rede de estradas que cobre os pontos; guardada para trocar de rota ou de passagem sem montar de novo
+  async function malhaQueCobre(b: Base, pts: Pt[]): Promise<Malha> {
+    if (malha && malha.b === b && contem(malha.j, janelaDaRota(pts, 0))) return malha.m;
+    const j = janelaDaRota(pts);
+    malha = { m: montarMalha(b, await carregarEstradinhas(j, buscar, 0), j), j, b };
+    return malha.m;
+  }
+
+  // a rota escolhida vira o que um KMZ traria (caminho e alfinete da obra): dali em diante é o mapa de sempre
+  function comAutomatica(e: Escolhas, obra: Pt, a: Automatica): Promise<void> {
+    const arquivo: ArquivoGoogle = {
+      caminhos: [{ nome: 'Rota', pontos: a.rotas[a.rota].caminho }],
+      alfinetes: [{ nome: 'LOCAL DA OBRA', ponto: obra }],
+    };
+    return comObra({ ...e, arquivo, automatica: a, candidatos: candidatosObra(arquivo).filter((c) => c.origem === 'alfinete') }, obra);
+  }
+
+  // partida null: a sede do Ceará mais perto da obra
+  async function rotaAutomatica(e: Escolhas, obra: Pt, partida: string | null, passagens: Pt[]): Promise<void> {
+    etapa('estradas');
+    const b = await baseQueCobre(caixaDe([obra]));
+    ceara ??= await carregarCeara(buscar);
+    const partidas = partidasPerto(b.lugares, ceara, obra);
+    const sai = partidas.find((p) => p.nome === partida) ?? partidas[0];
+    if (!sai) throw new Error(ERRO_LONGE);
+    const { rotas, reta } = acharRotas(await malhaQueCobre(b, [sai.ponto, ...passagens, obra]), sai.ponto, obra, passagens);
+    await comAutomatica(e, obra, { partidas, partida: sai.nome, rotas, rota: 0, passagens, reta });
   }
 
   const comJanela = (f: (j: Janela, e: Escolhas) => Janela) =>
@@ -556,6 +598,43 @@ export function criarEstado(buscar: Buscar) {
     abrirArquivoLido(arquivo: ArquivoGoogle): Promise<void> {
       etapa('ler');
       return executar(async () => abrirLido(arquivo));
+    },
+
+    // só a coordenada da obra: a rota sai da cidade do Ceará mais perto, pelas estradas da base
+    abrirCoordenada(obra: Pt): Promise<void> {
+      etapa('ler');
+      return executar(() => rotaAutomatica({ ...atual, ligadosAMao: new Set(), desligadosAMao: new Set() }, obra, null, []));
+    },
+
+    trocarPartida(nome: string): Promise<void> {
+      return executar(async () => {
+        if (atual.automatica && atual.obra) await rotaAutomatica(atual, atual.obra, nome, []);
+      });
+    },
+
+    trocarRota(i: number): Promise<void> {
+      return executar(async () => {
+        const a = atual.automatica;
+        if (a?.rotas[i] && atual.obra) await comAutomatica(atual, atual.obra, { ...a, rota: i });
+      });
+    },
+
+    // a rota passa por mais um ponto; os pontos vão na ordem da distância até a cidade de saída
+    passarPor(p: Pt): Promise<void> {
+      return executar(async () => {
+        const a = atual.automatica;
+        if (!a || !atual.obra) return;
+        const [cx, cy] = a.partidas.find((x) => x.nome === a.partida)!.ponto;
+        const longe = (q: Pt) => Math.hypot(q[0] - cx, q[1] - cy);
+        await rotaAutomatica(atual, atual.obra, a.partida, [...a.passagens, p].sort((q, r) => longe(q) - longe(r)));
+      });
+    },
+
+    limparPassagens(): Promise<void> {
+      return executar(async () => {
+        const a = atual.automatica;
+        if (a?.passagens.length && atual.obra) await rotaAutomatica(atual, atual.obra, a.partida, []);
+      });
     },
 
     // um erro que aconteceu fora (leitura do arquivo na página) vira o aviso, como se fosse uma etapa da fila

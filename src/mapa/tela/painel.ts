@@ -1,7 +1,9 @@
 // topo, gavetas, faixa de aviso e Baixar: liga os controles ao estado e mostra o estado
 import { paraDxf, nomeDoArquivo } from '../nucleo/dxf.ts';
 import { MEDIDAS } from '../nucleo/medidas.ts';
+import { lerLocalDaObra } from '../nucleo/coordenada.ts';
 import { textoCoordenada } from '../nucleo/obra.ts';
+import { RETA_AVISA } from '../nucleo/rota-automatica.ts';
 import type { Canto, Pt } from '../nucleo/tipos.ts';
 import type { Estado } from './estado.ts';
 import { ERRO_CALCULO, type TelaDoMapa } from './ponte.ts';
@@ -13,7 +15,7 @@ const decimal = (v: number) => String(Number(v.toFixed(2))).replace('.', ',');
 const mesmoPonto = (a: Pt | null, b: Pt) => a !== null && a[0] === b[0] && a[1] === b[1];
 
 // raiz: a tela do mapa; soltar arquivo só vale dentro dela
-export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: number): void }, fatorZoom: number, raiz: HTMLElement) {
+export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: number): void; marcarPonto(f: ((p: Pt) => void) | null): void }, fatorZoom: number, raiz: HTMLElement, fecharGavetas: () => void = () => {}) {
   const entrada = $<HTMLInputElement>('entrada');
   const largura = $<HTMLInputElement>('largura');
   const altura = $<HTMLInputElement>('altura');
@@ -46,6 +48,52 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
     const f = ev.dataTransfer?.files[0];
     if (f) void abrir(f);
   });
+
+  // só a coordenada: na prancha vazia e na gaveta Rota
+  for (const id of ['coord', 'coord2']) {
+    const campo = $<HTMLInputElement>(id);
+    const erro = $(`${id}-erro`);
+    const errar = (texto: string) => {
+      erro.textContent = texto;
+      if (texto) campo.setAttribute('aria-invalid', 'true');
+      else campo.removeAttribute('aria-invalid');
+    };
+    campo.addEventListener('input', () => errar(''));
+    $(`${id}-form`).addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const r = lerLocalDaObra(campo.value);
+      if ('erro' in r) {
+        errar(r.erro);
+        campo.focus();
+        return;
+      }
+      errar('');
+      marcando(false);
+      void estado.abrirCoordenada(r.ponto);
+    });
+  }
+
+  // passar por outra estrada: o próximo clique no mapa diz por onde
+  function marcando(sim: boolean) {
+    $('rota-dica').hidden = !sim;
+    vista.marcarPonto(sim ? (p) => {
+      marcando(false);
+      void estado.passarPor(p);
+    } : null);
+    mostrarFaixa();
+  }
+  $('rota-passar').addEventListener('click', () => {
+    marcando(true);
+    fecharGavetas();
+  });
+  $('rota-cancelar').addEventListener('click', () => marcando(false));
+  $('rota-limpar').addEventListener('click', () => void estado.limparPassagens());
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && !$('rota-dica').hidden) marcando(false);
+  });
+  const mostrarFaixa = () => {
+    $('faixa').hidden = $('aviso').hidden && $('det-sugestao').hidden && $('rota-dica').hidden;
+  };
 
   // ficha da obra no topo: abre a lista dos pontos do arquivo
   const ficha = $<HTMLButtonElement>('obra-ficha');
@@ -160,6 +208,38 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
     return li;
   }
 
+  // uma escolha entre várias (cidade de saída, caminho)
+  function fichaEscolha(chave: string, texto: string, escolhida: boolean, aoEscolher: () => void) {
+    const foco = (document.activeElement as HTMLElement | null)?.dataset?.ficha;
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'm-ficha';
+    b.dataset.ficha = chave;
+    b.setAttribute('aria-pressed', String(escolhida));
+    b.textContent = texto;
+    b.addEventListener('click', () => { if (!escolhida) aoEscolher(); });
+    li.append(b);
+    if (chave === foco) queueMicrotask(() => b.focus());
+    return li;
+  }
+
+  const km = (m: number) => `${(m / 1000).toFixed(1).replace('.', ',')} km`;
+  function mostrarRota(e: Estado) {
+    const a = e.automatica;
+    $('rota-auto').hidden = !a;
+    $('rota-km').textContent = a ? km(a.rotas[a.rota].metros) : '';
+    if (!a) {
+      if (!$('rota-dica').hidden) marcando(false);
+      return;
+    }
+    $('rota-partidas').replaceChildren(...a.partidas.map((p) =>
+      fichaEscolha(`partida:${p.nome}`, p.nome, p.nome === a.partida, () => void estado.trocarPartida(p.nome))));
+    $('rota-opcoes').replaceChildren(...a.rotas.map((r, i) =>
+      fichaEscolha(`rota:${i}`, `${i + 1}ª: ${km(r.metros)}`, i === a.rota, () => void estado.trocarRota(i))));
+    $('rota-limpar').hidden = a.passagens.length === 0;
+  }
+
   function mostrarFichas(e: Estado) {
     const ligados = new Set(e.ligados);
     const nomes = [...new Set(e.lugaresNaJanela.map((l) => l.nome))];
@@ -204,8 +284,9 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
   function mostrar(e: Estado) {
     raiz.classList.toggle('m-com-arquivo', e.arquivo !== null);
     $('topo-arquivo').hidden = e.arquivo === null;
-    $('arquivo-nome').textContent = e.arquivo ? nomeArquivo || 'Arquivo aberto' : '';
+    $('arquivo-nome').textContent = e.automatica ? `Rota saindo de ${e.automatica.partida}` : e.arquivo ? nomeArquivo || 'Arquivo aberto' : '';
     mostrarObra(e);
+    mostrarRota(e);
     mostrarFichas(e);
     mostrarDetalhe(e);
     if (document.activeElement !== largura) largura.value = decimal(e.quadro.w);
@@ -229,9 +310,12 @@ export function montarPainel(estado: TelaDoMapa, vista: { aproximar(fator: numbe
     $<HTMLButtonElement>('baixar').disabled = !e.desenho || e.ocupado || e.aviso === ERRO_CALCULO;
 
     const aviso = $('aviso');
-    aviso.hidden = e.aviso === null;
-    aviso.textContent = e.aviso ?? '';
-    $('faixa').hidden = aviso.hidden && $('det-sugestao').hidden;
+    const reta = e.automatica && e.automatica.reta > RETA_AVISA
+      ? `Não achei estrada nos últimos ${Math.round(e.automatica.reta / 10) * 10} m: a rota termina em linha reta até a obra` : null;
+    const avisos = [e.aviso, reta].filter((x) => x !== null);
+    aviso.hidden = avisos.length === 0;
+    aviso.textContent = avisos.join('. ');
+    mostrarFaixa();
   }
 
   return { mostrar };
